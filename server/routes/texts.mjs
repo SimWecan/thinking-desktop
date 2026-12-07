@@ -5,9 +5,26 @@ export function register(router, ctx) {
   router.add("GET", "/texts", ({ res, query }) => {
     const limit = Math.max(1, Math.min(40, Number(query.get("limit")) || 12));
     const texts = store.textBacklog.slice(-limit)
-      .map((e) => ({ source: e.source, ts: e.ts, text: e.text ?? "", kind: e.kind }));
+      .map((e) => ({
+        source: e.source,
+        ts: e.ts,
+        text: e.text ?? "",
+        kind: e.kind,
+        ...(e.workspace ? { workspace: e.workspace } : {}),
+      }));
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify(texts));
+  });
+
+  router.add("GET", "/texts/history", ({ res, query }) => {
+    const data = store.queryHistory({
+      date: query.get("date") || undefined,
+      source: query.get("source") || undefined,
+      q: query.get("q") || undefined,
+      limit: Number(query.get("limit")) || 100,
+    });
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(data));
   });
 
   router.add("POST", "/texts", async ({ res, readJson }) => {
@@ -21,6 +38,7 @@ export function register(router, ctx) {
           ts: Number(e.ts) || Date.now(),
           text: String(e.text).slice(0, 6000),
           kind: e.kind ? String(e.kind) : undefined,
+          ...(e.workspace ? { workspace: String(e.workspace).slice(0, 24) } : {}),
         }))
         .sort((a, b) => a.ts - b.ts)
         .slice(-40)

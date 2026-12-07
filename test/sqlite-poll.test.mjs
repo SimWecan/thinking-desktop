@@ -1,0 +1,65 @@
+/**
+ * SqlitePollConnector 单元测试：增量消费 + 文件轮换（inode 变化）后重置 _lastId。
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, unlinkSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { SqlitePollConnector } from "../connectors/sqlite-poll.mjs";
+
+function initDb(file, rows = []) {
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE logs (id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT, target TEXT)");
+  const ins = db.prepare("INSERT INTO logs (level, target) VALUES (?, ?)");
+  for (const [level, target] of rows) ins.run(level, target);
+  db.close();
+}
+
+test("SqlitePollConnector：启动跳历史、增量消费，且日志轮换后重置 _lastId 不丢事件", () => {
+  const dir = mkdtempSync(join(tmpdir(), "td-sqlite-"));
+  const file = join(dir, "logs_2.sqlite");
+  try {
+    initDb(file, [
+      ["INFO", "history-1"],
+      ["INFO", "history-2"],
+      ["INFO", "history-3"],
+    ]);
+
+    const got = [];
+    const c = new SqlitePollConnector({
+      source: "codex",
+      path: file,
+      table: "logs",
+      columns: "id, level, target",
+      mapType: (r) => (r.level === "ERROR" ? "error" : "thought"),
+      payload: (r) => ({ target: r.target }),
+    });
+    c.onEvent = (e) => got.push(e);
+    c.start();
+    c._poll();
+    assert.equal(got.length, 0, "启动前历史行不应回放");
+
+    // 正常追加第 4 行
+    const db1 = new DatabaseSync(file);
+    db1.prepare("INSERT INTO logs (level, target) VALUES (?, ?)").run("INFO", "live-4");
+    db1.close();
+    c._poll();
+    assert.equal(got.length, 1);
+    assert.equal(got[0].payload.target, "live-4");
+
+    // 模拟日志库轮换：删旧库建新库（新 inode，id 从 1 起算，低于旧库的 _lastId=4）
+    unlinkSync(file);
+    initDb(file, [["ERROR", "rotated-1"]]);
+    c._poll();
+    c.stop();
+
+    assert.equal(got.length, 2, "轮换后 id=1 的新行不应被旧 _lastId=4 吞掉");
+    assert.equal(got[1].type, "error");
+    assert.equal(got[1].payload.target, "rotated-1");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

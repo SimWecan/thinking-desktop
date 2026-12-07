@@ -88,18 +88,22 @@ export class FolderProbeConnector extends Connector {
       const prev = this._offsets.get(f.path);
       if (prev === undefined) { this._offsets.set(f.path, f.size); continue; }   // 首次只登记，不回放历史
       if (f.size <= prev) { this._offsets.set(f.path, f.size); continue; }
-      const len = Math.min(f.size - prev, MAX_READ);
+      const start = Math.max(prev, f.size - MAX_READ);
+      const len = f.size - start;
       let buf;
+      let fd;
       try {
-        const fd = openSync(f.path, "r");
+        fd = openSync(f.path, "r");
         buf = Buffer.alloc(len);
-        readSync(fd, buf, 0, len, Math.max(prev, f.size - MAX_READ));
-        closeSync(fd);
+        readSync(fd, buf, 0, len, start);
       } catch { continue; }
-      this._offsets.set(f.path, f.size);
-      for (const line of buf.toString("utf8").split("\n")) {
+      finally { if (fd !== undefined) try { closeSync(fd); } catch {} }
+      const lastNl = buf.lastIndexOf(0x0a);
+      if (lastNl < 0) continue; // 尚无完整行，等下一轮
+      this._offsets.set(f.path, start + lastNl + 1);
+      for (const line of buf.subarray(0, lastNl).toString("utf8").split("\n")) {
         const ev = mapProbeLine(line);
-        if (ev) this.emit({ ...ev, payload: { ...ev.payload, file: basename(f.path) } });
+        if (ev) this.emit({ ...ev, session: f.path, payload: { ...ev.payload, file: basename(f.path) } });
       }
     }
   }

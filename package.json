@@ -1,11 +1,15 @@
 {
   "name": "thinking-desktop",
-  "version": "0.8.1",
+  "version": "261207",
   "description": "把本机所有大模型桌面端软件的思考过程具像化为实时桌面壁纸",
   "type": "module",
   "main": "server/index.mjs",
+  "bin": {
+    "thinking-desktop-tools": "tools/thinking-desktop-tools/mcp-server.mjs"
+  },
   "scripts": {
     "start": "node server/index.mjs",
+    "mcp": "node tools/thinking-desktop-tools/mcp-server.mjs",
     "test": "node --test test/*.test.mjs",
     "links": "node scripts/links.mjs",
     "simulate": "node scripts/simulate.mjs",
@@ -17,10 +21,11 @@
     "build:pkg": "bash scripts/build-pkg.sh",
     "build:portable": "bash scripts/build-macos-portable.sh",
     "build:win": "bash scripts/build-win.sh",
+    "build:tools": "bash scripts/build-tools.sh",
     "test:injection": "node scripts/isolated-injection-test.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.5.0"
   },
   "license": "MIT"
 }

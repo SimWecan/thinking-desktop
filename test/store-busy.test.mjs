@@ -13,7 +13,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createStore } from "../server/core/store.mjs";
+import { createStore, extractWorkspace } from "../server/core/store.mjs";
 import { AgentRegistry } from "../server/agents.mjs";
 
 const MIN = 60_000;
@@ -28,7 +28,7 @@ function harness() {
   const src = (source = "deepseek-harness") => state().sources.find((x) => x.source === source);
   const agent = (source = "deepseek-harness") => state().agents.find((x) => x.source === source);
   const dispose = () => { store.flushOnExit(); rmSync(root, { recursive: true, force: true }); };
-  return { store, state, push, src, agent, dispose };
+  return { root, store, state, push, src, agent, dispose };
 }
 
 test("回合进行中：60s 没有新事件仍然 busy（长构建不误判收工）", () => {
@@ -96,5 +96,115 @@ test("进程守护的 boolean running 不会被当成回合（避免一开 App �
     const s = h.src();
     assert.equal(s.turn, false);
     assert.equal(s.busy, false);
+  } finally { h.dispose(); }
+});
+
+test("多并行会话：Session A turn/end 不会清零仍在运行的 Session B", () => {
+  const h = harness();
+  try {
+    const now = Date.now();
+    h.store.pushEvent({ source: "deepseek-harness", session: "sA", type: "status", ts: now - 60_000, payload: { running: 1 } });
+    h.store.pushEvent({ source: "deepseek-harness", session: "sB", type: "status", ts: now - 60_000, payload: { running: 1 } });
+    h.store.pushEvent({ source: "deepseek-harness", session: "sA", type: "status", ts: now - 30_000, payload: { running: 0 } });
+    assert.equal(h.src().busy, true);
+    assert.equal(h.src().turn, true);
+    h.store.pushEvent({ source: "deepseek-harness", session: "sB", type: "status", ts: now - 25_000, payload: { running: 0 } });
+    assert.equal(h.src().busy, false);
+    assert.equal(h.src().turn, false);
+  } finally { h.dispose(); }
+});
+
+test("长任务完成与报错：触发 notify 合成提醒事件（短回合不触发）", () => {
+  const h = harness();
+  try {
+    const emitted = [];
+    h.store.setOnEvent((ev) => emitted.push(ev));
+    h.store.setUiGetter(() => ({ notifyMinSec: 30 }));
+    const now = Date.now();
+
+    // 短回合（10s < 30s）：不触发 notify
+    h.store.pushEvent({ source: "kimi-desktop", session: "s1", type: "status", ts: now - 80_000, payload: { running: 1 } });
+    h.store.pushEvent({ source: "kimi-desktop", session: "s1", type: "status", ts: now - 70_000, payload: { running: 0 } });
+    assert.equal(emitted.filter((e) => e.type === "notify").length, 0);
+
+    // 长回合（45s >= 30s）：触发 done notify
+    h.store.pushEvent({ source: "deepseek-harness", session: "s2", type: "status", ts: now - 50_000, payload: { running: 1 } });
+    h.store.pushEvent({ source: "deepseek-harness", session: "s2", type: "status", ts: now - 5_000, payload: { running: 0 } });
+    const done = emitted.find((e) => e.type === "notify" && e.payload.kind === "done");
+    assert.ok(done, "长回合结束应触发 done 提醒");
+    assert.equal(done.source, "deepseek-harness");
+    assert.equal(done.payload.durationMs, 45_000);
+
+    // 报错事件：立即触发 error notify（5s 内同源节流）
+    h.store.pushEvent({ source: "codex", type: "error", ts: now - 1_000, payload: { message: "boom" } });
+    h.store.pushEvent({ source: "codex", type: "error", ts: now - 500, payload: { message: "boom2" } });
+    const errs = emitted.filter((e) => e.type === "notify" && e.payload.kind === "error");
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0].payload.message, "boom");
+  } finally { h.dispose(); }
+});
+
+test("工作区标签提取与本地思考流历史回溯", () => {
+  assert.equal(
+    extractWorkspace("deepseek-harness", "/Users/sim/.dsh/sessions/--Users-sim-Documents-MCPServer-repo-Thinking-Desktop--/session-1/session.v4.jsonl.zstd"),
+    "Thinking-Desktop",
+  );
+  assert.equal(
+    extractWorkspace("anthropic", "/Users/sim/.claude/projects/-Users-sim-my-app/abc.jsonl"),
+    "my-app",
+  );
+  assert.equal(
+    extractWorkspace("kimi-desktop", "/Users/sim/.kimi/sessions/8f3a1234567890abcdef1234567890ab/conv-1/agents/main/wire.jsonl"),
+    null,
+  );
+  assert.equal(
+    extractWorkspace("custom-log", "/Users/sim/work/billing-svc/agent.log"),
+    "billing-svc",
+  );
+
+  const h = harness();
+  try {
+    const emitted = [];
+    h.store.setOnEvent((ev) => emitted.push(ev));
+    h.store.setUiGetter(() => ({ saveHistory: true, historyDays: 7 }));
+    const now = Date.now();
+
+    h.store.pushEvent({
+      source: "deepseek-harness",
+      session: "/Users/sim/.dsh/sessions/--Users-sim-Documents-MCPServer-repo-Thinking-Desktop--/session-1/session.v4.jsonl.zstd",
+      type: "text",
+      ts: now - 2000,
+      payload: { text: "分析 store.mjs 中的工作区标签", kind: "think" },
+    });
+    h.store.pushEvent({
+      source: "anthropic",
+      session: "/Users/sim/.claude/projects/-Users-sim-billing-api/s1.jsonl",
+      type: "text",
+      ts: now - 1000,
+      payload: { text: "修复计费接口幂等性", kind: "output" },
+    });
+    h.store.pushEvent({
+      source: "kimi-desktop",
+      __test: true,
+      type: "text",
+      ts: now,
+      payload: { text: "测试注入文本不应落盘", kind: "think" },
+    });
+
+    assert.equal(h.store.textBacklog[0].workspace, "Thinking-Desktop");
+    assert.equal(emitted[0].payload.workspace, "Thinking-Desktop");
+
+    const all = h.store.queryHistory({});
+    assert.equal(all.total, 2);
+    assert.equal(all.items[0].workspace, "billing-api");
+
+    const filtered = h.store.queryHistory({ q: "Thinking-Desktop" });
+    assert.equal(filtered.total, 1);
+    assert.equal(filtered.items[0].source, "deepseek-harness");
+
+    // flushOnExit 应把待写文本墙与历史队列完整落盘
+    h.store.flushOnExit();
+    const savedTexts = JSON.parse(fs.readFileSync(join(h.root, "data", "texts.json"), "utf8"));
+    assert.equal(savedTexts.length, 3);
   } finally { h.dispose(); }
 });

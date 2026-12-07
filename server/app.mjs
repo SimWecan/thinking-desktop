@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import { join } from "node:path";
 
-import { createRouter } from "./core/http.mjs";
+import { createRouter, PayloadTooLargeError } from "./core/http.mjs";
 import { createSecurity } from "./core/security.mjs";
 import { createStore } from "./core/store.mjs";
 import { createStreamHub } from "./core/stream-hub.mjs";
@@ -16,12 +16,14 @@ import { AgentRegistry } from "./agents.mjs";
 import { loadUiConfig } from "./config.mjs";
 import { assembleConnectors, detectZstd } from "./connectors.mjs";
 import { buildIcons } from "./icons.mjs";
+import { setIdleBackoff } from "../connectors/ps-sample.mjs";
 
 import * as routeStream from "./routes/stream.mjs";
 import * as routeDebug from "./routes/debug.mjs";
 import * as routeAgents from "./routes/agents.mjs";
 import * as routeState from "./routes/state.mjs";
 import * as routeIngest from "./routes/ingest.mjs";
+import * as routeEvents from "./routes/events.mjs";
 import * as routeTexts from "./routes/texts.mjs";
 import * as routeStats from "./routes/stats.mjs";
 import * as routeTest from "./routes/test.mjs";
@@ -29,22 +31,31 @@ import * as routeSnapshot from "./routes/snapshot.mjs";
 import * as routeSystem from "./routes/system.mjs";
 import * as routeUi from "./routes/ui.mjs";
 import * as routeIcons from "./routes/icons.mjs";
+import * as routeUpdate from "./routes/update.mjs";
 import * as routePages from "./routes/pages.mjs";
 
 const ROUTES = [
-  routeStream, routeDebug, routeAgents, routeState, routeIngest, routeTexts,
-  routeStats, routeTest, routeSnapshot, routeSystem, routeUi, routeIcons,
+  routeStream, routeDebug, routeAgents, routeState, routeIngest, routeEvents, routeTexts,
+  routeStats, routeTest, routeSnapshot, routeSystem, routeUi, routeIcons, routeUpdate,
   routePages,   // 必须最后：静态回退的匹配器恒真，接住所有未被处理的 GET
 ];
 
-// 日志轮转：launchd 重定向的 stdout/stderr 只增不减；超过 5MB 截断只留末尾 200KB
+// 日志轮转：launchd 重定向的 stdout/stderr 只增不减；超过 5MB 只读末尾 200KB 截断（不整文件读进内存）
 function rotateLog(root) {
+  const KEEP = 200 * 1024;
   try {
     const logFile = join(root, "logs", "server.log");
-    if (fs.statSync(logFile).size > 5 * 1024 * 1024) {
-      fs.writeFileSync(logFile, fs.readFileSync(logFile, "utf8").slice(-200 * 1024));
-      console.log("[log] server.log 超过 5MB，已截断保留末尾 200KB");
-    }
+    const size = fs.statSync(logFile).size;
+    if (size <= 5 * 1024 * 1024) return;
+    const fd = fs.openSync(logFile, "r");
+    let tail;
+    try {
+      const buf = Buffer.alloc(Math.min(size, KEEP));
+      fs.readSync(fd, buf, 0, buf.length, Math.max(0, size - KEEP));
+      tail = buf;
+    } finally { fs.closeSync(fd); }
+    fs.writeFileSync(logFile, tail);
+    console.log("[log] server.log 超过 5MB，已截断保留末尾 200KB");
   } catch { /* 日志文件不存在等情况忽略 */ }
 }
 
@@ -55,7 +66,8 @@ function makeCpuPercent() {
   return () => {
     const now = process.cpuUsage();
     const nowMs = Date.now();
-    const pct = ((now.user + now.system - last.user - last.system) / 1000) / (nowMs - lastAt) * 100;
+    const dtMs = Math.max(1, nowMs - lastAt);
+    const pct = ((now.user + now.system - last.user - last.system) / 1000) / dtMs * 100;
     last = now; lastAt = nowMs;
     return Math.max(0, Math.round(pct * 10) / 10);
   };
@@ -70,8 +82,25 @@ export function start({ root, port }) {
   const hub = createStreamHub();
   const agents = new AgentRegistry(root);
   const zstdAvailable = detectZstd();
-  const connectors = assembleConnectors({ root, zstdAvailable, connectorsOff, bindings: agents.bindings });
-  agents.setConnectedSources(connectors.map((c) => c.source));   // UI 据此标注「未接入」
+  const connectors = [];
+  const startConnectors = () => {
+    for (const c of connectors) { try { c.stop?.(); } catch {} }
+    connectors.splice(0, connectors.length, ...assembleConnectors({ root, zstdAvailable, connectorsOff, bindings: agents.bindings }));
+    agents.setConnectedSources(connectors.map((c) => c.source));
+    if (!connectorsOff) for (const c of connectors) {
+      c.onEvent = (ev) => {
+        // 主动推送插件 / 结构化会话连接器活跃时，自动降级去重同来源的被动 CPU 启发式活动度探测
+        if (c.kind === "activity" && store.hasRecentStructuredChannel?.(c.source, 90_000)) {
+          return;
+        }
+        if (c.kind === "antigravity" || c.kind === "session" || c.kind === "wire") {
+          store.markStructuredChannel?.(c.source, c.kind, ev?.ts || Date.now());
+        }
+        store.pushEvent(ev);
+      };
+      try { c.start(); } catch (err) { console.error(`[${c.source}]`, err.message); }
+    }
+  };
 
   // UI 配置：GET 读、POST 归一化合并后落盘 config/ui.json，内存态立即生效
   let uiConfig = loadUiConfig(root);
@@ -85,9 +114,22 @@ export function start({ root, port }) {
       } catch (err) { console.error("[ui] save failed:", err.message); }
     },
   };
+  store.setUiGetter?.(() => uiConfig);
 
-  // 事件出口：store 落库/统计后广播给所有 SSE 客户端
-  store.setOnEvent((ev) => hub.broadcast(ev));
+  // 事件出口：store 落库/统计后广播给所有 SSE 客户端；有活跃事件时立即解除 ps 待机退避
+  store.setOnEvent((ev) => {
+    if (ev && ev.type !== "status") setIdleBackoff(false);
+    hub.broadcast(ev);
+  });
+
+  // 全员静默超过 60s 且无活跃回合时开启 ps 待机退避（8.5s 采样），大幅减少空闲子进程创建
+  const backoffTimer = setInterval(() => {
+    const now = Date.now();
+    const idleMs = store.lastEventAt ? now - store.lastEventAt : 60_001;
+    const anyBusy = [...store.sourceStats.keys()].some((src) => store.isBusy(src, now));
+    setIdleBackoff(!anyBusy && idleMs > 60_000);
+  }, 15_000);
+  backoffTimer.unref?.();
 
   // 演示/测试模式：不载入今日统计——否则刚重启后 restored 来源的 lastEventAt
   // 还热乎（<12s），会被误当成「正在点亮」，污染测试断言
@@ -95,35 +137,60 @@ export function start({ root, port }) {
     console.log("[server] THINKING_DESKTOP_CONNECTORS=off：真实连接器全部停用（演示/测试模式）");
   } else {
     store.loadStats();
-    for (const c of connectors) {
-      c.onEvent = (ev) => store.pushEvent(ev);
-      try { c.start(); } catch (err) { console.error(`[${c.source}]`, err.message); }
-    }
+    startConnectors();
   }
 
-  const router = createRouter();
+  const router = createRouter({ maxBody: security.MAX_BODY });
   const ctx = {
-    root, fs, cookie: security.COOKIE, version,
-    store, hub, agents, ui, connectors, zstdAvailable,
+    root, fs, cookie: security.COOKIE, ingestToken: security.INGEST_TOKEN, version,
+    store, hub, agents, ui, connectors, zstdAvailable, refreshConnectors: startConnectors,
     cpuPercent: makeCpuPercent(),
   };
   for (const r of ROUTES) r.register(router, ctx);
 
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url, "http://127.0.0.1");
-    const blocked = security.guard(req, res, {
-      method: req.method, pathname: url.pathname, searchParams: url.searchParams,
-    });
-    if (blocked) { blocked(); return; }
-    if (!(await router.dispatch(req, res))) {
-      res.writeHead(404).end("not found");
+    try {
+      const url = new URL(req.url, "http://127.0.0.1");
+      const blocked = security.guard(req, res, {
+        method: req.method, pathname: url.pathname, searchParams: url.searchParams,
+      });
+      if (blocked) { blocked(); return; }
+      if (!(await router.dispatch(req, res))) {
+        res.writeHead(404).end("not found");
+      }
+    } catch (err) {
+      if (!res.headersSent) {
+        if (err instanceof PayloadTooLargeError || err?.statusCode === 413) {
+          res.writeHead(413, { "Content-Type": "text/plain" }).end("payload too large");
+        } else if (err instanceof URIError || err?.statusCode === 400) {
+          res.writeHead(400, { "Content-Type": "text/plain" }).end("bad request");
+        } else {
+          console.error("[http] unhandled error:", err?.message || err);
+          res.writeHead(500, { "Content-Type": "text/plain" }).end("internal error");
+        }
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 
-  // 退出时尽量落一次盘（launchd 发 SIGTERM）
-  process.on("SIGTERM", () => { store.flushOnExit(); hub.close(); process.exit(0); });
+  // 优雅退出（launchd 发 SIGTERM / 开发终端 Ctrl-C 发 SIGINT）：停连接器 + 落盘统计/文本/历史
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    for (const c of connectors) { try { c.stop?.(); } catch {} }
+    store.flushOnExit();
+    hub.close();
+    try { server.close(); } catch {}
+    process.exit(0);
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 
   rotateLog(root);
+  const logRotateTimer = setInterval(() => rotateLog(root), 60 * 60_000);
+  logRotateTimer.unref?.();
   buildIcons(root, (m) => console.log(m));   // 从已安装 App 提取官方图标（异步，不阻塞服务）
 
   server.listen(port, "127.0.0.1", () => {

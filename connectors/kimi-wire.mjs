@@ -46,9 +46,11 @@ export class KimiWireConnector extends Connector {
     if (!existsSync(this.dir)) {
       console.warn(`[${this.source}] sessions dir not found, waiting: ${this.dir}`);
     }
-    this._scan();
-    this._timer = setInterval(() => this._scan(), this.rescanMs);
+    this._scan(true);
+    this._timer = setInterval(() => this._scan(false), this.rescanMs);
     this._drainTimer = setInterval(() => this._drain(), this.drainMs);
+    this._timer.unref?.();
+    this._drainTimer.unref?.();
     console.log(`[${this.source}] wire tailing ${this._files.size} session(s)`);
   }
 
@@ -61,7 +63,7 @@ export class KimiWireConnector extends Connector {
   }
 
   /** 扫描所有窗口期内活跃的 wire.jsonl（并行 agent 各有自己的会话目录） */
-  _scan() {
+  _scan(initial = false) {
     const now = Date.now();
     const found = new Set();
     try {
@@ -75,7 +77,8 @@ export class KimiWireConnector extends Connector {
           try { st = statSync(f); } catch { continue; }
           if (now - st.mtimeMs > this.activeWindowMs) continue;
           found.add(f);
-          if (!this._files.has(f)) this._files.set(f, { offset: st.size, mtimeMs: st.mtimeMs }); // 只截新活动
+          // 首次启动跳到 EOF 不回放历史；运行期新建会话从 0 开始读，不漏首段输出
+          if (!this._files.has(f)) this._files.set(f, { offset: initial ? st.size : 0, mtimeMs: st.mtimeMs });
         }
       }
     } catch { /* 目录读取失败下次再试 */ }
@@ -84,25 +87,42 @@ export class KimiWireConnector extends Connector {
     if (this._files.size) console.log(`[${this.source}] tailing ${this._files.size} active session(s)`);
   }
 
-  /** 增量读取所有被跟踪的会话文件 */
+  /** 增量读取所有被跟踪的会话文件（仅推进到最后一个换行符，防止半行/UTF-8 多字节截断丢行） */
   _drain() {
-    for (const [file, state] of this._files) {
-      let fd;
-      try {
-        fd = openSync(file, "r");
-        const size = statSync(file).size;
-        if (size < state.offset) state.offset = 0;      // 文件被截断/轮换
-        if (size === state.offset) continue;
-        const buf = Buffer.alloc(size - state.offset);
-        readSync(fd, buf, 0, buf.length, state.offset);
-        state.offset = size;
-        for (const line of buf.toString("utf8").split("\n")) this._handleLine(line);
-      } catch { /* 忽略瞬时读取错误 */ }
-      finally { if (fd !== undefined) closeSync(fd); }
+    if (this._draining) return;
+    this._draining = true;
+    const MAX_CHUNK = 2 * 1024 * 1024;
+    try {
+      for (const [file, state] of this._files) {
+        let fd;
+        try {
+          fd = openSync(file, "r");
+          const size = statSync(file).size;
+          if (size < state.offset) state.offset = 0;      // 文件被截断/轮换
+          if (size === state.offset) continue;
+          const toRead = Math.min(size - state.offset, MAX_CHUNK);
+          const buf = Buffer.alloc(toRead);
+          const n = readSync(fd, buf, 0, toRead, state.offset);
+          if (n <= 0) continue;
+          const slice = buf.subarray(0, n);
+          const lastNl = slice.lastIndexOf(0x0a);
+          if (lastNl < 0) {
+            if (n >= MAX_CHUNK) state.offset += n;        // 防止单行超 2MB 卡死偏移
+            continue;
+          }
+          state.offset += lastNl + 1;
+          for (const line of slice.subarray(0, lastNl).toString("utf8").split("\n")) {
+            this._handleLine(line, file);
+          }
+        } catch { /* 忽略瞬时读取错误 */ }
+        finally { if (fd !== undefined) closeSync(fd); }
+      }
+    } finally {
+      this._draining = false;
     }
   }
 
-  _handleLine(line) {
+  _handleLine(line, session = null) {
     if (!line.trim()) return;
     let obj;
     try { obj = JSON.parse(line); } catch { return; } // 写入中的半行，跳过
@@ -111,7 +131,7 @@ export class KimiWireConnector extends Connector {
       case "context.apply_compaction": {
         // 真实文本截流事件：压缩点摘要直接上墙
         const s = this._clean(obj.summary ?? obj.note ?? "");
-        if (s) this._emitText(`⟲ 截流 ⇄ ${s}`, { kind: "note", force: true });
+        if (s) this._emitText(`⟲ 截流 ⇄ ${s}`, { kind: "note", force: true, session });
         break;
       }
       case "agent.message.appended": {
@@ -121,27 +141,27 @@ export class KimiWireConnector extends Connector {
         if (role !== "user" && role !== "assistant") break; // tool 结果由 tool.result 事件覆盖
         const text = this._contentText(msg?.content);
         if (!text) break;
-        this._emitText(role === "user" ? `› ${text}` : text, { kind: role === "user" ? "user" : "output" });
+        this._emitText(role === "user" ? `› ${text}` : text, { kind: role === "user" ? "user" : "output", session });
         break;
       }
       case "context.append_message": {
         const role = obj.message?.role;
         const text = this._contentText(obj.message?.content);
         if (!text) break;
-        if (role === "user") this._emitText(`› ${text}`, { kind: "user" });
-        else if (role === "assistant") this._emitText(text, { kind: "output" });
+        if (role === "user") this._emitText(`› ${text}`, { kind: "user", session });
+        else if (role === "assistant") this._emitText(text, { kind: "output", session });
         break;
       }
       case "context.append_loop_event": {
         const ev = obj.event;
         if (ev?.type === "content.part") {
           const part = ev.part;
-          if (part?.type === "think" && part.think) this._emitText(part.think, { kind: "think", stream: true });
-          else if (part?.type === "text" && part.text) this._emitText(part.text, { kind: "output", stream: true });
+          if (part?.type === "think" && part.think) this._emitText(part.think, { kind: "think", stream: true, session });
+          else if (part?.type === "text" && part.text) this._emitText(part.text, { kind: "output", stream: true, session });
         } else if (ev?.type === "tool.call") {
-          this.emit({ type: "tool_call", payload: { name: ev.name } });
+          this.emit({ type: "tool_call", payload: { name: ev.name }, session });
         } else if (ev?.type === "tool.result") {
-          this.emit({ type: "tool_result", payload: { name: ev.name } });
+          this.emit({ type: "tool_result", payload: { name: ev.name }, session });
         }
         break;
       }
@@ -167,14 +187,14 @@ export class KimiWireConnector extends Connector {
 
   /**
    * @param {string} raw
-   * @param {{kind?: "think"|"output"|"user"|"note", stream?: boolean, force?: boolean}} [opt]
+   * @param {{kind?: "think"|"output"|"user"|"note", stream?: boolean, force?: boolean, session?: string|null}} [opt]
    */
-  _emitText(raw, { kind = "output", stream = false, force = false } = {}) {
+  _emitText(raw, { kind = "output", stream = false, force = false, session = null } = {}) {
     const now = Date.now();
     if (!force && now - this._lastTextAt < this.minTextIntervalMs) return;
     const text = this._clean(raw);
     if (text.length < 2) return;
     this._lastTextAt = now;
-    this.emit({ type: "text", payload: { text, kind, ...(stream ? { stream: true } : {}) } });
+    this.emit({ type: "text", payload: { text, kind, ...(stream ? { stream: true } : {}) }, session });
   }
 }

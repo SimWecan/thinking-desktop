@@ -124,3 +124,26 @@ test("并行会话：同时跟踪多个 conv 的 wire.jsonl", async () => {
   assert.ok(texts.some((t) => t.includes("会话 A")), "应收到 A 的文本");
   assert.ok(texts.some((t) => t.includes("会话 B")), "应收到 B 的文本");
 });
+
+test("半行与 UTF-8 多字节跨块写入不丢行", async () => {
+  const { root, file } = wireFixture();
+  writeFileSync(file, "");
+  const events = [];
+  const c = new KimiWireConnector({ dir: root, minTextIntervalMs: 0, rescanMs: 50 });
+  c.onEvent = (e) => events.push(e);
+  c.start();
+  await wait(100);
+  c._drain();
+
+  const raw = Buffer.from(JSON.stringify(assistantMsg("你好世界测试半行")) + "\n", "utf8");
+  const cut = Math.floor(raw.length / 2);
+  appendFileSync(file, raw.subarray(0, cut));
+  c._drain();
+  assert.equal(events.length, 0, "半行尚未闭合时不应提前推进或丢弃");
+
+  appendFileSync(file, raw.subarray(cut));
+  c._drain();
+  c.stop();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].payload.text, "你好世界测试半行");
+});

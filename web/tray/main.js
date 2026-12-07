@@ -92,12 +92,14 @@ async function shot() {
   } catch (e) { return null; }
 }
 
-let lastShotOk = null, pollN = 0;
+let lastShotOk = null, pollN = 0, lastDebugKey = "", lastDebugAt = 0;
 addEventListener("error", (e) => {
   fetch("/debug", { method: "POST", body: JSON.stringify({ client: "tray", pageError: String(e.message || e.error), src: (e.filename || "") + ":" + e.lineno }) }).catch(() => {});
 });
 
-async function poll() {
+async function poll(force = false) {
+  // 托盘被宿主隐藏（非 Finder 前台 / 窗口不可见）时降频跳过，恢复可见立即刷新
+  if (!force && document.hidden && pollN > 0 && pollN % 6 !== 0) { pollN++; return; }
   try {
     const s = await (await fetch("/agents", { cache: "no-store" })).json();
     agents = s.agents;
@@ -108,34 +110,38 @@ async function poll() {
       lastShotOk = !!png;
       if (png) fetch("/snapshot", { method: "POST", body: JSON.stringify({ tray: png }) }).catch(() => {});
     }
-    // 动效自检遥测：getComputedStyle 会强制样式重算，降频到每 3 轮一次（轮询仍 1.5s）
+    // 动效自检遥测：getComputedStyle 会强制样式重算，仅在需要上报时采样
     pollN++;
-    const reportAnims = s.shot || pollN % 3 === 0;
-    let anims = [], sheen = [], logoAnims = [], glyphAnims = [];
-    if (reportAnims) {
-      anims = Array.from(document.querySelectorAll(".icon.think .tilefx i"))
-        .map((el) => getComputedStyle(el).animationName)
-        .filter((n) => n && n !== "none");
-      sheen = Array.from(document.querySelectorAll(".icon.think .tilefx .sheen"))
-        .map((el) => getComputedStyle(el).animationName);
-      // 自检：底层商标图必须静止；动态只发生在内容层（glyph SVG / tilefx 特效层）
-      logoAnims = Array.from(document.querySelectorAll(".icon.think img.logo, .icon.think img.solo"))
-        .map((el) => getComputedStyle(el).animationName)
-        .filter((n) => n && n !== "none");
-      glyphAnims = Array.from(document.querySelectorAll(".icon.think .glyph"))
-        .map((el) => getComputedStyle(el).animationName)
-        .filter((n) => n && n !== "none");
-    }
     const motion = Array.from(icons.values()).map((el) => (el.className.match(/v-[a-z]+/) || [""])[0]);
-    fetch("/debug", {
-      method: "POST",
-      body: JSON.stringify({ client: "tray", agents: agents.length, expanded, shot: !!s.shot, lastShotOk, anims, sheen, logoAnims, glyphAnims, motion }),
-    }).catch(() => {});
+    const dbgKey = `${agents.length}|${view}|${expanded}|${!!s.shot}|${lastShotOk}|${motion.join(",")}`;
+    const now = Date.now();
+    const shouldReport = !!s.shot || dbgKey !== lastDebugKey || (now - lastDebugAt >= 15000);
+    if (shouldReport) {
+      lastDebugKey = dbgKey;
+      lastDebugAt = now;
+      let anims = [], sheen = [], logoAnims = [], glyphAnims = [];
+      if (s.shot || pollN % 3 === 0) {
+        anims = Array.from(document.querySelectorAll(".icon.think .tilefx i, .icon.think .fx i"))
+          .map((el) => getComputedStyle(el).animationName)
+          .filter((n) => n && n !== "none");
+        sheen = Array.from(document.querySelectorAll(".icon.think .tilefx .sheen"))
+          .map((el) => getComputedStyle(el).animationName);
+        // 自检：底层商标图必须静止；动态只发生在内容层（tilefx / fx 特效层）
+        logoAnims = Array.from(document.querySelectorAll(".icon.think img.logo, .icon.think img.solo"))
+          .map((el) => getComputedStyle(el).animationName)
+          .filter((n) => n && n !== "none");
+      }
+      fetch("/debug", {
+        method: "POST",
+        body: JSON.stringify({ client: "tray", agents: agents.length, expanded, shot: !!s.shot, lastShotOk, anims, sheen, logoAnims, glyphAnims, motion }),
+      }).catch(() => {});
+    }
   } catch (e) {
     lastShotOk = "poll-error";
     // 轮询异常必须可见：否则页面会静默停更（曾因 build() 抛错导致托盘遥测直接停摆）
     fetch("/debug", { method: "POST", body: JSON.stringify({ client: "tray", pageError: String((e && e.stack) || e) }) }).catch(() => {});
   }
 }
-poll();
-setInterval(poll, 1500);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(true); });
+poll(true);
+setInterval(() => poll(false), 1500);

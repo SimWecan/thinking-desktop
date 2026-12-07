@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentRegistry, VENDOR_PRESETS, detectInstalled } from "../server/agents.mjs";
+import { AgentRegistry, VENDOR_PRESETS, detectInstalled, detectInstalledCached } from "../server/agents.mjs";
 
 function tmpRoot() {
   return mkdtempSync(join(tmpdir(), "td-agents-"));
@@ -21,18 +21,21 @@ test("厂商预设字段完整：名称/简称/颜色/动画缺一不可", () =>
   }
 });
 
-test("安装探测返回布尔映射，覆盖全部预设厂商", () => {
+test("安装探测返回布尔映射，覆盖全部预设厂商，且缓存命中共用同一对象", () => {
   const installed = detectInstalled();
   for (const source of Object.keys(VENDOR_PRESETS)) {
     assert.equal(typeof installed[source], "boolean", `${source} 探测结果必须是布尔`);
   }
+  const c1 = detectInstalledCached(true);
+  const c2 = detectInstalledCached(false);
+  assert.equal(c1, c2, "TTL 内应命中同一缓存对象避免反复 existsSync");
 });
 
-test("默认绑定规则：已安装即启用，未安装不启用", () => {
+test("默认不绑定：安装探测不构成数据读取许可", () => {
   const reg = new AgentRegistry(tmpRoot());
   const installed = detectInstalled();
   for (const a of reg.agents(new Map())) {
-    assert.equal(a.enabled, !!installed[a.source], `${a.source} 默认绑定应与安装状态一致`);
+    assert.equal(a.enabled, false, `${a.source} 未经明确许可不应启动连接器`);
     assert.equal(a.color, VENDOR_PRESETS[a.source].color, "未配置时应回落到预设色");
   }
 });

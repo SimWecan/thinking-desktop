@@ -1,34 +1,31 @@
 /** routes/system.mjs — 系统域：重启 / 版本 / 日志 / 健康自检 / AX 读屏 */
-import { spawn, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import os from "node:os";
-import { readFileSync, existsSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
+import { existsSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { psStats } from "../../connectors/ps-sample.mjs";
 import { collectPresence } from "../agents.mjs";
+import { restartTarget, openExternalUrl } from "../platform/index.mjs";
 
 export function register(router, ctx) {
   const { store, connectors, zstdAvailable, root } = ctx;
 
-  // 重启服务 / 壁纸宿主：由游离子进程延迟 1 秒 kickstart（即便目标是服务自身，
-  // launchd KeepAlive + kickstart -k 都能保证拉起来）
+  // 重启服务 / 壁纸宿主：macOS 由 launchd kickstart 执行，其他平台返回 unsupported
   router.add("POST", "/restart", async ({ res, readJson }) => {
     const m = await readJson() || {};
     const target = String(m.target || "both");
-    const uid = process.getuid();
-    const labels = {
-      server: [`gui/${uid}/com.simwecan.thinking-desktop`],
-      wallpaper: [`gui/${uid}/com.simwecan.thinking-desktop-wallpaper`],
-      both: [`gui/${uid}/com.simwecan.thinking-desktop`, `gui/${uid}/com.simwecan.thinking-desktop-wallpaper`],
-    }[target] || [];
-    for (const label of labels) {
-      const p = spawn("bash", ["-c", `sleep 1; launchctl kickstart -k '${label}'`, "_"], {
-        detached: true, stdio: "ignore",
-      });
-      p.unref();
-    }
-    console.log(`[restart] 收到重启请求: ${target}（${labels.length} 个服务，1 秒后执行）`);
+    const result = restartTarget(target);
+    console.log(`[restart] 收到重启请求: ${target}（restarting=${result.restarting}）`);
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, target, restarting: labels.length }));
+    res.end(JSON.stringify(result));
+  });
+
+  // 控制台 WKWebView 外链兜底：由服务端通过系统默认浏览器打开白名单 URL（避免 target="_blank" 在旧版宿主中无响应）
+  router.add("POST", "/open-url", async ({ res, readJson }) => {
+    const m = await readJson() || {};
+    const result = openExternalUrl(m.url);
+    res.writeHead(result.ok ? 200 : 400, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(result));
   });
 
   router.add("GET", "/version", ({ res }) => {
@@ -64,12 +61,21 @@ export function register(router, ctx) {
   router.add("GET", "/health", ({ res }) => {
     const sources = store.state({ agents: ctx.agents, ui: ctx.ui.get(), presence: collectPresence(ctx.connectors) }).sources;
     const byName = new Map();
+    const structured = store.getStructuredChannels?.(90_000) || {};
     for (const c of connectors) {
-      const e = byName.get(c.source) ?? { source: c.source, kinds: [], targets: [], events: 0, lastType: null, agoMs: null };
+      const e = byName.get(c.source) ?? { source: c.source, kinds: [], targets: [], events: 0, lastType: null, agoMs: null, dedupedActivity: false };
       if (!e.kinds.includes(c.kind)) e.kinds.push(c.kind);
-      const target = c.path || c.dir || c.match || c.bundleId || c.processName || null;   // 数据通道落点，配置页展示用
-      if (target && !e.targets.includes(target)) e.targets.push(target);
+      if (c.kind === "activity" && structured[c.source]) e.dedupedActivity = true;
+      const rawTarget = c.path || c.dir || (c.match instanceof RegExp ? c.match.source : c.match) || c.bundleId || c.processName || null;
+      if (rawTarget && !e.targets.includes(rawTarget)) e.targets.push(rawTarget);
       byName.set(c.source, e);
+    }
+    // 合并主动推送插件来源（MCP / Hook / Browser Companion / VS Code 扩展）
+    for (const p of (ctx.activePlugins ? ctx.activePlugins.values() : [])) {
+      const e = byName.get(p.source) ?? { source: p.source, kinds: [], targets: [], events: 0, lastType: p.lastType, agoMs: Date.now() - p.lastAt, dedupedActivity: false };
+      if (!e.kinds.includes("tools-push")) e.kinds.push("tools-push");
+      if (!e.targets.includes("/api/v1/events")) e.targets.push("/api/v1/events");
+      byName.set(p.source, e);
     }
     for (const s of sources) {
       const e = byName.get(s.source);
@@ -101,26 +107,32 @@ export function register(router, ctx) {
         clients: store.clientsDebug.size,
       },
       connectors: [...byName.values()],
-      // 闭源端：最近一次 CPU 采样（用来确认活动度检测真的在跑、阈值是否合适）
+      structuredChannels: structured,
+      // 闭源端：最近一次 CPU 采样（用来确认活动度检测真的在跑、阈值是否合适；若已有结构化通道则标注 deduped）
       activity: connectors.filter((c) => c.kind === "activity").map((c) => ({
         source: c.source,
-        match: c.match,
+        match: c.match instanceof RegExp ? c.match.source : c.match,
         threshold: c.cpuThreshold,
+        deduped: !!structured[c.source],
         ...c.last,
       })),
     }));
   });
 
-  // AX 读屏自检：直接返回 axread 的输出，授权后 `trusted` 会变成 true
-  router.add("GET", "/ax", ({ res }) => {
+  // AX 读屏自检：异步执行 axread 避免阻塞 HTTP/SSE 事件循环，授权后 `trusted` 会变成 true
+  router.add("GET", "/ax", async ({ res }) => {
     const bin = join(root, "bin", "axread");
     if (!existsSync(bin)) {
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ available: false, hint: "运行 macos/build-axread.sh 编译 bin/axread" }));
       return;
     }
     try {
-      const out = execFileSync(bin, ["com.google.GeminiMacOS", "com.openai.codex"], { encoding: "utf8", timeout: 4000 });
-      const data = JSON.parse(out.trim() || "{}");
+      const out = await new Promise((resolve, reject) => {
+        execFile(bin, ["com.google.GeminiMacOS", "com.openai.codex"], { encoding: "utf8", timeout: 4000 }, (err, stdout) => {
+          if (err) reject(err); else resolve(stdout);
+        });
+      });
+      const data = JSON.parse(String(out || "").trim() || "{}");
       // 未授权时给控制台一个明确的操作指引（授权按二进制指纹记，重编译会失效）
       const wallDbg = store.clientsDebug.get("wall");
       data.hostTrusted = !!wallDbg?.axTrusted;   // 壁纸 App 内的 AX 读屏是否已授权

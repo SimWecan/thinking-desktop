@@ -3,9 +3,9 @@
  * 以及壁纸视图形态切换。
  */
 import { existsSync, mkdirSync, writeFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import { collectPresence } from "../agents.mjs";
+import { collectPresence, VENDOR_PRESETS } from "../agents.mjs";
 
 const ICON_EXT = { "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/jpeg": "jpg" };
 const MAX_ICON_BYTES = 8 * 1024 * 1024;   // 商标动图常见 3–8MB：本地回环服务，8MB 仍安全
@@ -17,7 +17,15 @@ export function register(router, ctx) {
   router.add("POST", "/agents", async ({ res, readJson }) => {
     const m = await readJson();
     if (!m) { res.writeHead(400).end("bad request"); return; }
-    // 动作型请求：新增自定义客户端 / 删除
+    // 动作型请求：新增自定义客户端 / 一键接入未绑定插件源 / 删除
+    if (m.action === "register") {
+      const source = agents.registerPluginSource(m.source, { name: m.name, color: m.color });
+      if (!source) { res.writeHead(400).end("invalid source"); return; }
+      ctx.refreshConnectors?.();
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ source, agents: agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy) }));
+      return;
+    }
     if (m.action === "create") {
       const source = agents.createCustom({ name: m.name, color: m.color, path: m.path });
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -25,16 +33,22 @@ export function register(router, ctx) {
       return;
     }
     if (m.action === "remove") {
-      agents.removeCustom(m.source);
-      // 顺手清掉它的自定义图标文件
-      for (const ext of ["png", "gif", "webp", "jpg"]) {
-        try { unlinkSync(join(ctx.root, "data", "icons", "custom", `${m.source}.${ext}`)); } catch { /* 不存在 */ }
+      const removed = agents.removeCustom(m.source);
+      // 仅在确认删除自定义客户端且 source 合法时清掉对应自定义图标，防路径穿越
+      if (removed && /^[a-z0-9_-]{1,40}$/i.test(String(m.source || ""))) {
+        for (const ext of ["png", "gif", "webp", "jpg"]) {
+          try { unlinkSync(join(ctx.root, "data", "icons", "custom", `${m.source}.${ext}`)); } catch { /* 不存在 */ }
+        }
+        ctx.refreshConnectors?.();
       }
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ agents: agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy) }));
       return;
     }
-    const list = agents.update(m.source, m, collectPresence(ctx.connectors));
+    agents.update(m.source, m, collectPresence(ctx.connectors));
+    // 绑定/正文采集是采集许可：改动后立即关闭/重建后台计时器，不能只影响前端展示。
+    if (m.enabled !== undefined || m.captureText !== undefined || m.path !== undefined) ctx.refreshConnectors?.();
+    const list = agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy);
     // 自定义路径当场校验：不存在时给控制台一个明确提示（仍会保存，方便先填后建）
     const pathOk = typeof m.path !== "string" || !m.path.trim() || existsSync(m.path.trim());
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -52,6 +66,7 @@ export function register(router, ctx) {
     const buf = Buffer.from(mm[2], "base64");
     if (!buf.length || buf.length > MAX_ICON_BYTES) { res.writeHead(413).end("too large"); return; }
     const source = String(m.source).replace(/[^a-z0-9_-]/gi, "").slice(0, 40);
+    if (!source || (!VENDOR_PRESETS[source] && !agents.bindings[source])) { res.writeHead(404).end("unknown agent"); return; }
     const dir = join(ctx.root, "data", "icons", "custom");
     mkdirSync(dir, { recursive: true });
     // 同一客户端只保留一个图标文件（换格式时清掉旧的）
@@ -65,16 +80,17 @@ export function register(router, ctx) {
     res.end(JSON.stringify({ ok: true, iconUrl: `/icon/custom/${file}` }));
   });
 
-  // 目录浏览（控制台选「AI 客户端文件夹」用）：只列目录、限制在本机 home 下
+  // 目录浏览（控制台选「AI 客户端文件夹」用）：只列目录、限制在本机 home 下；?hidden=1 允许浏览 .dsh/.claude/.codex
   router.add("GET", "/fs", ({ res, query }) => {
     const home = homedir();
     const raw = String(query.get("path") || home);
+    const showHidden = query.get("hidden") === "1" || query.get("hidden") === "true";
     const target = resolve(raw.startsWith("~") ? join(home, raw.slice(1)) : raw);
-    if (!target.startsWith(home)) { res.writeHead(403).end("outside home"); return; }
+    if (target !== home && !target.startsWith(home + sep)) { res.writeHead(403).end("outside home"); return; }
     let dirs = [];
     try {
       dirs = readdirSync(target)
-        .filter((n) => !n.startsWith("."))
+        .filter((n) => showHidden || !n.startsWith("."))
         .map((n) => ({ name: n, path: join(target, n), dir: (() => { try { return statSync(join(target, n)).isDirectory(); } catch { return false; } })() }))
         .filter((d) => d.dir)
         .sort((a, b) => a.name.localeCompare(b.name))
@@ -84,9 +100,14 @@ export function register(router, ctx) {
     res.end(JSON.stringify({ path: target, parent: target === home ? null : dirname(target), dirs }));
   });
 
-  router.add("GET", "/agents", ({ res }) => {
+  router.add("GET", "/agents", ({ res, query }) => {
+    const refreshInstalled = query.has("refresh");
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ agents: agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy), view: agents.view, shot: shotRequested() }));
+    res.end(JSON.stringify({
+      agents: agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy, { refreshInstalled }),
+      view: agents.view,
+      shot: shotRequested(),
+    }));
   });
 
   // 壁纸视图选择：all = 综合形态；其它 = 单一 agent 形态

@@ -11,22 +11,19 @@
  */
 
 const NOISE = /codex_config::|codex_http_client|codex_otel|codex_login|codex_skills|codex_models_manager|codex_core::session|codex_state::|codex_core_plugins/i;
-const TOOL = /(apply_patch|shell|exec_command|tool_call|tool_result|mcp_tool|spawn_command|run_command)/i;
+const TOOL = /(::tools?\b|::exec\b|apply_patch|shell|exec_command|tool_call|tool_result|mcp_tool|spawn_command|run_command)/i;
 const TURN = /(stream_events|outgoing_message|message_processor|response\.|completion|turn_)/i;
 
 /**
- * @param {{level?: string, target?: string, feedback_log_body?: string}} row
+ * @param {{level?: string, target?: string}} row
  * @returns {"error"|"tool_call"|"thought"|null}
  */
 export function mapCodexLogRow(row) {
   const level = String(row?.level || "");
   const target = String(row?.target || "");
-  const body = String(row?.feedback_log_body || "");
-  const text = `${target} ${body}`;
-
   if (level === "ERROR") return "error";
   if (NOISE.test(target)) return null;
-  if (TOOL.test(text)) return "tool_call";
-  if (TURN.test(text)) return "thought";
+  if (TOOL.test(target)) return "tool_call";
+  if (TURN.test(target)) return "thought";
   return null;
 }

@@ -11,7 +11,7 @@
  */
 
 import { Connector } from "./base.mjs";
-import { getProcesses, sumByMatch } from "./ps-sample.mjs";
+import { getProcesses, getProcessesAsync, sumByMatch } from "./ps-sample.mjs";
 
 
 export class ProcessActivityConnector extends Connector {
@@ -57,12 +57,13 @@ export class ProcessActivityConnector extends Connector {
     this._timer = null;
   }
 
-  _sample() {
-    const snap = sampleProcesses(this.match);
+  async _sample() {
+    const list = await getProcessesAsync();
+    const snap = list ? sumByMatch(list, this.match) : null;
     if (!snap) {
       if (!this._warned) {
         this._warned = true;
-        console.warn(`[${this.source}] 无法执行 /bin/ps，活动度检测不可用`);
+        console.warn(`[${this.source}] 无法执行进程采样，活动度检测不可用`);
       }
       return;
     }

@@ -6,12 +6,14 @@
 const { sizeCanvas, drawSpark, hexA, fmtAgo } = window.TDPanel;
 // 预览实例（?preview=1）用独立遥测 key，避免覆盖壁纸宿主的 debug 记录
 const PARAMS = new URLSearchParams(location.search);
-const TD_CLIENT = PARAMS.has("preview") ? "wall-preview" : PARAMS.has("panel") ? "wall-panel" : "wall";
+const SCREEN_ROLE = PARAMS.get("role") || "primary";
+const IS_SECONDARY = SCREEN_ROLE === "secondary";
+const TD_CLIENT = PARAMS.has("preview") ? "wall-preview" : PARAMS.has("panel") ? "wall-panel" : IS_SECONDARY ? `wall-s${PARAMS.get("screen") || "1"}` : "wall";
 const PANEL_ONLY = PARAMS.has("panel");     // 弹出窗口：只渲染右侧看板
 const HOST_POPUP = PARAMS.has("hostpopup"); // 桌面壁纸：看板由原生弹窗负责，页内不再画
 const DEBUG = !!window.__TD_DEBUG__;
 const PAGE_BUILD = "wall-4";   // 自检用：确认壁纸加载的是新页面
-let UI = { ringText: "headline", panel: "hover", winddownSec: 30, lightsWindowSec: 12, ringChars: 90 };  // 来自 /state.ui
+let UI = { ringText: "headline", panel: "hover", winddownSec: 30, lightsWindowSec: 12, ringChars: 90, visualPreset: "halo", displayMode: "all" };  // 来自 /state.ui
 const WINDDOWN = () => UI.winddownSec * 1000;   // 静默过渡窗口：窗口内环带逐渐减速到停止
 
 // 宿主在鼠标离开环带后驱动 3 秒倒计时；这里把它画在弹窗底部
@@ -33,6 +35,15 @@ if (PANEL_ONLY) {
   document.documentElement.style.background = "transparent";
 }
 
+let panelHostVisible = !PANEL_ONLY;
+window.__tdPanelVisible = (v) => {
+  panelHostVisible = !!v;
+  if (panelHostVisible) {
+    renderText();
+    renderPanel();
+  }
+};
+
 addEventListener("error", (e) => {
   fetch("/debug", { method: "POST", body: JSON.stringify({ client: TD_CLIENT, pageError: String(e.message || e.error), src: String((e.filename || "").split("/").pop()) + ":" + e.lineno }) }).catch(() => {});
 });
@@ -44,6 +55,7 @@ let view = "all";        // all=综合形态；其它=单一 agent 形态（托�
 let agentsList = [];
 let workAt = 0;
 let busyUntil = 0;
+let wasBusy = false;
 let standby = null;
 let lastCalm = 0;
 let overRing = false;
@@ -65,14 +77,16 @@ if (!PANEL_ONLY) {
 
 // ---------------- 状态 ----------------
 let energy = 0, rate = 0, byType = {}, bySource = {}, sources = [];
-let series = [], tools = [], tokens = {}, agentSeries = {}, totalEvents = 0;
+let series = [], tools = [], tokens = {}, usage = null, agentSeries = {}, totalEvents = 0;
+let waitingInputs = [], activeSessions = [];
 const textLines = [];
 let lastTextAt = 0, textSeq = 0;
 
 // 各厂商的专属色：环内外光效 + 文本标签共用同一套（调色盘可覆盖）
 // 与 server/agents.mjs 的 VENDOR_PRESETS 保持一致——/agents 拉取失败时的兜底色
 // 也必须和注册表相同，否则粒子颜色会闪变
-function haloMsg(m) { try { halo.contentWindow?.postMessage(m, "*"); } catch {} }
+const TD_ORIGIN = (location.origin && location.origin !== "null") ? location.origin : "*";
+function haloMsg(m) { try { halo.contentWindow?.postMessage(m, TD_ORIGIN); } catch {} }
 
 /** 关键状态翻转写一行服务端日志（logs/wall-events.log）：事后能区分「正常待机」和「帧链卡死」 */
 function reportEvent(event, extra) {
@@ -127,15 +141,23 @@ function pushRing() {
   try { window.webkit?.messageHandlers?.geom?.postMessage("ring"); } catch (e) {}
 }
 
+const VISUAL_PRESETS = {
+  halo:    { tempo: 0.55, ringSpeed: 0.42, beamGlow: 2.3, glow: 1.02, gain: 1.0 },
+  pulse:   { tempo: 0.42, ringSpeed: 0.28, beamGlow: 3.1, glow: 1.35, gain: 0.9 },
+  matrix:  { tempo: 0.85, ringSpeed: 0.72, beamGlow: 2.0, glow: 0.95, gain: 1.25 },
+  ambient: { tempo: 0.25, ringSpeed: 0.18, beamGlow: 1.3, glow: 0.65, gain: 0.45 },
+};
+
 function pushParams() {
   const now = Date.now();
   if (now - lastParamPush < 1000) return;
   lastParamPush = now;
-  const r = Math.min(rate, 2), e = Math.min(energy, 1);
-  haloMsg({ td: "set", key: "tempo", value: +(0.55 + r * 0.06 + e * 0.05).toFixed(2) });
-  haloMsg({ td: "set", key: "ringSpeed", value: +(0.42 + r * 0.05 + e * 0.04).toFixed(2) });
-  haloMsg({ td: "set", key: "beamGlow", value: +(2.3 + e * 0.5).toFixed(2) });
-  haloMsg({ td: "set", key: "glow", value: +(1.02 + e * 0.12).toFixed(2) });
+  const p = VISUAL_PRESETS[UI.visualPreset] || VISUAL_PRESETS.halo;
+  const r = Math.min(rate, 2) * p.gain, e = Math.min(energy, 1) * p.gain;
+  haloMsg({ td: "set", key: "tempo", value: +(p.tempo + r * 0.06 + e * 0.05).toFixed(2) });
+  haloMsg({ td: "set", key: "ringSpeed", value: +(p.ringSpeed + r * 0.05 + e * 0.04).toFixed(2) });
+  haloMsg({ td: "set", key: "beamGlow", value: +(p.beamGlow + e * 0.5).toFixed(2) });
+  haloMsg({ td: "set", key: "glow", value: +(p.glow + e * 0.12).toFixed(2) });
 }
 
 // 启动即回填最近的思考文本
@@ -147,7 +169,7 @@ function pushParams() {
       if (s.ui) UI = s.ui;
     } catch {}
     const list = await (await fetch("/texts?limit=14")).json();
-    list.forEach((t) => pushText(t.text, t.source, t.kind, false));
+    list.forEach((t) => pushText(t.text, t.source, t.kind, false, t.workspace));
   } catch {}
 })();
 
@@ -158,6 +180,7 @@ halo.addEventListener("load", () => {
   pushParams();
 });
 window.addEventListener("message", (ev) => {
+  if (TD_ORIGIN !== "*" && ev.origin !== TD_ORIGIN) return;
   if (ev.data && ev.data.td === "hover") { overRing = !!ev.data.ring; syncPanel(); return; }
   if (ev.data && ev.data.td === "error") { haloError = `${ev.data.message} @ ${new Date(ev.data.at).toLocaleTimeString()}`; return; }
   if (ev.data && ev.data.td === "stall") { reportEvent("halo-stall", { silentMs: ev.data.silentFor }); return; }
@@ -174,13 +197,26 @@ window.addEventListener("message", (ev) => {
 function currentCalm() {
   // 有来源的回合/工具还没结束 → 就是在工作，不能按「多久没新事件」停环。
   // （长构建/长思考期间会话文件不追加新行，旧口径会在 30s 后把环冻住。）
-  if (view === "all" && TDLogic.hasBusy && TDLogic.hasBusy(sources)) return 0;
+  const busyNow = view === "all" && TDLogic.hasBusy && TDLogic.hasBusy(sources);
+  if (busyNow) {
+    wasBusy = true;
+    return 0;
+  }
+  if (wasBusy) {
+    // 长回合刚结束：把 workAt 刷新到此刻，让环带优雅地走完静默减速窗口，而不是 1 帧急停
+    wasBusy = false;
+    workAt = Math.max(workAt, Date.now());
+  }
+  // 待人工确认（waiting_input）：保持温和琥珀呼吸（calm=0.55），区别于高速工作态与零 rAF 休眠态
+  if (waitingInputs.length > 0 && (view === "all" || waitingInputs.some((w) => w.source === view))) {
+    return 0.55;
+  }
   return TDLogic.winddownCalm({
     now: Date.now(), workAt, busyUntil, winddown: WINDDOWN(), view, agents: agentsList,
   });
 }
 
-/** 正在工作的来源 → 光环按各自颜色点亮 */
+/** 正在工作的来源 → 光环按各自颜色点亮（待确认态叠加琥珀光效提醒） */
 function sendSourceLights() {
   let list = TDLogic.activeSources(sources, UI.lightsWindowSec * 1000).map((x) => ({
       src: x.source,
@@ -188,6 +224,10 @@ function sendSourceLights() {
       intensity: Math.min(1, 0.35 + (bySource[x.source] || 0) / 6),
     }));
   if (view !== "all") list = list.filter((x) => x.src === view).map((x) => ({ ...x, intensity: 1 }));
+  const waitingMatch = waitingInputs.filter((w) => view === "all" || w.source === view);
+  if (waitingMatch.length > 0) {
+    list.push({ src: "__waiting_input", color: "#F59E0B", intensity: 0.92 });
+  }
   haloMsg({ td: "sources", list });
 }
 
@@ -199,19 +239,49 @@ es.onmessage = (ev) => {
   if (e.type === "hello") {
     rate = e.state.rate; byType = e.state.byType; bySource = e.state.bySource; sources = e.state.sources || [];
     series = e.state.series || series;
+    waitingInputs = e.state.waitingInputs || [];
+    activeSessions = e.state.activeSessions || [];
     workAt = e.state.lastEventAt;
     sendSourceLights();   // 重连后光环里可能留着旧来源的残影（服务重启前点亮的），立即按当前状态对齐
     return;
   }
   if (e.type === "view") { view = e.payload.agent || "all"; return; }
+  if (e.type === "notify") {
+    const p = e.payload || {};
+    const kind = p.kind || p.level || "done";
+    if (UI.notifyPulse !== false) {
+      const pulseColor = kind === "error" ? "#EF4444" : kind === "warn" ? "#F59E0B" : colorOf(e.source);
+      haloMsg({ td: "pulse", color: pulseColor, kind });
+    }
+    if (UI.notifyOs === true) {
+      const a = agentsList.find((x) => x.source === e.source);
+      const name = (a && a.name) || e.source;
+      try {
+        window.webkit?.messageHandlers?.notify?.postMessage({
+          source: e.source,
+          name,
+          kind,
+          durationMs: Number(p.durationMs) || 0,
+          message: String(p.message || ""),
+        });
+      } catch {}
+    }
+    return;
+  }
   if (e.type === "status") {
-    if (e.payload && e.payload.running > 0) busyUntil = e.ts + 8000;
-    else if (e.payload && e.payload.running === 0) busyUntil = 0;   // 回合结束：立刻允许停环
+    if (e.payload && e.payload.running > 0) {
+      busyUntil = e.ts + 8000;
+      wasBusy = true;
+    } else if (e.payload && e.payload.running === 0) {
+      if (busyUntil > 0 || wasBusy) workAt = Math.max(workAt, e.ts);   // 回合结束：从此刻开启平滑减速窗口
+      busyUntil = 0;
+      wasBusy = false;
+    }
     return;
   }
   workAt = e.ts;
   if (e.type === "text") {
-    if (view === "all" || e.source === view) pushText(e.payload.text, e.source, e.payload.kind, e.payload.stream);
+    if (view === "all" || e.source === view) pushText(e.payload.text, e.source, e.payload.kind, e.payload.stream, e.payload.workspace);
     energy = Math.min(energy + 0.12, 1.6);
     return;
   }
@@ -220,7 +290,10 @@ es.onmessage = (ev) => {
 };
 es.onerror = () => { /* EventSource 自动重连 */ };
 
+let loopTick = 0, lastDebugAt = 0, lastDebugKey = "";
 setInterval(async () => {
+  loopTick++;
+  if (PANEL_ONLY && !panelHostVisible) return;
   // 动态静默：空闲时间进入过渡窗口后，每秒把 calm 系数推给光环——
   // 环带转速随之逐渐减缓、粒子/光束强度渐弱；到 1 时转入完全静默（standby 冻结）
   const calm = currentCalm();
@@ -234,25 +307,32 @@ setInterval(async () => {
     });
   }
   setStandby(idle);
-  if (calm > 0 && calm < 1) haloMsg({ td: "calm", value: +calm.toFixed(3) });
-  else if (calm <= 0 && lastCalm > 0) haloMsg({ td: "calm", value: 0 });   // 活动回归：撤掉减速
-  if (calm !== lastCalm) lastCalm = calm;
+  if (calm !== lastCalm) {
+    haloMsg({ td: "calm", value: +calm.toFixed(3) });
+    lastCalm = calm;
+  }
   syncPanel();
   pushRing();            // 圆环几何独立于活动状态：配置一变就推给光环（内部按 key 去重）
   if (!idle) pushParams();
   energy *= 0.995;
+  const panelShowing = PANEL_ONLY || panel.classList.contains("show");
+  // 待机且看板未展开时降频到每 2 秒拉一次 /state，兼顾空闲开销与自检响应
+  if (idle && !panelShowing && !DEBUG && loopTick % 2 !== 0) return;
   try {
     const s = await (await fetch("/state")).json();
     rate = s.rate; byType = s.byType; bySource = s.bySource; sources = s.sources || [];
     series = TDLogic.normalizeSeries(s.series, 60);
     tools = s.tools || [];
     tokens = s.tokens || {};
+    usage = s.usage || null;
     agentSeries = s.agentSeries || {};
     totalEvents = s.totalEvents || 0;
+    waitingInputs = s.waitingInputs || [];
+    activeSessions = s.activeSessions || [];
     if (s.ui) UI = s.ui;
     if (s.view) view = s.view;
     agentsList = s.agents || [];
-    if (s.shot) captureShot(!!s.shotFull);
+    if (s.shot && !IS_SECONDARY) captureShot(!!s.shotFull);
     if (s.testPopup && !PANEL_ONLY) {
       const now2 = Date.now();
       if (now2 - lastTestPopup > 6000) {
@@ -277,56 +357,64 @@ setInterval(async () => {
     const __p0 = performance.now();
     if (needPanel) renderPanel();
     panelMs = panelMs ? panelMs * 0.8 + (performance.now() - __p0) * 0.2 : (performance.now() - __p0);
-    let haloState = {};
-    try {
-      const w = halo.contentWindow;
-      haloState = {
-        haloText: (w.__tdText || []).length,
-        fps: w.__tdLastFps ?? null,   // halo 采样窗实测帧率（与服务端 /health 的 perf.fps 对齐口径）
-        ringText: !!w.__tdRingText,
-        haloRaf: !!w.__tdRafOn,
-        haloTextId: w.__tdTextId || 0,
-        haloBuild: w.__tdHaloBuild || null,
-        haloGeom: (() => { try { return w.__tdGeomGet ? w.__tdGeomGet() : null; } catch (e) { return null; } })(),
-      };
-    } catch (err) { haloState = { haloError: String((err && err.message) || err) }; }
-    fetch("/debug", {
-      method: "POST",
-      body: JSON.stringify({
-        client: TD_CLIENT,
-        idle, standby, workAt, busyUntil, energy: +energy.toFixed(3), overRing, haloError,
-        idleFor: Math.round((Date.now() - workAt) / 1000),
-        busyIn: busyUntil ? Math.round((busyUntil - Date.now()) / 1000) : 0,
-        hold: WINDDOWN(),
-        winddownSec: UI.winddownSec,
-        calm: +calm.toFixed(3),
-        textPushes,
-        lights: TDLogic.activeSources(sources, UI.lightsWindowSec * 1000).map((x) => x.source),
-        seriesPeak: Math.max(0, ...series),
-        tools: tools.slice(0, 3).map((t) => t.name),
-        agentsShown: (agentsList || []).filter((a) => a.enabled !== false).length,
-        panelShown: panel.classList.contains("show"),
-        panelRect: needPanel ? [panel.offsetWidth, panel.offsetHeight] : null,
-        lineW: needPanel ? ((textpane.querySelector(".tp-line") || {}).offsetWidth || 0) : null,
-        rowW: needPanel ? ((pnAgents.querySelector(".ag") || {}).offsetWidth || 0) : null,
-        sparkRect: needPanel ? [spark.offsetWidth, spark.offsetHeight] : null,
-        panelShotInfo: window.__panelShotInfo || null,
-        panelMs: Math.round(panelMs * 100) / 100,
-        axTrusted: !!window.__tdAxTrusted,
-        build: PAGE_BUILD,
-        ...haloState,
-      }),
-    }).catch(() => {});
+    const lightsList = TDLogic.activeSources(sources, UI.lightsWindowSec * 1000).map((x) => x.source);
+    const dbgKey = `${idle}|${standby}|${view}|${panelVisible}|${lightsList.join(",")}`;
+    const nowMs = Date.now();
+    const needDebug = DEBUG || panelVisible || !!s.shot || dbgKey !== lastDebugKey || (nowMs - lastDebugAt >= 8000);
+    if (needDebug) {
+      lastDebugKey = dbgKey;
+      lastDebugAt = nowMs;
+      let haloState = {};
+      try {
+        const w = halo.contentWindow;
+        haloState = {
+          haloText: (w.__tdText || []).length,
+          fps: w.__tdLastFps ?? null,   // halo 采样窗实测帧率（与服务端 /health 的 perf.fps 对齐口径）
+          ringText: !!w.__tdRingText,
+          haloRaf: !!w.__tdRafOn,
+          haloTextId: w.__tdTextId || 0,
+          haloBuild: w.__tdHaloBuild || null,
+          haloGeom: (() => { try { return w.__tdGeomGet ? w.__tdGeomGet() : null; } catch (e) { return null; } })(),
+        };
+      } catch (err) { haloState = { haloError: String((err && err.message) || err) }; }
+      fetch("/debug", {
+        method: "POST",
+        body: JSON.stringify({
+          client: TD_CLIENT,
+          idle, standby, workAt, busyUntil, energy: +energy.toFixed(3), overRing, haloError,
+          idleFor: Math.round((Date.now() - workAt) / 1000),
+          busyIn: busyUntil ? Math.round((busyUntil - Date.now()) / 1000) : 0,
+          hold: WINDDOWN(),
+          winddownSec: UI.winddownSec,
+          calm: +calm.toFixed(3),
+          textPushes,
+          lights: TDLogic.activeSources(sources, UI.lightsWindowSec * 1000).map((x) => x.source),
+          seriesPeak: Math.max(0, ...series),
+          tools: tools.slice(0, 3).map((t) => t.name),
+          agentsShown: (agentsList || []).filter((a) => a.enabled !== false).length,
+          panelShown: panel.classList.contains("show"),
+          panelRect: needPanel ? [panel.offsetWidth, panel.offsetHeight] : null,
+          lineW: needPanel ? ((textpane.querySelector(".tp-line") || {}).offsetWidth || 0) : null,
+          rowW: needPanel ? ((pnAgents.querySelector(".ag") || {}).offsetWidth || 0) : null,
+          sparkRect: needPanel ? [spark.offsetWidth, spark.offsetHeight] : null,
+          panelShotInfo: window.__panelShotInfo || null,
+          panelMs: Math.round(panelMs * 100) / 100,
+          axTrusted: !!window.__tdAxTrusted,
+          build: PAGE_BUILD,
+          ...haloState,
+        }),
+      }).catch(() => {});
+    }
   } catch {}
   if (DEBUG) {
     hud.style.opacity = 1;
     if (Date.now() - stateTimer > 500) {
       stateTimer = Date.now();
       hud.innerHTML =
-        `<b>Thinking Desktop</b> · ${idle ? "待机 · 圆环停止" : "思考中"} · 速率 <b>${rate}</b> 事件/s` +
-        `<br>来源: ${Object.entries(bySource).map(([k, v]) => `${k}×${v}`).join(" ") || "—"}` +
-        `<br>类型: ${Object.entries(byType).map(([k, v]) => `${k}×${v}`).join(" ") || "—"}` +
-        `<br>最近事件: ${sources.map((x) => `${x.source} ${fmtAgo(x.agoMs)}`).join(" · ") || "—"}` +
+        `<b>Thinking Desktop</b> · ${idle ? "待机 · 圆环停止" : "思考中"} · 速率 <b>${escHtml(rate)}</b> 事件/s` +
+        `<br>来源: ${Object.entries(bySource).map(([k, v]) => `${escHtml(k)}×${Number(v) || 0}`).join(" ") || "—"}` +
+        `<br>类型: ${Object.entries(byType).map(([k, v]) => `${escHtml(k)}×${Number(v) || 0}`).join(" ") || "—"}` +
+        `<br>最近事件: ${sources.map((x) => `${escHtml(x.source)} ${escHtml(fmtAgo(x.agoMs))}`).join(" · ") || "—"}` +
         `<br><span style="opacity:.7">悬停圆带 → 打开右侧看板</span>`;
     }
   }

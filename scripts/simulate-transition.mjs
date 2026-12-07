@@ -9,11 +9,18 @@
  * 且仍在工作的来源通道位置应从 0.75 平滑移到 0.5。
  */
 
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const TOKEN = (() => { try { return readFileSync(join(ROOT, "data", ".token"), "utf8").trim(); } catch { return ""; } })();
 const BASE = process.env.THINKING_DESKTOP_URL || "http://127.0.0.1:7799";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function post(source, type, payload) {
-  await fetch(`${BASE}/ingest`, { method: "POST", body: JSON.stringify({ source, type, payload }) });
+  const headers = TOKEN ? { "x-td-token": TOKEN } : {};
+  await fetch(`${BASE}/ingest`, { method: "POST", headers, body: JSON.stringify({ source, type, payload }) });
 }
 
 async function pump(sources, until, label) {

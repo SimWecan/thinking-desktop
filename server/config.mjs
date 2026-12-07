@@ -19,6 +19,13 @@ export const UI_DEFAULTS = Object.freeze({
   winddownSec: 30,
   lightsWindowSec: 12,
   ringChars: 90,
+  notifyPulse: true,
+  notifyOs: false,
+  notifyMinSec: 30,
+  saveHistory: true,
+  historyDays: 7,
+  visualPreset: "halo",
+  displayMode: "all",
   ring: { x: 0.5, y: 0.5, scale: 0.30 },   // 圆环中心（归一化）与半径缩放：控制台可拖拽/缩放
 });
 
@@ -37,6 +44,13 @@ export function normalizeUiConfig(raw) {
     winddownSec: Math.round(clamp(r.winddownSec ?? r.holdSec, 5, 600, UI_DEFAULTS.winddownSec)),
     lightsWindowSec: Math.round(clamp(r.lightsWindowSec, 3, 600, UI_DEFAULTS.lightsWindowSec)),
     ringChars: Math.round(clamp(r.ringChars, 30, 400, UI_DEFAULTS.ringChars)),
+    notifyPulse: r.notifyPulse !== false,
+    notifyOs: r.notifyOs === true,
+    notifyMinSec: Math.round(clamp(r.notifyMinSec, 5, 3600, UI_DEFAULTS.notifyMinSec)),
+    saveHistory: r.saveHistory !== false,
+    historyDays: Math.round(clamp(r.historyDays, 0, 90, UI_DEFAULTS.historyDays)),
+    visualPreset: ["halo", "pulse", "matrix", "ambient"].includes(r.visualPreset) ? r.visualPreset : UI_DEFAULTS.visualPreset,
+    displayMode: ["all", "primary", "follow-active"].includes(r.displayMode) ? r.displayMode : UI_DEFAULTS.displayMode,
     ring: {
       x: clamp(r.ring?.x, -0.5, 1.5, UI_DEFAULTS.ring.x),
       y: clamp(r.ring?.y, -0.5, 1.5, UI_DEFAULTS.ring.y),

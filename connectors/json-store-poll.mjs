@@ -24,6 +24,7 @@ export class JsonStorePollConnector extends Connector {
     this.intervalMs = intervalMs;
     this.contentBased = contentBased;
     this._sig = null;
+    this._timer = null;
   }
 
   start() {
@@ -32,9 +33,11 @@ export class JsonStorePollConnector extends Connector {
       return;
     }
     if (!this.contentBased) this._sig = this._signature();
-    setInterval(() => this._poll(), this.intervalMs);
+    this._timer = setInterval(() => this._poll(), this.intervalMs);
     console.log(`[${this.source}] watching ${this.path}`);
   }
+
+  stop() { if (this._timer) clearInterval(this._timer); this._timer = null; }
 
   _signature() {
     const s = statSync(this.path);

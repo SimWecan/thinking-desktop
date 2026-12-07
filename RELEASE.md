@@ -1,3 +1,23 @@
+# v261207 · 2026-12-07（版本规范切换 YYMMDD + Thinking Desktop Tools 全家桶 + Gemini Antigravity 原生接入）
+
+- **版本号规范切换为 `YYMMDD`（`v261207`）**：统一 `package.json`、macOS `Info.plist`、Windows `installer.iss` 与前端缓存参数；更新比较器同时兼容 `YYMMDD` 与历史 SemVer。
+- **Thinking Desktop Tools（`tools/thinking-desktop-tools/`）全套落地**：
+  - **零依赖本地 MCP Server**（`mcp-server.mjs`，stdio JSON-RPC 2.0）：提供 **9 个 Tools**（`td_report_status` / `td_push_thought` / `td_report_tool` / `td_report_usage` / `td_notify` / `td_get_state` / `td_query_history` / `td_get_usage` / `td_set_wall`）与 **3 个 Resources**（`thinking://state` / `thinking://history/today` / `thinking://usage/7d`），自动脱敏 API Key / Bearer Token。
+  - **生命周期 Hook CLI**（`hook.mjs`）与 **标准 Agent Skill**（`skill/SKILL.md`）：原生适配 Claude Code 4 阶段 Hooks 与 CLI 参数推送，300ms 超时静默退出不阻塞宿主。
+  - **Browser Companion 扩展（MV3）**：接入网页版 ChatGPT / Gemini / Claude / DeepSeek / Kimi / Perplexity，最小权限（仅 `storage`）、默认仅信号、支持防 DOM 改版文本增长兜底与控制台令牌配对；新增 `npm run build:tools` 打包分发。
+  - **VS Code / Cursor / Windsurf 扩展**：同步构建/测试任务、终端命令与调试会话，状态栏一键切换壁纸视图。
+  - **控制台一键配置写入器**（`installer.mjs` + `POST /tools/install`）：支持一键安全合并写入 / 卸载 Antigravity、Claude Desktop、Cursor、Claude Code Hooks 配置，写前自动校验 JSON 并生成 `.td.bak` 备份。
+- **多 Agent 协同与 `waiting_input` 提醒态**：
+  - 支持 `parentSessionId` / `role` / `phase` / `percent`，悬停看板自动展示 `ACTIVE SWARM` 协同树。
+  - 新增 `waiting_input` 琥珀色呼吸提醒态（区别于高速工作与零 rAF 待机），控制台支持一键「忽略提醒」与 5 分钟防卡死租约。
+  - 主动推送（`tools-push`）或结构化会话（`antigravity` / `session`）在线时，自动去重降级同来源的被动 CPU 启发式探测。
+- **Gemini Antigravity 原生直连**：新增 `connectors/antigravity.mjs` 实时增量尾随 `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl`，彻底解决低 CPU 占用下壁纸不触发问题；同步扩展 Claude Code、Cline、Ollama 连接器与 Token 费用账本。
+- **官网更新与控制台体验升级**：
+  - 控制台模块化拆分（`web/console/{i18n,preview,clients,main}.js`），接入 `https://software.terrafin.top/thinkingwallpaperdownload.html`（及 `thinking-version.json`）实时检查版本、SHA-256 校验下载更新，并新增「联系开发者」B 站跳转与嵌入式 WebView 外链兜底（`POST /open-url`）。
+  - 优化工作 ↔ 减速静默 ↔ 零 rAF 真待机平滑衔接，增加待机期 `/bin/ps` 8.5s 动态退避省电与 `zstd` Homebrew 绝对路径探测。
+- **安全与权限边界加固**：全写接口强制本机令牌 + 非回环拦截；新增只写作用域令牌 `data/.ingest-token`（仅限 `/api/v1/events` 与 `/ingest`，隔离管理接口与扩展 Origin）；AX 读屏严格遵循 `enabled && captureText` 显式授权并在后台队列执行。
+- **测试**：全量单元测试 **116/116 通过**；隔离全栈 E2E **35/35** + 本机实装隔离注入 **15/15** 全部通过。
+
 # 0.8.1 · 2026-11-13（控制台导入动图修复）
 
 - **修复控制台「导入动图」点击无响应**：原生控制台 WKWebView 默认不响应 `<input type=file>`，

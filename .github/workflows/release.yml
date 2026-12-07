@@ -1,8 +1,8 @@
 # 打 tag（v*）即构建并发布「一句话安装」所需的全部产物。
 # 发布后 scripts/install-online.* 与安装包都在 releases/latest/download/<固定名> 下，
 # 下载页的 ASSET_BASE 默认就是该地址。
-# 同一套版本号规则：收尾自动调用 MCPWindow 仓库的 publish-web.sh，
-# 把 website 的 ?v= 修订位 +1（-g 哈希 = 该仓库当时的 HEAD），让访问者立即拿到新静态资源。
+# 同一套版本号规则：收尾调用 MCPWindow 仓库保留的 publish-web.sh 兼容入口。
+# 网页已独立到 repo/Webpage；本机共存时刷新 ?v=，CI 仅克隆产品仓库时安全跳过。
 name: release
 on:
   push:
@@ -16,33 +16,38 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Unit tests
         run: npm test
-      - name: Build pkg / portable / win zip
+      - name: Build pkg / portable / win zip / browser tools
         run: |
           bash scripts/build-pkg.sh
           bash scripts/build-macos-portable.sh
           bash scripts/build-win.sh
+          bash scripts/build-tools.sh
       - name: Stage online installers
         run: |
           cp scripts/install-online.sh dist/install-online.sh
           cp scripts/install-online.ps1 dist/install-online.ps1
-          ( cd dist && shasum -a 256 install-online.sh > install-online.sh.sha256 )
+          ( cd dist && shasum -a 256 install-online.sh > install-online.sh.sha256 && shasum -a 256 install-online.ps1 > install-online.ps1.sha256 )
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/Thinking-Desktop-*-macos.pkg
+            dist/Thinking-Desktop-*-macos.pkg.sha256
             dist/Thinking-Desktop-macos.tar.gz
             dist/Thinking-Desktop-macos.tar.gz.sha256
             dist/Thinking-Desktop-*-win.zip
             dist/Thinking-Desktop-win.zip
             dist/Thinking-Desktop-win.zip.sha256
+            dist/Thinking-Desktop-Tools-Browser*.zip
+            dist/Thinking-Desktop-Tools-Browser.zip.sha256
             dist/install-online.sh
             dist/install-online.sh.sha256
             dist/install-online.ps1
-      - name: Bump TerraFin website asset version
+            dist/install-online.ps1.sha256
+      - name: Refresh co-located Webpage asset version
         env:
           WEBSITE_TOKEN: ${{ secrets.WEBSITE_PUSH_TOKEN }}
         run: |

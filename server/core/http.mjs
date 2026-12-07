@@ -5,7 +5,14 @@
  * 不含任何业务路由——业务全部在 server/routes/*。
  */
 
-export function createRouter() {
+export class PayloadTooLargeError extends Error {
+  constructor() {
+    super("payload too large");
+    this.statusCode = 413;
+  }
+}
+
+export function createRouter({ maxBody = 16 * 1024 * 1024 } = {}) {
   const routes = [];   // { method: "GET"|"POST"|"*", match: (path) => bool, handler }
 
   const add = (method, matcher, handler) => {
@@ -26,14 +33,29 @@ export function createRouter() {
       path: url.pathname,
       method: req.method,
       query: url.searchParams,
-      /** 读 JSON 请求体；上限由 security 把关。坏包返回 null（调用方 400） */
-      readJson: () => new Promise((resolve) => {
-        let body = "";
-        req.on("data", (c) => { body += c; });
-        req.on("end", () => {
-          try { resolve(JSON.parse(body)); } catch { resolve(null); }
+      /** 读 JSON 请求体；流式强制校验字节上限（防 chunked 绕过）。坏包返回 null（调用方 400） */
+      readJson: () => new Promise((resolve, reject) => {
+        const chunks = [];
+        let bytes = 0;
+        let overflow = false;
+        req.on("data", (c) => {
+          if (overflow) return;
+          const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+          bytes += buf.length;
+          if (bytes > maxBody) {
+            overflow = true;
+            chunks.length = 0;
+            req.pause();
+            reject(new PayloadTooLargeError());
+            return;
+          }
+          chunks.push(buf);
         });
-        req.on("error", () => resolve(null));
+        req.on("end", () => {
+          if (overflow) return;
+          try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch { resolve(null); }
+        });
+        req.on("error", () => { if (!overflow) resolve(null); });
       }),
     };
     for (const r of routes) {

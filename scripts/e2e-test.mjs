@@ -29,7 +29,24 @@ const SKIP_SILENCE = !!process.env.E2E_SKIP_SILENCE;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let TOKEN = process.env.TD_TOKEN || "";
-if (!TOKEN) { try { TOKEN = readFileSync(join(ROOT, "data", ".token"), "utf8").trim(); } catch {} }
+async function resolveToken() {
+  if (TOKEN) return TOKEN;
+  try {
+    const r = await fetch(`${BASE}/console`, { cache: "no-store" });
+    const sc = r.headers.get("set-cookie") || "";
+    const m = sc.match(/td_token=([^;]+)/);
+    if (m) return (TOKEN = m[1]);
+  } catch {}
+  for (const p of [
+    join(homedir(), "Applications", "Thinking Desktop", "data", ".token"),
+    join("/Applications", "Thinking Desktop", "data", ".token"),
+    join(ROOT, "data", ".token"),
+  ]) {
+    try { TOKEN = readFileSync(p, "utf8").trim(); if (TOKEN) return TOKEN; } catch {}
+  }
+  return "";
+}
+await resolveToken();
 const api = (path, opts = {}) =>
   fetchRetry(`${BASE}${path}`, { ...opts, headers: { ...(TOKEN ? { "x-td-token": TOKEN } : {}), ...(opts.headers || {}) } });
 
@@ -354,7 +371,7 @@ try {
 
   // ---------- P6 悬停视图：2 秒倒计时后再收起 ----------
   if (process.platform === "darwin") {
-    console.log("\n■ P6 悬停视图 3s 倒计时（自检链路）");
+    console.log("\n■ P6 悬停视图 2s 倒计时（自检链路）");
     // 壁纸宿主的悬停日志在用户的 Application Support（见 macos/main.swift），
     // 仓库里的 logs/hover.log 只兼容旧版本
     const logFiles = [
@@ -370,12 +387,17 @@ try {
     };
     const before = readLog().length;
     await api("/selftest?popup=1");
-    await sleep(5500);
-    const fresh = readLog().slice(before);
-    const started = fresh.some((l) => l.includes("countdown start"));
-    const ended = fresh.some((l) => l.includes("countdown end"));
-    const hidden = fresh.some((l) => l.includes("hide"));
-    check("P6", "悬停视图进入 3s 倒计时并收起", started && ended && hidden,
+    let started = false, ended = false, hidden = false;
+    const p6Deadline = Date.now() + 7500;
+    while (Date.now() < p6Deadline) {
+      await sleep(500);
+      const fresh = readLog().slice(before);
+      started = fresh.some((l) => l.includes("countdown start"));
+      ended = fresh.some((l) => l.includes("countdown end"));
+      hidden = fresh.some((l) => l.includes("hide"));
+      if (started && ended && hidden) break;
+    }
+    check("P6", "悬停视图进入 2s 倒计时并收起", started && ended && hidden,
       `start=${started} end=${ended} hide=${hidden}`);
   }
 } finally {

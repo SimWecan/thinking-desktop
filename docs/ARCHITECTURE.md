@@ -27,10 +27,12 @@ server/index.mjs   入口：读环境变量 → app.start()（<20 行，不含�
 |---|---|---|
 | `core/store.mjs` | 事件入栈、速率/来源/工具/token 统计、文本 backlog、今日统计落盘、快照缓冲、`state()` 派生 | 不做任何网络 I/O |
 | `core/stream-hub.mjs` | SSE 客户端集：hello / broadcast / 心跳清理死连接 | 不构造事件 payload |
-| `core/security.mjs` | 令牌签发与校验、Host 头（防 DNS rebinding）/Origin 校验、写接口判定 | 不读请求体 |
-| `core/http.mjs` | 微型路由器（method + 精确路径 + 前缀通配）、JSON 体读取 | 不含任何业务路由 |
-| `routes/*.mjs` | 一个域名一组端点（agents/debug/ingest/pages/snapshot/state/stream/system/test/texts/ui） | 不持有可变状态 |
-| `connectors.mjs` | 按本机安装情况装配 connector 列表（替代 v1 在 index 里的 6 段散装注册）；自定义客户端若给了文件夹，装配通用 `FolderProbeConnector` | 连接器实现仍在 `connectors/` |
+| `core/security.mjs` | 主令牌（`data/.token`）与只写作用域令牌（`data/.ingest-token`）签发校验、Host（防 DNS rebinding）/Origin（仅对上报端点放行 `chrome-extension://`）校验 | 不读请求体 |
+| `core/http.mjs` | 微型路由器（method + 精确路径 + 前缀通配）、流式限长 JSON 体读取 | 不含任何业务路由 |
+| `routes/*.mjs` | 一个域名一组端点（agents/debug/events/icons/ingest/pages/snapshot/state/stats/stream/system/test/texts/ui/update） | 不持有可变状态 |
+| `platform/index.mjs` | 跨平台进程采样（macOS `ps` / Windows `Get-Process` 增量换算）、重启与白名单外链唤起 | 不含业务逻辑 |
+| `tools/thinking-desktop-tools/` | 零依赖 MCP Server（9 Tools + 3 Resources）、Hook CLI、Agent Skill、客户端配置合并器、Browser Companion（MV3）与 VS Code 扩展 | 独立进程运行，通过回环 HTTP 通信 |
+| `connectors.mjs` | 按本机授权绑定装配 connector（Antigravity/DSH/Kimi/Codex/Claude Code/Cline/Ollama/进程/活动度）；活跃结构化通道自动去重被动 CPU 探测 | 连接器实现仍在 `connectors/` |
 
 ## 前端结构（v2，已落地）
 
@@ -51,7 +53,8 @@ web/
     icons.js         厂商商标 + 内容层动效构建（鲸鱼腾跃/流星/四芒星…）（114 行）
     main.js          形态切换 / 宿主高度上报 / 自检截图 / 1.5s 轮询（141 行）
   config.html        配置页（外壳 + 页面级样式）
-  console.html       控制台窗口（外壳 + 页面级样式）
+  console.html       控制台窗口外壳（style + DOM + 脚本引用）
+  console/           控制台脚本（i18n.js / preview.js / clients.js / main.js）
   ui/terafin.css     TerraFin 黑白设计系统：色卡 + .svc/.ver/h2.sec/.btn 窗口件
   lib/               纯函数共享逻辑：td-logic.js（风洞曲线/摘要）、panel.js（曲线绘制）、
                      ring-geom.js（控制台预览的圆环几何换算）、color.js（调色盘 HSV/HEX 换算），

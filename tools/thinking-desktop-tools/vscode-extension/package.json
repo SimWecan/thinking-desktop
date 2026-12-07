@@ -1,0 +1,54 @@
+{
+  "name": "thinking-desktop-tools",
+  "displayName": "Thinking Desktop Tools",
+  "description": "将 VS Code / Cursor / Windsurf 的构建、测试、终端任务与调试会话实时同步到本机 Thinking Desktop 壁纸，并支持在状态栏一键切换视图。",
+  "version": "26.12.7",
+  "publisher": "terrafin",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "thinkingDesktopTools.toggle",
+        "title": "Thinking Desktop Tools: 暂停 / 恢复上报"
+      },
+      {
+        "command": "thinkingDesktopTools.switchView",
+        "title": "Thinking Desktop Tools: 切换壁纸视图"
+      },
+      {
+        "command": "thinkingDesktopTools.openConsole",
+        "title": "Thinking Desktop Tools: 打开控制台"
+      }
+    ],
+    "configuration": {
+      "title": "Thinking Desktop Tools",
+      "properties": {
+        "thinkingDesktopTools.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "启用向本机 Thinking Desktop 推送任务与终端执行状态（默认仅信号不上报代码正文）。"
+        },
+        "thinkingDesktopTools.endpoint": {
+          "type": "string",
+          "default": "http://127.0.0.1:7799",
+          "description": "本机 Thinking Desktop 服务地址（仅允许回环地址）。"
+        },
+        "thinkingDesktopTools.ingestToken": {
+          "type": "string",
+          "default": "",
+          "description": "只写扩展配对令牌（留空则自动读取本机 data/.ingest-token）。"
+        },
+        "thinkingDesktopTools.source": {
+          "type": "string",
+          "default": "auto",
+          "description": "上报来源标识（auto 会自动区分 cursor 与 vscode）。"
+        }
+      }
+    }
+  }
+}

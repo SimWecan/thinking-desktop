@@ -4,9 +4,15 @@
 // 数据服务（node server）需先启动：install.ps1 会配置登录自启。
 
 using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 const string SERVER = "http://127.0.0.1:7799";
+
+// 单实例守卫：防止计划任务自启与手动启动叠出双层壁纸与重复托盘
+using var singleInstance = new Mutex(true, @"Local\ThinkingDesktopWallpaper", out var createdNew);
+if (!createdNew) return;
 
 ApplicationConfiguration.Initialize();
 
@@ -40,29 +46,68 @@ class TrayForm : Form
     }
 }
 
-// 每块屏幕一个壁纸窗口（与 macOS 宿主对齐）
-var walls = new List<WallForm>();
-foreach (var screen in Screen.AllScreens)
+// 服务未就绪（开机竞态）时每 2s 自动重试加载，直到成功
+void NavigateWithRetry(WebView2 view, string url)
 {
-    var w = new WallForm
+    var loaded = false;
+    view.CoreWebView2.NavigationCompleted += async (_, e) =>
     {
-        FormBorderStyle = FormBorderStyle.None,
-        StartPosition = FormStartPosition.Manual,
-        Bounds = screen.Bounds,
-        ShowInTaskbar = false,
-        TopMost = false,
+        if (e.IsSuccess) { loaded = true; return; }
+        if (loaded || view.IsDisposed) return;
+        await Task.Delay(2000);
+        if (!loaded && !view.IsDisposed && view.CoreWebView2 != null)
+        {
+            try { view.CoreWebView2.Navigate(url); } catch { }
+        }
     };
-    var v = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
-    w.Controls.Add(v);
-    w.Load += async (_, _) =>
-    {
-        await v.EnsureCoreWebView2Async();
-        v.CoreWebView2.Navigate($"{SERVER}/wall");
-        Win32.ToBottom(w.Handle);
-    };
-    w.Show();
-    walls.Add(w);
+    view.CoreWebView2.Navigate(url);
 }
+
+var walls = new List<WallForm>();
+var workerW = Win32.FindWorkerW();
+
+void BuildWalls()
+{
+    foreach (var old in walls)
+    {
+        try { old.Close(); old.Dispose(); } catch { }
+    }
+    walls.Clear();
+    workerW = Win32.FindWorkerW();
+    var idx = 0;
+    foreach (var screen in Screen.AllScreens)
+    {
+        var role = idx == 0 ? "primary" : "secondary";
+        var screenIdx = idx++;
+        var w = new WallForm
+        {
+            FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.Manual,
+            Bounds = screen.Bounds,
+            ShowInTaskbar = false,
+            TopMost = false,
+        };
+        var v = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+        w.Controls.Add(v);
+        w.Load += async (_, _) =>
+        {
+            if (workerW != IntPtr.Zero)
+            {
+                Win32.AttachToWorkerW(w.Handle, workerW, screen.Bounds);
+            }
+            else
+            {
+                Win32.ToBottom(w.Handle);
+            }
+            await v.EnsureCoreWebView2Async();
+            NavigateWithRetry(v, $"{SERVER}/wall?screen={screenIdx}&role={role}");
+        };
+        w.Show();
+        walls.Add(w);
+    }
+}
+
+BuildWalls();
 
 // ---------- 右上角托盘窗口 ----------
 // 透明键用洋红：托盘页的图标里本来就有黑色（Kimi/ChatGPT 的商标），用黑色当透明键会把图标抠出洞
@@ -72,7 +117,7 @@ var tray = new TrayForm
     FormBorderStyle = FormBorderStyle.None,
     StartPosition = FormStartPosition.Manual,
     Bounds = new Rectangle(
-        Screen.PrimaryScreen.WorkingArea.Right - 64 - 10,
+        Screen.PrimaryScreen!.WorkingArea.Right - 64 - 10,
         Screen.PrimaryScreen.WorkingArea.Top + 8,
         64, 62),                      // 收起态高度；展开时由页面 postMessage 上报
     ShowInTaskbar = false,
@@ -102,12 +147,28 @@ tray.Load += async (_, _) =>
         }
         catch { /* 忽略坏消息 */ }
     };
-    trayView.CoreWebView2.Navigate($"{SERVER}/tray.html");
+    NavigateWithRetry(trayView, $"{SERVER}/tray.html");
 };
 
-// 保活：壁纸周期性拉回桌面层（被其它程序压底时恢复）
+// 屏幕插拔或分辨率变化时重建壁纸并重新贴边托盘
+SystemEvents.DisplaySettingsChanged += (_, _) =>
+{
+    if (tray.IsDisposed) return;
+    tray.BeginInvoke(() =>
+    {
+        BuildWalls();
+        var wa = Screen.PrimaryScreen!.WorkingArea;
+        tray.Bounds = new Rectangle(wa.Right - tray.Width - 10, wa.Top + 8, tray.Width, tray.Height);
+    });
+};
+
+// 保活：未挂入 WorkerW 时周期性拉回桌面层（被其它程序压底时恢复）
 var keep = new System.Windows.Forms.Timer { Interval = 5000 };
-keep.Tick += (_, _) => { foreach (var w in walls) if (!w.IsDisposed) Win32.ToBottom(w.Handle); };
+keep.Tick += (_, _) =>
+{
+    if (workerW != IntPtr.Zero) return;
+    foreach (var w in walls) if (!w.IsDisposed) Win32.ToBottom(w.Handle);
+};
 keep.Start();
 
 tray.Show();
@@ -117,8 +178,55 @@ static class Win32
 {
     public static readonly IntPtr HWND_BOTTOM = new(1);
     const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10;
+    const uint SMTO_NORMAL = 0x0;
+
+    delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
     [DllImport("user32.dll")]
     static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string? className, string? windowTitle);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")]
+    static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
+
     public static void ToBottom(IntPtr handle) =>
         SetWindowPos(handle, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+    /// 获取桌面图标层背后的 WorkerW（Win10/11 标准壁纸挂载层，避免 Win+D 最小化壁纸）
+    public static IntPtr FindWorkerW()
+    {
+        var progman = FindWindow("Progman", null);
+        if (progman == IntPtr.Zero) return IntPtr.Zero;
+        SendMessageTimeout(progman, 0x052C, IntPtr.Zero, IntPtr.Zero, SMTO_NORMAL, 1000, out _);
+        IntPtr workerw = IntPtr.Zero;
+        EnumWindows((tophandle, _) =>
+        {
+            var shell = FindWindowEx(tophandle, IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (shell != IntPtr.Zero)
+            {
+                workerw = FindWindowEx(IntPtr.Zero, tophandle, "WorkerW", null);
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return workerw;
+    }
+
+    public static void AttachToWorkerW(IntPtr wallHandle, IntPtr workerW, Rectangle screenBounds)
+    {
+        SetParent(wallHandle, workerW);
+        // 多屏虚拟桌面可能存在负坐标（副屏在主屏左侧/上方），转成 WorkerW 客户区坐标
+        var vs = SystemInformation.VirtualScreen;
+        SetWindowPos(
+            wallHandle, IntPtr.Zero,
+            screenBounds.X - vs.X, screenBounds.Y - vs.Y,
+            screenBounds.Width, screenBounds.Height,
+            SWP_NOACTIVATE);
+    }
 }

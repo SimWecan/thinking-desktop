@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thinking Desktop — 配置</title>
-<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=0.5.1">
-<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=0.5.1">
+<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261207">
+<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261207">
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
   body { min-height: 100vh; font-size: 13px; line-height: 1.65; }
@@ -219,6 +219,8 @@ const KIND_LABEL = { session: "会话截流", json: "状态存储", sqlite: "本
 const list = document.getElementById("list");
 const palette = document.getElementById("palette");
 const customColor = document.getElementById("customColor");
+const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeColor = (c) => (/^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(c || "").trim()) ? String(c).trim() : "#ffffff");
 let agents = [], editing = null, health = { connectors: [] };
 
 function fmtAgo(ms) {
@@ -241,30 +243,32 @@ async function load() {
     const hsrc = (health.connectors || []).find((c) => c.source === a.source);
     const chans = (hsrc?.targets || []).map((t, i) => {
       const kind = hsrc.kinds[Math.min(i, hsrc.kinds.length - 1)] || "unknown";
-      return `<span class="chip" title="${t}"><b>${KIND_LABEL[kind] || kind}</b> · ${t.replace(/^\/Users\/[^/]+/, "~")}</span>`;
+      return `<span class="chip" title="${escHtml(t)}"><b>${escHtml(KIND_LABEL[kind] || kind)}</b> · ${escHtml(t.replace(/^\/Users\/[^/]+/, "~"))}</span>`;
     }).join("");
     const row = document.createElement("div");
     row.className = "agent" + (a.thinking ? " thinking" : "");
     row.innerHTML = `
-      <div class="ic"><img src="/icon/${a.icon || a.source}.png" alt="" draggable="false"
+      <div class="ic"><img src="/icon/${encodeURIComponent(a.icon || a.source)}.png" alt="" draggable="false"
         onerror="this.style.display='none'"></div>
       <div>
-        <div class="nm"><b>${a.name}</b><small>${a.source}</small></div>
+        <div class="nm"><b>${escHtml(a.name)}</b><small>${escHtml(a.source)}</small></div>
         <div class="st">${
           a.thinking ? `<span class="live">● 思考中</span>` :
           !a.connected ? `已安装 · <span class="off">未接入检测通道</span>` :
           a.running === false ? `已安装 · <span class="off">未运行</span>` :
-          a.installed ? `已安装${hsrc?.events ? ` · ${hsrc.events} 事件 · 最后活动 ${fmtAgo(hsrc.agoMs)}` : ""}` :
+          a.installed ? `已安装${hsrc?.events ? ` · ${Number(hsrc.events) || 0} 事件 · 最后活动 ${escHtml(fmtAgo(hsrc.agoMs))}` : ""}` :
           "未安装"
         }</div>
         ${chans ? `<div class="chans">${chans}</div>` : ""}
       </div>
       <div class="ops">
-        <div class="swatch" style="--c:${a.color}" title="调色盘 · 粒子颜色"></div>
-        <label class="bind"><input type="checkbox" ${a.enabled ? "checked" : ""} ${a.installed ? "" : "disabled"}>绑定</label>
+        <div class="swatch" style="--c:${safeColor(a.color)}" title="调色盘 · 粒子颜色"></div>
+        <label class="bind"><input type="checkbox" data-act="bind" ${a.enabled ? "checked" : ""} ${a.installed ? "" : "disabled"}>绑定</label>
+        <label class="bind" title="勾选后才读取本地会话正文或 AX 文本（默认关闭）"><input type="checkbox" data-act="cap" ${a.captureText ? "checked" : ""} ${a.enabled ? "" : "disabled"}>正文</label>
       </div>`;
     row.querySelector(".swatch").onclick = () => openPalette(a);
-    row.querySelector("input[type=checkbox]").onchange = (e) => save(a.source, { enabled: e.target.checked });
+    row.querySelector('[data-act="bind"]').onchange = (e) => save(a.source, { enabled: e.target.checked });
+    row.querySelector('[data-act="cap"]').onchange = (e) => save(a.source, { captureText: e.target.checked });
     list.appendChild(row);
   }
 }

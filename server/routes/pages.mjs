@@ -51,7 +51,9 @@ export function register(router, ctx) {
   // 壁纸宿主是常驻 WKWebView：一律禁缓存，否则改了前端要重装才好。
   // 匹配器恒真——本模块必须最后注册，接住所有未被业务路由处理的 GET。
   router.add("GET", () => true, ({ path, res }) => {
-    let fp = normalize(join(webRoot, decodeURIComponent(path)));
+    let decoded;
+    try { decoded = decodeURIComponent(path); } catch { res.writeHead(400).end("bad request"); return; }
+    let fp = normalize(join(webRoot, decoded));
     if (fs.existsSync(fp) && fs.statSync(fp).isDirectory()) fp = join(fp, "index.html");
     if (fp.startsWith(webRoot + sep) && fs.existsSync(fp) && fs.statSync(fp).isFile()) {
       const mime = MIME[extname(fp).toLowerCase()] ?? "application/octet-stream";

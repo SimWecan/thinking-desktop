@@ -5,24 +5,27 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { homedir } from "node:os";
+import { homedir, platform } from "node:os";
 
 const HOME = homedir();
 const APP_SUPPORT = join(HOME, "Library", "Application Support");
 
 /** 厂商预设：默认色 + 托盘图标动画类型 */
 export const VENDOR_PRESETS = {
-  "deepseek-harness": { name: "DeepSeek Harness", short: "DS", color: "#1E3A8A", anim: "whale" },   // 深蓝
-  "kimi-desktop":     { name: "Kimi",           short: "K",  color: "#FFFFFF", anim: "moon" },    // 白
-  "gemini-desktop":   { name: "Gemini",         short: "G",  color: "#7C6BF2", anim: "spark4" }, // 蓝紫
-  "chatgpt-desktop":  { name: "ChatGPT",        short: "C",  color: "#8B5CF6", anim: "knot" },   // 紫
+  "deepseek-harness": { name: "DeepSeek Harness", short: "DS", color: "#1E3A8A", anim: "sonar" },   // 深蓝 · 深潜声呐
+  "kimi-desktop":     { name: "Kimi",           short: "K",  color: "#FFFFFF", anim: "moon" },    // 白 · 双星流迹
+  "gemini-desktop":   { name: "Gemini",         short: "G",  color: "#7C6BF2", anim: "prism" },   // 蓝紫 · 棱镜脉动
+  "chatgpt-desktop":  { name: "ChatGPT",        short: "C",  color: "#8B5CF6", anim: "knot" },    // 紫 · 环形流光
   "claude-desktop":   { name: "Claude",         short: "Cl", color: "#D97757", anim: "asterisk" },
-  "codex":            { name: "Codex",          short: "Cx", color: "#8B5CF6", anim: "term", icon: "chatgpt-desktop" },   // 紫；与 ChatGPT 共用商标
+  "codex":            { name: "Codex",          short: "Cx", color: "#8B5CF6", anim: "term", icon: "chatgpt-desktop" },   // 紫 · 终端脉冲
   "anthropic":        { name: "Claude Code",    short: "Cc", color: "#D97757", anim: "asterisk" },
+  "cursor":           { name: "Cursor",         short: "Cu", color: "#38BDF8", anim: "term" },
+  "cline":            { name: "Cline",          short: "Cn", color: "#10B981", anim: "ping" },
+  "ollama":           { name: "Ollama",         short: "Ol", color: "#F59E0B", anim: "pulse" },
 };
 
-/** 安装检测：任一存在即视为已安装（macOS 路径为主，Windows 在 win/ 文档里给出对应项） */
-const DETECT = {
+/** 安装检测只用于展示。它绝不意味着用户同意读取该客户端的数据。 */
+const MAC_DETECT = {
   "deepseek-harness": [
     () => join(HOME, ".dsh"),
     () => join(APP_SUPPORT, "@deepseek-ai", "dsh-desktop"),
@@ -32,8 +35,10 @@ const DETECT = {
     () => "/Applications/Kimi.app",
   ],
   "gemini-desktop": [
+    () => join(HOME, ".gemini", "antigravity", "brain"),
     () => join(APP_SUPPORT, "com.google.GeminiMacOS"),
     () => "/Applications/Gemini.app",
+    () => "/Applications/Antigravity.app",
   ],
   "chatgpt-desktop": [
     () => join(APP_SUPPORT, "OpenAI"),
@@ -49,14 +54,59 @@ const DETECT = {
   "anthropic": [
     () => join(HOME, ".claude", "projects"),
   ],
+  "cursor": [
+    () => join(APP_SUPPORT, "Cursor"),
+    () => "/Applications/Cursor.app",
+  ],
+  "cline": [
+    () => join(APP_SUPPORT, "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks"),
+    () => join(APP_SUPPORT, "Cursor", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks"),
+    () => join(APP_SUPPORT, "Code", "User", "globalStorage", "rooveterinaryinc.roo-cline", "tasks"),
+  ],
+  "ollama": [
+    () => join(HOME, ".ollama"),
+    () => "/Applications/Ollama.app",
+  ],
 };
+
+const WINDOWS_DETECT = {
+  "chatgpt-desktop": [() => join(process.env.LOCALAPPDATA || "", "ChatGPT", "ChatGPT.exe")],
+  "gemini-desktop": [
+    () => join(HOME, ".gemini", "antigravity", "brain"),
+    () => join(process.env.LOCALAPPDATA || "", "Programs", "Gemini", "Gemini.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "Programs", "Antigravity", "Antigravity.exe"),
+  ],
+  "kimi-desktop": [() => join(process.env.LOCALAPPDATA || "", "Kimi", "Kimi.exe")],
+  "deepseek-harness": [() => join(HOME, ".dsh")],
+  "claude-desktop": [() => join(process.env.LOCALAPPDATA || "", "Claude", "Claude.exe")],
+  "codex": [() => join(HOME, ".codex")],
+  "anthropic": [() => join(HOME, ".claude", "projects")],
+  "cursor": [() => join(process.env.LOCALAPPDATA || "", "Programs", "cursor", "Cursor.exe")],
+  "cline": [() => join(process.env.APPDATA || "", "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks")],
+  "ollama": [() => join(HOME, ".ollama")],
+};
+
+const DETECT_TTL_MS = 30_000;
+let detectCache = { at: 0, value: null };
 
 export function detectInstalled() {
   const out = {};
-  for (const [source, paths] of Object.entries(DETECT)) {
+  const detect = platform() === "win32" ? WINDOWS_DETECT : MAC_DETECT;
+  for (const [source, paths] of Object.entries(detect)) {
     out[source] = paths.some((p) => { try { return existsSync(p()); } catch { return false; } });
   }
   return out;
+}
+
+/** 带 30s TTL 的安装探测缓存：/state 每秒轮询不再反复执行 ~18 次同步 existsSync */
+export function detectInstalledCached(force = false) {
+  const now = Date.now();
+  if (!force && detectCache.value && now - detectCache.at < DETECT_TTL_MS) {
+    return detectCache.value;
+  }
+  const value = detectInstalled();
+  detectCache = { at: now, value };
+  return value;
 }
 
 /** 从连接器数组收集「进程是否在运行」状态（仅进程类连接器暴露 running；其余来源为 null=未知） */
@@ -79,10 +129,11 @@ export class AgentRegistry {
     } catch { /* 首次运行 */ }
   }
 
-  /** 绑定/解绑/改色/改名/自定义图标 */
-  update(source, { enabled, color, name, path, iconFile, anim } = {}, presence = null) {
+  /** 绑定/解绑/正文采集开关/改色/改名/自定义图标 */
+  update(source, { enabled, captureText, color, name, path, iconFile, anim } = {}, presence = null) {
     const cur = this.bindings[source] ?? {};
     if (enabled !== undefined) cur.enabled = !!enabled;
+    if (captureText !== undefined) cur.captureText = !!captureText;
     if (color) cur.color = color;
     if (name) cur.name = String(name).slice(0, 60);
     if (iconFile !== undefined) {
@@ -111,15 +162,40 @@ export class AgentRegistry {
     let n = 2;
     while (this.bindings[id]) id = `custom-${slug || "x"}-${n++}`;
     this.bindings[id] = {
-      enabled: true,
+      enabled: false,
       custom: true,
       name: label,
       color: color || "#8B5CF6",
       path: String(path || "").slice(0, 400),
-      anim: "pulse",
+      anim: "ping",
     };
     this._save();
     return id;
+  }
+
+  /** 按已知插件 source id 一键注册为自定义客户端（保留原 source 标识，避免生成新 slug 脱节） */
+  registerPluginSource(source, { name, color } = {}) {
+    const clean = String(source || "").trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").slice(0, 40);
+    if (!clean) return null;
+    if (VENDOR_PRESETS[clean]) {
+      this.update(clean, { enabled: true });
+      return clean;
+    }
+    if (!this.bindings[clean]) {
+      const label = String(name || clean.replace(/^custom-/, "")).trim().slice(0, 40) || clean;
+      this.bindings[clean] = {
+        enabled: true,
+        custom: true,
+        name: label,
+        color: color || "#38BDF8",
+        path: "",
+        anim: "ping",
+      };
+    } else {
+      this.bindings[clean].enabled = true;
+    }
+    this._save();
+    return clean;
   }
 
   /** 删除自定义客户端 */
@@ -151,8 +227,8 @@ export class AgentRegistry {
    * @param {Object<string,boolean>} [presence] 进程运行状态（collectPresence 的产物）
    * @param {(source:string, now?:number) => boolean} [isBusy] 回合/工具是否仍在进行（store.isBusy）
    */
-  agents(sourceStats, now = Date.now(), presence = null, isBusy = null) {
-    const installed = detectInstalled();
+  agents(sourceStats, now = Date.now(), presence = null, isBusy = null, { refreshInstalled = false } = {}) {
+    const installed = detectInstalledCached(refreshInstalled);
     const busyOf = (source) => {
       if (typeof isBusy !== "function") return false;
       try { return !!isBusy(source, now); } catch { return false; }
@@ -173,7 +249,9 @@ export class AgentRegistry {
         // 未接线时（单元测试等）视为已接入，避免误标
         connected: this.connectedSources ? this.connectedSources.has(source) : true,
         running: presence?.[source] ?? null,   // null=无进程探测器或尚未探测
-        enabled: b.enabled === undefined ? !!installed[source] : !!b.enabled, // 默认绑定已安装的
+        // 安装检测只是展示；必须由用户逐项明确绑定，才允许启动任何连接器。
+        enabled: b.enabled === true,
+        captureText: b.captureText === true,
         // 回合/工具未结束也算思考中：长构建期间没有新会话行，只按 20s 事件窗口会误判成空闲
         thinking: now - lastReal < 20000 || busy,
         busy,
@@ -196,11 +274,12 @@ export class AgentRegistry {
           short: (b.name || "AI").slice(0, 2).toUpperCase(),
           icon: source,
           color: b.color || "#8B5CF6",
-          anim: b.anim || "pulse",
+          anim: b.anim || "ping",
           installed: true,
           connected: this.connectedSources ? this.connectedSources.has(source) : false,
           running: presence?.[source] ?? null,
-          enabled: b.enabled !== false,
+          enabled: b.enabled === true,
+          captureText: b.captureText === true,
           thinking: now - lastReal < 20000 || busy,
           busy,
           events: st?.events ?? 0,

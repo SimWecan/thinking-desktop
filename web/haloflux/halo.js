@@ -964,8 +964,11 @@ function drawRing(dt) {
 let gradCache = { w: 0, h: 0, sg: null, ag: null, vg: null };
 function drawStage(dt) {
   const STBY = !!window.__tdStandby;   // Thinking Desktop 待机：环带停止、粒子层全部消失
+  const CALM = STBY ? 1 : Math.min(1, Math.max(0, window.__tdCalm || 0));
+  // 粒子/光效层的平滑淡出系数（1→0）：到达 1.0 进入待机时粒子已完全透明，环带本体亮度不变，消除切换闪烁
+  const FX = STBY ? 0 : Math.pow(1 - CALM, 1.6);
   updateBeat(dt); updateCam(dt); updateOuter(dt);
-  if (!STBY && rnd() < dt * C.cometTrickle) spawnComet();
+  if (!STBY && FX > 0.05 && rnd() < dt * C.cometTrickle * FX) spawnComet();
   webRot += dt * (0.03 + env * 0.12) * C.webSpin;
   updateRing(STBY ? 0 : dt);
   for (let k = 0; k < 3; k++) layerEnv[k] *= Math.exp(-dt * 2.2);
@@ -987,11 +990,11 @@ function drawStage(dt) {
   const ws = 2 * R + 4;
   S.drawImage(webBase, -R - 2, -R - 2, ws, ws);
   S.globalCompositeOperation = 'lighter';
-  webLayers.forEach((c, k) => { S.globalAlpha = Math.min(1, C.webPulseBase + C.webPulseAmp * layerEnv[k]); S.drawImage(c, -R - 2, -R - 2, ws, ws); });
+  webLayers.forEach((c, k) => { S.globalAlpha = Math.min(1, C.webPulseBase + C.webPulseAmp * layerEnv[k] * (0.25 + 0.75 * FX)); S.drawImage(c, -R - 2, -R - 2, ws, ws); });
   S.globalAlpha = 1;
 
   // runners: speed surges on the beat
-  if (!STBY) {
+  if (!STBY && FX > 0.004) {
   const tx = trailC.x, surge = 0.5 + 2.5 * env;
   while (runners.length < C.runnerCount) runners.push(newRunner(true));
   if (runners.length > C.runnerCount) runners.length = Math.max(0, Math.round(C.runnerCount));
@@ -1010,7 +1013,9 @@ function drawStage(dt) {
     r.px = p.x; r.py = p.y;
   }
   tx.restore();
+  S.globalAlpha = FX;
   S.drawImage(trailC, -R - 2, -R - 2, ws, ws);
+  S.globalAlpha = 1;
   }
   S.restore();
   camT(S, DPR);
@@ -1027,7 +1032,7 @@ function drawStage(dt) {
   }
 
   // comets
-  if (!STBY) {
+  if (!STBY && FX > 0.004) {
   S.save(); S.translate(cx, cy); S.globalCompositeOperation = 'lighter'; S.lineCap = 'round';
   G.save(); G.translate(cx, cy);
   for (let i = comets.length - 1; i >= 0; i--) {
@@ -1035,7 +1040,7 @@ function drawStage(dt) {
     c.life += dt;
     const p = easeIO(Math.min(1, c.life / c.dur));
     const head = Math.min(1, p * (1 + c.win)), tail = Math.max(0, p * (1 + c.win) - c.win);
-    const fade = c.life > c.dur ? Math.max(0, 1 - (c.life - c.dur) / 0.25) : 1;
+    const fade = (c.life > c.dur ? Math.max(0, 1 - (c.life - c.dur) / 0.25) : 1) * FX;
     if (fade <= 0) { comets.splice(i, 1); continue; }
     const cr = C.cometFollow ? ringRot - c.rot0 : 0;
     if (head >= 1 && !c.hit) { c.hit = true; const pe = cpt(c.lines[c.lines.length >> 1], 1); flashSlotAt(Math.atan2(pe.y, pe.x) + cr); }
@@ -1055,16 +1060,18 @@ function drawStage(dt) {
 
   // outer wedges
   S.globalCompositeOperation = 'lighter';
-  if (!STBY) S.drawImage(laneC, 0, 0, W, H);
-  // far outer layers 鈫?half-res buffer, composited blurred (depth of field)
-  const F = farC.x;
-  F.setTransform(1, 0, 0, 1, 0, 0); F.globalAlpha = 1; F.globalCompositeOperation = 'source-over'; F.clearRect(0, 0, farC.width, farC.height);
-  camT(F, FS); F.globalCompositeOperation = 'lighter';
-  S = F; if (!STBY) drawOuterFar(); S = S_MAIN;
-  S.save(); S.setTransform(DPR, 0, 0, DPR, 0, 0); S.globalCompositeOperation = 'lighter';
-  if (HAS_FILTER && C.depthBlur > 0) S.filter = `blur(${C.depthBlur}px)`;
-  S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
-  S.restore();
+  if (!STBY && FX > 0.004) { S.globalAlpha = FX; S.drawImage(laneC, 0, 0, W, H); S.globalAlpha = 1; }
+  // far outer layers → half-res buffer, composited blurred (depth of field)
+  if (!STBY && FX > 0.004) {
+    const F = farC.x;
+    F.setTransform(1, 0, 0, 1, 0, 0); F.globalAlpha = 1; F.globalCompositeOperation = 'source-over'; F.clearRect(0, 0, farC.width, farC.height);
+    camT(F, FS); F.globalCompositeOperation = 'lighter';
+    S = F; drawOuterFar(); S = S_MAIN;
+    S.save(); S.setTransform(DPR, 0, 0, DPR, 0, 0); S.globalCompositeOperation = 'lighter';
+    if (HAS_FILTER && C.depthBlur > 0) S.filter = `blur(${C.depthBlur}px)`;
+    S.globalAlpha = Math.min(1, C.depthDim) * FX; S.drawImage(farC, 0, 0, W, H);
+    S.restore();
+  }
   // atmosphere: faint scattered light just beyond the ring
   if (C.atmos > 0) {
     if (!gradCache.ag) {
@@ -1075,7 +1082,7 @@ function drawStage(dt) {
     const ag = gradCache.ag;
     S.globalAlpha = 1; S.fillStyle = ag; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
   }
-  if (!STBY) drawOuterNear();
+  if (!STBY && FX > 0.004) { S.save(); S.globalAlpha = FX; drawOuterNear(); S.restore(); }
 
   drawRing(dt);
 
@@ -1083,12 +1090,12 @@ function drawStage(dt) {
   S.setTransform(DPR, 0, 0, DPR, 0, 0);
   S.globalCompositeOperation = 'lighter';
   if (HAS_FILTER) S.filter = 'blur(6px)';
-  S.globalAlpha = Math.min(1, 0.9 * C.glow);
+  S.globalAlpha = Math.min(1, 0.9 * C.glow) * (0.25 + 0.75 * FX);
   S.drawImage(glowC, 0, 0, glowC.width * GS, glowC.height * GS);
   if (HAS_FILTER) S.filter = 'none';
   S.globalAlpha = 1; S.globalCompositeOperation = 'source-over';
 
-  if (!STBY) drawBokeh(dt);
+  if (!STBY && FX > 0.004) { S.save(); S.globalAlpha = FX; drawBokeh(dt); S.restore(); }
   if (C.vignette > 0) {
     S.setTransform(DPR, 0, 0, DPR, 0, 0);
     if (!gradCache.vg) {
@@ -1151,17 +1158,29 @@ function resizeAll() {
 }
 const origFrame = frame;
 window.__tdRafOn = true;
-window.__tdCalm = 0;   // 动态静默 0→1：时间减速 + 渐暗；1 = 完全静默（转入 standby）
+window.__tdCalm = 0;         // 当前渲染用平滑静默系数 0→1（逐帧追随 __tdCalmTarget）
+window.__tdCalmTarget = 0;   // 页面推送的目标静默系数 0→1
 let lastDrawAt = 0;
 frame = function frame(now) {
   window.__tdRafPending = false;
   window.__tdLastFrameAt = performance.now();
-  if (window.__tdCalm >= 1) {
-    // 静默到位：与 tdSetStandby(true) 等效的最小内联（该函数定义在桥接闭包里，此处不可见）
+  const realDt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  // 逐帧平滑追随目标 calm：唤醒快（~0.5s 渐速启动），静默丝滑（消除 1Hz 阶跃与瞬间急停）
+  const tgt = Math.min(1, Math.max(0, window.__tdCalmTarget ?? window.__tdCalm ?? 0));
+  const curC = Math.min(1, Math.max(0, window.__tdCalm || 0));
+  if (Math.abs(tgt - curC) < 0.004) {
+    window.__tdCalm = tgt;
+  } else {
+    const k = 1 - Math.exp(-realDt * (tgt < curC ? 4.5 : 2.6));
+    window.__tdCalm = curC + (tgt - curC) * k;
+  }
+  if (tgt >= 1 && window.__tdCalm >= 0.992) {
+    // 粒子/光效均已淡出到 <0.001，无缝切入冻结待机态（零亮度跳变）
     window.__tdCalm = 1;
     window.__tdStandby = true;
     window.__wpPaused = true;
     window.__tdStandbyDirty = true;
+    fpsWin0 = -1; fpsN = 0;
     try { if (window.__tdLightsReset) window.__tdLightsReset(); } catch (e) {}
     try { trailC.x.setTransform(1, 0, 0, 1, 0, 0); trailC.x.clearRect(0, 0, trailC.width, trailC.height); } catch (e) {}
     try { comets.length = 0; } catch (e) {}
@@ -1170,11 +1189,16 @@ frame = function frame(now) {
     // Thinking Desktop 待机：退出 rAF 循环，改按需渲染。
     // （WKWebView 被窗口遮挡时 rAF 会被系统完全节流，不能依赖 rAF 补帧。）
     window.__tdRafOn = false;
+    fpsWin0 = -1; fpsN = 0;
     if (ready && (!window.__tdStandbyDrawn || window.__tdStandbyDirty)) {
       window.__tdStandbyDrawn = true; window.__tdStandbyDirty = false;
       last = performance.now(); origFrame(last);   // dt=0：时间冻结，环带原地停转
     }
     return;   // 关键：不再 requestAnimationFrame，等待外部事件唤醒
+  }
+  if (window.__tdStandbyDrawn) {
+    // 刚从待机唤醒：重置帧率采样窗，避免跨待机长间隔触发误降分辨率（adaptDown）
+    fpsWin0 = -1; fpsN = 0;
   }
   window.__tdStandbyDrawn = false;
   if (PREVIEW && now - pvLast < PV_FPS_MS) { window.__tdArm(); return; }   // 预览模式 25fps 节流
@@ -1192,7 +1216,7 @@ frame = function frame(now) {
     if (now - fpsWin0 >= 4000) {
       const fps = (fpsN * 1000) / (now - fpsWin0);
       window.__tdLastFps = Math.round(fps * 10) / 10;   // 遥测：最近一个采样窗的实际帧率
-      if (!PREVIEW && (window.__tdCalm || 0) < 1) {
+      if (!PREVIEW && (window.__tdCalm || 0) < 0.95) {
         if (fps < 40) adaptDown();
         else if (fps > 57) { if (++adaptUpStreak >= 3) adaptUp(); }
         else adaptUpStreak = 0;
@@ -1203,18 +1227,12 @@ frame = function frame(now) {
   if (ready) {
     const calm = Math.min(0.999, Math.max(0, window.__tdCalm || 0));
     const __t0 = performance.now();
-    if (calm > 0) {
-      // 动态静默：用虚拟时钟喂原 frame（dt 按系数缩小 → 环带转速/粒子运动逐渐减缓），
-      // 画完盖一层渐暗（粒子/光束/网纹强度随之减弱），再回到真实时钟避免 dt 跳变。
-      const virtualNow = last + (now - last) * Math.max(0.02, 1 - calm * 0.97);
+    if (calm > 0.002) {
+      // 动态静默/平滑唤醒：非线性飞轮减速曲线 (1-calm)^1.8，粒子由 drawStage 按 FX 渐隐，不再给整屏盖黑罩
+      const speedScale = Math.max(0.015, Math.pow(1 - calm, 1.8));
+      const virtualNow = last + (now - last) * speedScale;
       origFrame(virtualNow);
       last = now;
-      try {
-        S.setTransform(1, 0, 0, 1, 0, 0);
-        S.globalCompositeOperation = 'source-over'; S.globalAlpha = 1;
-        S.fillStyle = `rgba(8,9,11,${(calm * 0.72).toFixed(3)})`;
-        S.fillRect(0, 0, S.canvas.width, S.canvas.height);
-      } catch (e) {}
     } else {
       origFrame(now);          // origFrame 末尾自行续 rAF
     }

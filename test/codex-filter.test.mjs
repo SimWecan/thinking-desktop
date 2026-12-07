@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mapCodexLogRow } from "../connectors/codex-filter.mjs";
 
-const row = (level, target, body = "") => ({ level, target, feedback_log_body: body });
+const row = (level, target) => ({ level, target });
 
 test("配置加载 / HTTP / OTEL 这类噪声全部忽略", () => {
   for (const target of [

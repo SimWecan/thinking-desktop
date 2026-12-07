@@ -9,7 +9,7 @@
 # 「一句话安装」流程见 scripts/install-online.sh；pkg 仍保留给管理员安装。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="$(node -p "require('$ROOT/package.json').version")"
+VERSION="${TD_VERSION:-$(node -p "require('$ROOT/package.json').version")}"
 STAGE="$(mktemp -d /tmp/td-portable-XXXX)"
 OUT_VER="$ROOT/dist/Thinking-Desktop-$VERSION-macos.tar.gz"
 OUT_FIXED="$ROOT/dist/Thinking-Desktop-macos.tar.gz"
@@ -19,19 +19,18 @@ bash "$ROOT/macos/build-wallpaper.sh"
 bash "$ROOT/macos/build-console.sh"
 bash "$ROOT/macos/build-axread.sh" || echo "    axread 编译失败（AX 读屏不可用，不影响安装）"
 
-echo "==> 组装便携包"
+echo "==> 组装便携包（白名单）"
 DEST="$STAGE/Thinking Desktop"
-mkdir -p "$DEST"
-# 运行时需要的全部内容；config/data/logs 由安装器创建（避免把开发者本机配置带给用户）
-rsync -a \
-  --exclude '.git' --exclude 'dist' --exclude '.verify' --exclude 'logs' --exclude 'data' \
-  --exclude 'config' --exclude 'node_modules' --exclude '.DS_Store' --exclude '._*' \
-  --exclude 'Thinking Desktop.app' --exclude 'Thinking Desktop Wallpaper.app' \
-  --exclude 'Promotional video' --exclude 'promotional video' \
-  "$ROOT/" "$DEST/"
+mkdir -p "$DEST/config"
+# 白名单组装：只打运行必需目录与文件，彻底杜绝 GIF/宣传片/本机配置误入安装包
+for d in server connectors web macos docs scripts test bin tools; do
+  [ -d "$ROOT/$d" ] && rsync -a --exclude '.DS_Store' --exclude '._*' "$ROOT/$d" "$DEST/"
+done
+for f in package.json README.md RELEASE.md LICENSE; do
+  [ -f "$ROOT/$f" ] && cp "$ROOT/$f" "$DEST/"
+done
 cp -R "$ROOT/Thinking Desktop.app" "$DEST/Thinking Desktop.app"
 cp -R "$ROOT/Thinking Desktop Wallpaper.app" "$DEST/Thinking Desktop Wallpaper.app"
-mkdir -p "$DEST/config"
 cp "$ROOT/config/ui.example.json" "$DEST/config/ui.example.json" 2>/dev/null || true
 mkdir -p "$DEST/logs" "$DEST/data" "$DEST/config"
 touch "$DEST/logs/.gitkeep" "$DEST/data/.gitkeep"

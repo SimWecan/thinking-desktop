@@ -1,7 +1,7 @@
 #!/bin/bash
 # Thinking Desktop — macOS 在线安装（用户级，无需 sudo）
 #
-# 给「一句话安装」用：下载预编译包 → 装到 ~/Applications → 启动服务 → 自动绑定本机 AI 客户端 → 打开控制台。
+# 给「一句话安装」用：下载预编译包 → 装到 ~/Applications → 启动服务；不会自动读取或绑定 AI 客户端。
 #
 # 用法：
 #   curl -fsSL <下载页>/install-online.sh | bash
@@ -13,14 +13,16 @@
 # 可选环境变量：TD_RELEASE_BASE / TD_INSTALL_DIR
 set -euo pipefail
 
-BASE="${TD_RELEASE_BASE:-https://github.com/SimWecan/thinking-desktop/releases/latest/download}"
+BASE="${TD_RELEASE_BASE:-https://software.terrafin.top/downloads}"
 INSTALL_DIR="${TD_INSTALL_DIR:-$HOME/Applications/Thinking Desktop}"
 ARTIFACT=""
 OPEN_APP=1
 DO_START=1
 CONFIGURE_ONLY=0
-ENABLE_CLIENTS=1
+# 绑定意味着启动本地数据连接器，必须由用户显式选择 --enable-clients。
+ENABLE_CLIENTS=0
 FORCE=0
+SKIP_VERIFY=0
 TMP=""
 SERVICE="http://127.0.0.1:7799"
 
@@ -39,8 +41,10 @@ while [ $# -gt 0 ]; do
     --no-open) OPEN_APP=0; shift ;;
     --no-start) DO_START=0; shift ;;        # 自测/CI：只下载解压，不碰 launchd
     --configure-only) CONFIGURE_ONLY=1; shift ;;
+    --enable-clients) ENABLE_CLIENTS=1; shift ;;
     --no-enable) ENABLE_CLIENTS=0; shift ;;
     --force) FORCE=1; shift ;;               # 服务在跑也强制重新下载/解压（升级）
+    --skip-verify) SKIP_VERIFY=1; shift ;;   # 显式跳过 sha256 校验（仅调试/自托管无校验文件时）
     -y|--yes) shift ;;                       # 兼容提示语，无需确认
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) die "未知参数：$1" ;;
@@ -58,22 +62,22 @@ if [ "$CONFIGURE_ONLY" = 0 ] && [ "$FORCE" = 0 ] && service_up; then
 fi
 
 if [ "$CONFIGURE_ONLY" = 0 ]; then
-  # ---------- 2. Node.js 20+（服务端只依赖 Node 标准库） ----------
+  # ---------- 2. Node.js 22.5+（服务端使用内置 node:sqlite，零第三方依赖） ----------
   step "1/5 检查 Node.js…"
   NODE_BIN="$(command -v node || true)"
   need_node=1
-  if [ -n "$NODE_BIN" ] && "$NODE_BIN" -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' 2>/dev/null; then
+  if [ -n "$NODE_BIN" ] && "$NODE_BIN" -e 'const [M,m]=process.versions.node.split(".").map(Number); process.exit(M>22||(M===22&&m>=5)?0:1)' 2>/dev/null; then
     need_node=0
     say "    node $("$NODE_BIN" -v) → $NODE_BIN"
   fi
   if [ "$need_node" = 1 ]; then
     if command -v brew >/dev/null 2>&1; then
-      warn "未找到 Node.js 20+，尝试用 Homebrew 安装（这会改动系统环境，Ctrl-C 可取消）…"
+      warn "未找到 Node.js 22.5+，尝试用 Homebrew 安装（这会改动系统环境，Ctrl-C 可取消）…"
       brew install node || die "Homebrew 安装 Node 失败，请手动安装：https://nodejs.org/"
       hash -r 2>/dev/null || true
       NODE_BIN="$(command -v node || true)"
     else
-      die "需要 Node.js 20+：请先安装（https://nodejs.org/ 或 brew install node），再重新运行本脚本"
+      die "需要 Node.js 22.5+：请先安装（https://nodejs.org/ 或 brew install node），再重新运行本脚本"
     fi
   fi
   [ -n "$NODE_BIN" ] || die "找不到 node"
@@ -92,11 +96,13 @@ if [ "$CONFIGURE_ONLY" = 0 ]; then
     say "    $URL"
     curl -fL --retry 3 --connect-timeout 15 -o "$TGZ" "$URL" \
       || die "下载失败。若下载页不是 GitHub Release，请用 --base 指定实际目录，或用 --file 指定本地包"
-    if curl -fsSL --connect-timeout 10 -o "$TMP/td.sha256" "$BASE/Thinking-Desktop-macos.tar.gz.sha256" 2>/dev/null; then
+    if [ "$SKIP_VERIFY" = 1 ]; then
+      warn "    已按 --skip-verify 跳过 sha256 校验"
+    elif curl -fsSL --connect-timeout 10 -o "$TMP/td.sha256" "$BASE/Thinking-Desktop-macos.tar.gz.sha256" 2>/dev/null; then
       ( cd "$TMP" && shasum -a 256 -c td.sha256 >/dev/null 2>&1 ) || die "安装包校验失败（sha256 不匹配），已中止"
       say "    sha256 校验通过"
     else
-      warn "    未找到 .sha256，跳过校验"
+      die "无法获取校验文件 Thinking-Desktop-macos.tar.gz.sha256，已中止安装（如确需跳过校验，请显式传入 --skip-verify）"
     fi
   fi
 
@@ -119,7 +125,13 @@ if [ "$CONFIGURE_ONLY" = 0 ]; then
       sed -e "s|__ROOT__|$INSTALL_DIR|g" -e "s|/opt/homebrew/bin/node|$NODE_BIN|g" "$SRC" > "$LA/$L.plist"
       chmod 644 "$LA/$L.plist"
       launchctl bootout "gui/$UID_/$L" >/dev/null 2>&1 || true
-      launchctl bootstrap "gui/$UID_" "$LA/$L.plist"
+      # bootout 为异步卸载，立即 bootstrap 可能报 Input/output error (5)，需等待旧服务退出
+      for _ in $(seq 1 25); do
+        launchctl print "gui/$UID_/$L" >/dev/null 2>&1 || break
+        sleep 0.2
+      done
+      launchctl enable "gui/$UID_/$L" >/dev/null 2>&1 || true
+      launchctl bootstrap "gui/$UID_" "$LA/$L.plist" || { sleep 1; launchctl bootstrap "gui/$UID_" "$LA/$L.plist"; }
     done
     launchctl kickstart -k "gui/$UID_/com.simwecan.thinking-desktop"
     launchctl kickstart -k "gui/$UID_/com.simwecan.thinking-desktop-wallpaper"
@@ -147,7 +159,7 @@ fi
 # ---------- 6. 检索本机 AI 客户端 → 一键绑定 ----------
 if [ -z "${NODE_BIN:-}" ]; then
   NODE_BIN="$(command -v node || true)"
-  [ -n "$NODE_BIN" ] || die "--configure-only 需要 Node.js 20+ 才能解析 /agents；也可以在控制台里手动绑定"
+  [ -n "$NODE_BIN" ] || die "--configure-only 需要 Node.js 22.5+ 才能解析 /agents；也可以在控制台里手动绑定"
 fi
 service_up || die "服务未运行（${SERVICE}）。请先正常安装，或检查壁纸/服务是否被退出"
 # 服务在跑但不知道装在哪：按两个已知位置反推（用户级 / 系统级），只用于展示
@@ -156,7 +168,7 @@ if [ ! -f "$INSTALL_DIR/server/index.mjs" ]; then
     [ -f "$d/server/index.mjs" ] && INSTALL_DIR="$d" && break
   done
 fi
-step "检索本机 AI 客户端…"
+step "检索本机 AI 客户端（仅展示，不会自动绑定）…"
 TMP="${TMP:-$(mktemp -d /tmp/td-install-XXXXXX)}"
 CJ="$TMP/cookies"
 curl -fsS -c "$CJ" -o /dev/null "$SERVICE/console" || die "服务可达但控制台打不开：$SERVICE/console"
@@ -176,7 +188,7 @@ while IFS=$'\t' read -r src name kind; do
   DETECTED=$((DETECTED + 1))
   if [ "$ENABLE_CLIENTS" = 1 ]; then
     curl -fsS -b "$CJ" -H "Content-Type: application/json" \
-      --data "{\"source\":\"$src\",\"enabled\":true}" "$SERVICE/agents" >/dev/null 2>&1 || true
+      --data "{\"source\":\"$src\",\"enabled\":true,\"captureText\":true}" "$SERVICE/agents" >/dev/null 2>&1 || true
   fi
   if [ "$kind" = "channel" ]; then
     printf "  \033[32m●\033[0m %-18s %s\n" "$name" "已接线"
@@ -188,6 +200,10 @@ done < "$TMP/detected.tsv"
 if [ "$DETECTED" = 0 ]; then
   warn "  未检索到已安装的 AI 桌面端。装好 DSH / Kimi / Gemini / ChatGPT / Claude 后，运行："
   warn "  bash \"$INSTALL_DIR/scripts/install-online.sh\" --configure-only"
+fi
+
+if [ "$ENABLE_CLIENTS" != 1 ]; then
+  warn "  默认未绑定任何客户端；确认需要采集活动后，可用 --configure-only --enable-clients 显式授权。"
 fi
 
 # 综合形态：所有来源一起上墙
@@ -210,10 +226,10 @@ $(printf "\033[1m%s\033[0m" "$TITLE")
   服务       $SERVICE
   控制台     $SERVICE/console
   壁纸       $SERVICE/wall
-  已绑定     $DETECTED 个 AI 桌面端（可在控制台继续增删 / 调色）
+  检测到     $DETECTED 个 AI 桌面端（默认未绑定；可在控制台逐项授权）
 
 下一步：
-  · 首次使用壁纸时，在 系统设置 → 隐私与安全性 → 辅助功能 里授权
-    「Thinking Desktop Wallpaper」，Gemini / ChatGPT 才能读到真实文本。
-  · 移动/删除了 AI 客户端后，重新运行本脚本的 --configure-only 即可重新检索绑定。
+  · 在控制台「通道 · 客户端」里逐项勾选需要接入的 AI 桌面端（Gemini Antigravity 已原生直连本地会话流，无需 AX 读屏权限）。
+  · 如需给普通 Gemini / ChatGPT 桌面端补读屏幕正文，可在 系统设置 → 隐私与安全性 → 辅助功能 中授权「Thinking Desktop Wallpaper」。
+  · 后续升级只需在控制台「系统 · 集成」点击「检查更新」，或重新运行本脚本加上 --force。
 EOF

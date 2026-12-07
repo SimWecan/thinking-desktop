@@ -1,0 +1,236 @@
+/**
+ * console/i18n.js — 控制台基础工具、转义函数与中英双语词典
+ * 加载顺序：lib/* → console/i18n.js → console/preview.js → console/clients.js → console/main.js
+ */
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeColor = (c) => (/^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(c || "").trim()) ? String(c).trim() : "#ffffff");
+const TD_ORIGIN = (location.origin && location.origin !== "null") ? location.origin : "*";
+
+const I18N = {
+  zh: {
+    consoleSuffix: "· 控制台",
+    connecting: "连接中…", svcOk: "服务正常", svcDown: "服务离线",
+    tabOverview: "概览 · 预览", tabClients: "通道 · 客户端", tabHistory: "思考流回溯", tabSystem: "系统 · 集成",
+    previewTitle: "桌面预览 · 拖拽圆环移动，滚轮缩放，双击定位",
+    previewAria: "桌面预览：拖拽或双击移动圆环，滚轮缩放，方向键微调，0 重置",
+    previewBadge: "实时预览 · 25fps",
+    ring: "圆环", resetPos: "重置位置", ringText: "环带文本", optHeadline: "首句", optFull: "全文",
+    visualPreset: "视觉预设", vpHalo: "经典光环", vpPulse: "极简脉冲", vpMatrix: "数据流", vpAmbient: "低功耗微光",
+    displayMode: "多屏策略", dmAll: "全部屏幕", dmPrimary: "仅主屏省电", dmFollow: "跟随活跃屏",
+    runtime: "运行状态", uptime: "运行时长", memMb: "内存 MB", channels: "数据通道",
+    load1m: "负载（1 分钟）", cores: "CPU 核心",
+    aiChannels: "AI 桌面端通道", thSource: "来源", thChannel: "通道", thStatus: "状态",
+    thEvents: "事件", thActivity: "最近活动", loading: "加载中…", noChannels: "暂无通道",
+    restartServer: "重启服务", restartWallpaper: "重启壁纸",
+    restartBoth: "全部重启", openConfig: "完整配置", openDownload: "下载页 ↗", contactDev: "联系开发者 ↗",
+    restartNote: "重启服务让服务端改动生效；重启壁纸会清空渲染内存",
+    updTitle: "版本与更新", updChecking: "正在连接 software.terrafin.top 检查版本…",
+    updCheckBtn: "检查更新", updDownloadBtn: "下载并校验更新", updOpenPage: "官网下载页 ↗",
+    updUpToDate: "当前 v{cur} 已是最新（线上 v{lat}）",
+    updAhead: "当前 v{cur} 领先于线上发布版 v{lat}（开发态）",
+    updAvailable: "发现新版本 v{lat}（当前 v{cur}）",
+    updFailed: "检查更新失败：{e}",
+    updBadge: "发现 v{lat} ↑",
+    updDownloading: "正在从 software.terrafin.top 下载并校验 SHA-256…",
+    updDownloaded: "SHA-256 校验通过，已保存到 {file} 并尝试打开安装器",
+    updDownloadFailed: "更新下载/校验失败：{e}",
+    updMetaLine: "来源：{src} · 产物：{name} · SHA-256：{sha}",
+    aboutTitle: "支持与反馈",
+    toolsTitle: "Thinking Desktop Tools · AI 插件与 MCP",
+    toolsLoading: "正在读取 MCP / Hook 接入配置…",
+    toolsReady: "thinking-desktop-tools v{ver} 就绪 · 已活跃推送源：{n}",
+    copyMcpCfg: "复制 MCP 配置", copyHooksCfg: "复制 Claude Hooks", copySkillPath: "复制 Skill 路径", copyPairToken: "复制扩展配对令牌",
+    toolsCopied: "已复制 {label} ✓",
+    dismissWaiting: "忽略提醒",
+    unregFound: "发现未绑定插件来源：",
+    quickBind: "一键接入",
+    targetInstalled: "已写入",
+    targetNotInstalled: "未写入",
+    targetInstallBtn: "一键写入",
+    targetUninstallBtn: "移除",
+    targetSaved: "已写入 {name}（原配置已备份 .td.bak）",
+    targetRemoved: "已从 {name} 移除",
+    targetFailed: "操作失败：{e}",
+    toolsNote: "将 Thinking Desktop 作为标准 MCP Server（thinking-desktop-tools）或生命周期 Hook 接入 Antigravity / Claude Code / Cursor / Codex / Cline，支持主动上报进度、跨客户端回溯与桌面提醒。",
+    sysIntegration: "系统集成", axChecking: "AX 读屏：检测中…",
+    axAvailableFalse: "AX 读屏：未编译 bin/axread（运行 macos/build-axread.sh）",
+    axError: "AX 读屏：检测失败（{e}）",
+    axTrusted: "AX 读屏：已授权 · 可读取闭源端文本",
+    axUntrusted: "AX 读屏：未授权（辅助功能里添加「Thinking Desktop Wallpaper」）",
+    axHostUntrusted: "AX 读屏：壁纸 App 未授权（辅助功能里移除「Thinking Desktop Wallpaper」后重新添加）",
+    axWaiting: "AX 读屏：等待壁纸上报授权状态…",
+    axUnreachable: "AX 读屏：服务不可达",
+    grant: "去授权", recheck: "重新检测",
+    axNote: "授权后 Gemini / ChatGPT 等不落盘日志的桌面端也能读到真实文本；未授权时只显示工作强度。<br>托盘只在 Finder 为前台时显示（避免遮挡其它应用窗口），切到别的应用会自动收起。",
+    liveLog: "实时日志", autoScroll: "自动滚动", noLogs: "（暂无日志）",
+    bindTitle: "绑定客户端 · 粒子颜色", bindClient: "客户端", bindIcon: "商标 / 动效",
+    bindFolder: "文件夹", bindColor: "粒子颜色", bindText: "正文", bindTextTip: "开启后才读取本地会话正文或 AX 文本（默认关闭）",
+    bindNote: "第一列选择客户端（默认仅采集状态，勾选「正文」才读取日志/会话正文）；第二列导入动图；第三列设置客户端文件夹；第四列设置粒子颜色。",
+    particleColor: "粒子颜色", cancel: "取消", apply: "应用",
+    fsTitle: "选择 AI 客户端文件夹", fsShowHidden: "显示隐藏目录（如 .dsh / .claude）", up: "上一级", pickFolder: "选择此文件夹",
+    svcDownTitle: "服务未运行", svcDownBody: "等待 Thinking Desktop 服务恢复后自动重连…",
+    justNow: "刚刚", secAgo: "{n}s 前", minAgo: "{n}m 前", hourAgo: "{n}h 前",
+    stTurn: "回合进行中", stTool: "工具执行中", stWork: "工作中", stIdle: "空闲",
+    restartingWallpaper: "正在重启壁纸…", restartingServer: "正在重启服务…", restartingAll: "正在全部重启…",
+    restartSent: "重启指令已发出，等待服务恢复…", restartFailed: "重启失败：{e}", restarted: "服务已重启完成",
+    saved: "已保存", saveFailed: "保存失败", textSwitched: "环带文本已切换",
+    cutWarn: "圆环被屏幕{edges}边缘裁切（与桌面一致）", edgeL: "左", edgeR: "右", edgeU: "上", edgeD: "下",
+    deskMeta: "{w}×{h} · 预览 {p}%",
+    notInstalled: "未安装", importGif: "导入动图", defaultPath: "默认探测路径（点击浏览）",
+    browse: "浏览", remove: "删除", disable: "停用",
+    gifTooBig: "动图过大（上限 8MB）", gifUpdated: "动图已更新", gifFailed: "动图上传失败",
+    pathMissing: "路径不存在，已保存但不会生效", folderSaved: "文件夹已保存，重启服务后生效",
+    pathReset: "已恢复默认探测路径，重启服务后生效", loadFailed: "读取失败：{e}",
+    confirmDelete: "删除自定义客户端「{name}」？",
+    chooseClient: "＋ 选择客户端…", customEllipsis: "＋ 自定义…",
+    customName: "自定义客户端名称（例如 Workbody / Qwen / 豆包）",
+    pickClientFirst: "选择客户端后可浏览文件夹",
+    cannotRead: "无法读取：{p}", emptyFolder: "（空文件夹）", browseFrom: "从哪个路径开始浏览？",
+    histTitle: "思考流回溯", histAllSrc: "全部来源", histAllDates: "全部日期",
+    histSearchPh: "搜索文本或工作区…", histQueryBtn: "查询", histExportBtn: "导出", histEmpty: "暂无思考流记录",
+  },
+  en: {
+    consoleSuffix: "· CONSOLE",
+    connecting: "Connecting…", svcOk: "Service online", svcDown: "Service offline",
+    tabOverview: "Overview", tabClients: "Channels · Clients", tabHistory: "Thought History", tabSystem: "System",
+    previewTitle: "DESKTOP PREVIEW · Drag to move · Scroll to zoom · Double-click to place",
+    previewAria: "Desktop preview: drag or double-click to move the ring, scroll to zoom, arrow keys to nudge, 0 to reset",
+    previewBadge: "LIVE PREVIEW · 25fps",
+    ring: "Ring", resetPos: "Reset position", ringText: "Ring text", optHeadline: "Headline", optFull: "Full text",
+    visualPreset: "Visual", vpHalo: "Classic Halo", vpPulse: "Minimal Pulse", vpMatrix: "Data Matrix", vpAmbient: "Low-Power Ambient",
+    displayMode: "Displays", dmAll: "All displays", dmPrimary: "Primary only (eco)", dmFollow: "Follow active",
+    runtime: "RUNTIME", uptime: "Uptime", memMb: "Memory MB", channels: "Channels",
+    load1m: "Load (1 min)", cores: "CPU cores",
+    aiChannels: "AI DESKTOP CHANNELS", thSource: "Source", thChannel: "Channel", thStatus: "Status",
+    thEvents: "Events", thActivity: "Last activity", loading: "Loading…", noChannels: "No channels",
+    restartServer: "Restart service", restartWallpaper: "Restart wallpaper",
+    restartBoth: "Restart all", openConfig: "Settings", openDownload: "Downloads ↗", contactDev: "Contact Dev ↗",
+    restartNote: "Restart the service to apply server changes; restarting the wallpaper clears its render memory",
+    updTitle: "VERSION & UPDATES", updChecking: "Checking software.terrafin.top for updates…",
+    updCheckBtn: "Check updates", updDownloadBtn: "Download & verify", updOpenPage: "Download page ↗",
+    updUpToDate: "Up to date: v{cur} (online v{lat})",
+    updAhead: "Local v{cur} is ahead of online release v{lat}",
+    updAvailable: "Update available: v{lat} (current v{cur})",
+    updFailed: "Update check failed: {e}",
+    updBadge: "v{lat} available ↑",
+    updDownloading: "Downloading from software.terrafin.top & verifying SHA-256…",
+    updDownloaded: "SHA-256 verified! Saved to {file} and launched installer",
+    updDownloadFailed: "Update download/verify failed: {e}",
+    updMetaLine: "Source: {src} · Package: {name} · SHA-256: {sha}",
+    aboutTitle: "SUPPORT & FEEDBACK",
+    toolsTitle: "THINKING DESKTOP TOOLS · MCP & HOOKS",
+    toolsLoading: "Loading MCP / Hook config…",
+    toolsReady: "thinking-desktop-tools v{ver} ready · active push sources: {n}",
+    copyMcpCfg: "Copy MCP JSON", copyHooksCfg: "Copy Claude Hooks", copySkillPath: "Copy Skill path", copyPairToken: "Copy Extension Token",
+    toolsCopied: "Copied {label} ✓",
+    dismissWaiting: "Dismiss",
+    unregFound: "Unbound plugin source detected:",
+    quickBind: "Bind",
+    targetInstalled: "Configured",
+    targetNotInstalled: "Not configured",
+    targetInstallBtn: "One-click install",
+    targetUninstallBtn: "Remove",
+    targetSaved: "Merged into {name} (.td.bak backup created)",
+    targetRemoved: "Removed from {name}",
+    targetFailed: "Failed: {e}",
+    toolsNote: "Connect Thinking Desktop as a standard MCP server (thinking-desktop-tools) or lifecycle hook in Antigravity, Claude Code, Cursor, Codex, or Cline for proactive status streaming, cross-client recall, and desktop alerts.",
+    sysIntegration: "SYSTEM INTEGRATION", axChecking: "AX reader: checking…",
+    axAvailableFalse: "AX reader: bin/axread not built (run macos/build-axread.sh)",
+    axError: "AX reader: check failed ({e})",
+    axTrusted: "AX reader: authorized · closed-source text available",
+    axUntrusted: "AX reader: not authorized (add “Thinking Desktop Wallpaper” in Accessibility)",
+    axHostUntrusted: "AX reader: wallpaper app not authorized (remove and re-add “Thinking Desktop Wallpaper” in Accessibility)",
+    axWaiting: "AX reader: waiting for the wallpaper to report authorization…",
+    axUnreachable: "AX reader: service unreachable",
+    grant: "Grant access", recheck: "Re-check",
+    axNote: "When authorized, Gemini / ChatGPT (which keep no local logs) also contribute real text; otherwise only activity intensity is shown.<br>The tray only appears while Finder is frontmost so it never covers other apps.",
+    liveLog: "LIVE LOG", autoScroll: "Auto-scroll", noLogs: "(no logs yet)",
+    bindTitle: "BOUND CLIENTS · PARTICLE COLOR", bindClient: "Client", bindIcon: "Logo / motion",
+    bindFolder: "Folder", bindColor: "Particle color", bindText: "Text", bindTextTip: "Opt-in to read local session text or AX text (off by default)",
+    bindNote: "Column 1 picks a client (status-only by default; check Text to read logs/session text); column 2 imports an animated logo; column 3 sets the client folder; column 4 sets the particle color.",
+    particleColor: "Particle color", cancel: "Cancel", apply: "Apply",
+    fsTitle: "Choose AI client folder", fsShowHidden: "Show hidden folders (e.g. .dsh / .claude)", up: "Up", pickFolder: "Use this folder",
+    svcDownTitle: "Service not running", svcDownBody: "Reconnecting automatically when the Thinking Desktop service is back…",
+    justNow: "just now", secAgo: "{n}s ago", minAgo: "{n}m ago", hourAgo: "{n}h ago",
+    stTurn: "Turn running", stTool: "Tool running", stWork: "Working", stIdle: "Idle",
+    restartingWallpaper: "Restarting wallpaper…", restartingServer: "Restarting service…", restartingAll: "Restarting everything…",
+    restartSent: "Restart requested; waiting for the service…", restartFailed: "Restart failed: {e}", restarted: "Service restarted",
+    saved: "Saved", saveFailed: "Save failed", textSwitched: "Ring text updated",
+    cutWarn: "Ring is clipped by the {edges} screen edge (same on desktop)", edgeL: "left", edgeR: "right", edgeU: "top", edgeD: "bottom",
+    deskMeta: "{w}×{h} · preview {p}%",
+    notInstalled: "not installed", importGif: "Import image", defaultPath: "Default path (click to browse)",
+    browse: "Browse", remove: "Remove", disable: "Disable",
+    gifTooBig: "Image too large (max 8 MB)", gifUpdated: "Image updated", gifFailed: "Image upload failed",
+    pathMissing: "Path does not exist; saved but inactive", folderSaved: "Folder saved; restart the service to apply",
+    pathReset: "Default path restored; restart the service to apply", loadFailed: "Load failed: {e}",
+    confirmDelete: "Delete custom client “{name}”?",
+    chooseClient: "＋ Select client…", customEllipsis: "＋ Custom…",
+    customName: "Custom client name (e.g. Workbody / Qwen / Doubao)",
+    pickClientFirst: "Select a client to browse folders",
+    cannotRead: "Cannot read: {p}", emptyFolder: "(empty folder)", browseFrom: "Browse from which path?",
+    histTitle: "THOUGHT HISTORY", histAllSrc: "All sources", histAllDates: "All dates",
+    histSearchPh: "Search text or workspace…", histQueryBtn: "Search", histExportBtn: "Export", histEmpty: "No thought records yet",
+  },
+};
+
+const LANG_KEY = "td.console.lang";
+let LANG = (() => {
+  const q = new URLSearchParams(location.search).get("lang");
+  let v = q || "";
+  if (!v) { try { v = localStorage.getItem(LANG_KEY) || ""; } catch (e) {} }
+  return v === "en" ? "en" : "zh";
+})();
+
+function t(key, vars) {
+  let str = (I18N[LANG] && I18N[LANG][key]) ?? I18N.zh[key] ?? key;
+  if (vars) for (const k in vars) str = str.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
+  return str;
+}
+
+let logEmpty = false;
+let svcState = "connecting";
+
+function fmtUptime(ms) {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+}
+
+function fmtAgo(ms) {
+  if (!Number.isFinite(ms)) return "—";
+  if (ms < 1000) return t("justNow");
+  if (ms < 60_000) return t("secAgo", { n: Math.round(ms / 1000) });
+  if (ms < 3_600_000) return t("minAgo", { n: Math.round(ms / 60_000) });
+  return t("hourAgo", { n: Math.round(ms / 3_600_000) });
+}
+
+function applyLang() {
+  document.documentElement.lang = LANG === "en" ? "en" : "zh-CN";
+  document.title = LANG === "en" ? "Thinking Desktop — Console" : "Thinking Desktop — 控制台";
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-html]").forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.setAttribute("placeholder", t(el.dataset.i18nPlaceholder)); });
+  document.querySelectorAll("#lang button").forEach((b) => b.classList.toggle("on", b.dataset.lang === LANG));
+  const msg = $("restartMsg");
+  if (msg && msg.dataset.i18n) msg.textContent = t(msg.dataset.i18n);
+  if ($("svcTxt")) $("svcTxt").textContent = t(svcState === "down" ? "svcDown" : svcState === "ok" ? "svcOk" : "connecting");
+  if (logEmpty && $("log")) $("log").textContent = t("noLogs");
+  if (typeof pollAx === "function") pollAx();
+  if (typeof renderUpdateState === "function") renderUpdateState();
+  if (typeof renderToolsState === "function") renderToolsState();
+  if (typeof renderBinds === "function") renderBinds();
+  if (typeof ringLayout === "function") ringLayout();
+  if (typeof fitPreview === "function") fitPreview();
+}
+
+document.querySelectorAll("#lang button").forEach((b) => {
+  b.onclick = () => {
+    LANG = b.dataset.lang === "en" ? "en" : "zh";
+    try { localStorage.setItem(LANG_KEY, LANG); } catch (e) {}
+    applyLang();
+  };
+});

@@ -6,19 +6,20 @@
 # Setup.exe: 把 zip 内容放进 dist-src/ 后在 Windows 上 iscc win\installer.iss
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="$(node -p "require('$ROOT/package.json').version")"
+VERSION="${TD_VERSION:-$(node -p "require('$ROOT/package.json').version")}"
 STAGE="$(mktemp -d /tmp/td-win-XXXX)"
 OUT="$ROOT/dist/Thinking-Desktop-$VERSION-win.zip"
 
 echo "==> 版本 $VERSION · 组装 Windows 源码包"
-for d in server web config win docs scripts test connectors bin; do
-  [ -d "$ROOT/$d" ] && rsync -a --exclude '.DS_Store' \
-    --exclude 'agents.json' --exclude 'ui.json' --exclude 'icons.json' "$ROOT/$d" "$STAGE/"
+# 白名单：排除 macOS 专用 bin/axread 与用户运行配置
+for d in server web config win docs scripts test connectors tools; do
+  [ -d "$ROOT/$d" ] && rsync -a --exclude '.DS_Store' --exclude '._*' \
+    --exclude 'agents.json' --exclude 'ui.json' --exclude 'icons.json' --exclude 'pricing.json' "$ROOT/$d" "$STAGE/"
 done
 for f in package.json README.md RELEASE.md LICENSE; do
   [ -f "$ROOT/$f" ] && cp "$ROOT/$f" "$STAGE/"
 done
-rm -f "$STAGE/scripts/build-pkg.sh"   # macOS 专用
+rm -f "$STAGE/scripts/build-pkg.sh" "$STAGE/scripts/build-macos-portable.sh"   # macOS 专用
 
 mkdir -p "$ROOT/dist"
 rm -f "$OUT"

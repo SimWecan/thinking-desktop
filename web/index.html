@@ -139,6 +139,17 @@
     display: inline-block; min-width: 34px; margin-right: 6px;
     font-size: 8px; letter-spacing: 1px; opacity: .9;
   }
+  #pn-wait { display: none; margin: 6px 0 8px; padding: 7px 9px; border-radius: 6px; border: 1px solid rgba(245,158,11,.55); background: rgba(245,158,11,.14); color: #fde68a; font-size: 10px; line-height: 1.45; }
+  #pn-wait.on { display: block; }
+  #pn-wait b { color: #fbbf24; font-weight: 600; letter-spacing: .5px; }
+  #pn-swarm-wrap { display: none; }
+  #pn-swarm-wrap.on { display: block; }
+  .sw-row { display: flex; align-items: center; gap: 6px; font-size: 10px; color: rgba(255,255,255,.82); padding: 2px 0; }
+  .sw-row.child { padding-left: 12px; opacity: .82; }
+  .sw-role { font-size: 9px; padding: 0 5px; border-radius: 3px; border: 1px solid rgba(255,255,255,.22); color: rgba(255,255,255,.78); }
+  .sw-phase { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255,255,255,.58); }
+  .sw-pct { font-variant-numeric: tabular-nums; color: #7dd3fc; }
+  .sw-wait { color: #fbbf24; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -156,6 +167,8 @@
     <canvas id="pn-spark"></canvas>
   </div>
   <div class="pn-stats" id="pn-stats"></div>
+  <div id="pn-wait"></div>
+  <div class="pn-block" id="pn-swarm-wrap"><h4>ACTIVE SWARM</h4><div id="pn-swarm"></div></div>
   <div class="pn-block"><h4>AGENTS</h4><div id="pn-agents"></div></div>
   <div class="pn-block"><h4>TOOLS</h4><div id="pn-tools"></div></div>
   <div class="pn-block"><h4>CONTEXT</h4><div id="pn-ctx"></div></div>

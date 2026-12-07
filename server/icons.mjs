@@ -10,35 +10,50 @@
 import { existsSync, statSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { homedir } from "node:os";
 
-/** 各来源对应的 App 与候选图标文件（按优先级） */
+const APP_ROOTS = ["/Applications", join(homedir(), "Applications")];
+
+/** 各来源对应的 App 与候选图标相对路径（同时探测 /Applications 与 ~/Applications） */
 const CANDIDATES = {
   "deepseek-harness": [
-    "/Applications/DeepSeek Harness.app/Contents/Resources/icon.icns",
-    "/Applications/DeepSeek Harness.app/Contents/Resources/Icon.icns",
+    "DeepSeek Harness.app/Contents/Resources/icon.icns",
+    "DeepSeek Harness.app/Contents/Resources/Icon.icns",
   ],
   "kimi-desktop": [
-    "/Applications/Kimi.app/Contents/Resources/icon.icns",
-    "/Applications/Kimi.app/Contents/Resources/Icon.icns",
+    "Kimi.app/Contents/Resources/icon.icns",
+    "Kimi.app/Contents/Resources/Icon.icns",
   ],
   "gemini-desktop": [
-    "/Applications/Gemini.app/Contents/Resources/AppIcon.icns",
-    "/Applications/Gemini.app/Contents/Resources/icon.icns",
+    "Gemini.app/Contents/Resources/AppIcon.icns",
+    "Gemini.app/Contents/Resources/icon.icns",
   ],
   "chatgpt-desktop": [
-    "/Applications/ChatGPT.app/Contents/Resources/icon-chatgpt.icns",
-    "/Applications/ChatGPT.app/Contents/Resources/app.icns",
+    "ChatGPT.app/Contents/Resources/icon-chatgpt.icns",
+    "ChatGPT.app/Contents/Resources/app.icns",
   ],
   "claude-desktop": [
-    "/Applications/Claude.app/Contents/Resources/icon.icns",
-    "/Applications/Claude.app/Contents/Resources/AppIcon.icns",
+    "Claude.app/Contents/Resources/icon.icns",
+    "Claude.app/Contents/Resources/AppIcon.icns",
+  ],
+  cursor: [
+    "Cursor.app/Contents/Resources/Cursor.icns",
+    "Cursor.app/Contents/Resources/icon.icns",
+  ],
+  ollama: [
+    "Ollama.app/Contents/Resources/AppIcon.icns",
+    "Ollama.app/Contents/Resources/icon.icns",
   ],
   // Codex 只有 CLI，没有 .app；留给 fallback（字母牌）
   codex: [],
 };
 
 function appDirs(source) {
-  return (CANDIDATES[source] || []).map((p) => p);
+  const out = [];
+  for (const base of APP_ROOTS) {
+    for (const rel of CANDIDATES[source] || []) out.push(join(base, rel));
+  }
+  return out;
 }
 
 /** 找 .app 里第一个像应用图标的 .icns（排除 electron 通用图标） */
@@ -71,8 +86,14 @@ export function resolveIconSource(source, root) {
 
 function resolveFromApp(source) {
   for (const p of appDirs(source)) if (existsSync(p)) return p;
-  const app = (CANDIDATES[source] || [])[0]?.split("/Contents/")[0];
-  if (app && existsSync(app)) return looseIcon(app);
+  const firstRel = (CANDIDATES[source] || [])[0];
+  if (firstRel) {
+    const appRel = firstRel.split("/Contents/")[0];
+    for (const base of APP_ROOTS) {
+      const app = join(base, appRel);
+      if (existsSync(app)) return looseIcon(app);
+    }
+  }
   return null;
 }
 
@@ -93,6 +114,7 @@ function convert(icns, out, size, cb) {
  * @param {(msg: string) => void} [log]
  */
 export function buildIcons(root, log = () => {}) {
+  if (process.platform !== "darwin") return;
   const dir = cacheDir(root);
   try { mkdirSync(dir, { recursive: true }); } catch { /* 忽略 */ }
 
@@ -112,6 +134,7 @@ export function buildIcons(root, log = () => {}) {
 
 /** 生成的 2x（512）版本，托盘在 Retina 上更清晰 */
 export function ensureIcon2x(root, source, cb) {
+  if (process.platform !== "darwin") return cb(null, null);
   const src = resolveIconSource(source, root);
   if (!src) return cb(null, null);
   const out = join(cacheDir(root), `${source}@2x.png`);

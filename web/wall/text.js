@@ -11,6 +11,9 @@ const SOURCE_COLORS = {
   "codex": "#8B5CF6",             // 紫
   "claude-desktop": "#D97757",
   "anthropic": "#D97757",
+  "cursor": "#38BDF8",
+  "cline": "#10B981",
+  "ollama": "#F59E0B",
 };
 const SRC_LABEL = {
   "deepseek-harness": "DSH",
@@ -20,23 +23,28 @@ const SRC_LABEL = {
   "chatgpt-desktop": "GPT",
   "claude-desktop": "Claude",
   "anthropic": "ClaudeCode",
+  "cursor": "Cursor",
+  "cline": "Cline",
+  "ollama": "Ollama",
   tail: "LOG",
 };
 
 /** 思考日志上墙：raw 保留换行，环带用扁平版；stream=true 的快照会原地替换而不是叠行 */
 let textPushes = 0;
-function pushText(text, source, kind, stream) {
+function pushText(text, source, kind, stream, workspace) {
   textPushes++;
   const raw = String(text || "").replace(/\r/g, "").trim();
   if (raw.length < 2) return;
+  const ws = workspace ? String(workspace).trim().slice(0, 24) : "";
   const last = textLines[textLines.length - 1];
   const grow = stream && last && last.key === source &&
     (raw.startsWith(last.text) || last.text.startsWith(raw));
   if (grow) {
     if (raw.length >= last.text.length) last.text = raw.slice(0, 6000);
+    if (ws && !last.workspace) last.workspace = ws;
   } else {
     const id = ++textSeq;
-    textLines.push({ id, src: SRC_LABEL[source] ?? (source || ""), key: source, kind, text: raw.slice(0, 6000) });
+    textLines.push({ id, src: SRC_LABEL[source] ?? (source || ""), key: source, kind, workspace: ws, text: raw.slice(0, 6000) });
     if (textLines.length > 60) textLines.shift();
   }
   lastTextAt = Date.now();
@@ -49,7 +57,9 @@ function pushText(text, source, kind, stream) {
   } else {
     haloMsg({ td: "text", id: textLines[textLines.length - 1].id, text: flat });
   }
-  renderText();
+  if (!(typeof PANEL_ONLY !== "undefined" && PANEL_ONLY && typeof panelHostVisible !== "undefined" && !panelHostVisible)) {
+    renderText();
+  }
   syncPanel();
 }
 
@@ -62,7 +72,7 @@ function renderText() {
     div.className = "tp-line" + (i < recent.length - 2 ? " dim" : "");
     const tag = document.createElement("span");
     tag.className = "tp-src";
-    tag.textContent = line.src;
+    tag.textContent = line.workspace ? `${line.src} · ${line.workspace}` : line.src;
     tag.style.color = colorOf(line.key);
     div.appendChild(tag);
     div.appendChild(document.createTextNode(line.text));

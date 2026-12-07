@@ -6,18 +6,58 @@
  * 本模块不知道 HTTP 存在：事件通过注入的 onEvent 监听器外发（由组合根接 stream-hub）。
  */
 
+import { summarizeUsage, loadCustomPricing } from "../pricing.mjs";
+
 const RATE_WINDOW_MS = 10_000;
 const MAX_EVENTS = 500;
 const TEXTS_MAX = 40;
 // 上下文窗口只在会话的 request/context 行里出现；连接器从文件末尾开始读时可能错过它，
 // 这里给已知模型一个兜底窗口（DSH 默认 1M），保证占用率能算出来。
-const DEFAULT_WINDOW = { "deepseek-harness": 1048576 };
+const DEFAULT_WINDOW = { "deepseek-harness": 1048576, anthropic: 200000 };
 
-const dayKey = () => {
-  const d = new Date();
+const dayKey = (ts = Date.now()) => {
+  const d = new Date(ts);
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
+
+export function extractWorkspace(source, session) {
+  if (!session || typeof session !== "string") return null;
+  const s = session.trim();
+  if (!s || s === "default") return null;
+  const clipWs = (w) => {
+    const clean = String(w || "").replace(/^[-_./\\]+|[-_./\\]+$/g, "").trim();
+    if (!clean || /^(default|main|agents|sessions|logs?|tmp)$/i.test(clean)) return null;
+    if (/^[0-9a-f]{32}$/i.test(clean)) return null;
+    return clean.length > 24 ? clean.slice(-24) : clean;
+  };
+  const dshMatch = s.match(/\/\.dsh\/sessions\/([^/]+)\//);
+  if (dshMatch) {
+    let ws = dshMatch[1].replace(/^--?|--?$/g, "").replace(/^(?:Users|home)-[^-]+-/i, "");
+    const anchor = ws.match(/(?:Documents|Projects|Repos?|workspace|code|dev|src)-(.+)$/i);
+    if (anchor && anchor[1]) ws = anchor[1];
+    const repoAnchor = ws.match(/(?:^|-)repo-(.+)$/i);
+    if (repoAnchor && repoAnchor[1]) ws = repoAnchor[1];
+    return clipWs(ws);
+  }
+  const ccMatch = s.match(/\/\.claude\/projects\/([^/]+)\//);
+  if (ccMatch) {
+    let ws = ccMatch[1].replace(/^-+|-+$/g, "").replace(/^(?:Users|home)-[^-]+-/i, "");
+    const anchor = ws.match(/(?:Documents|Projects|Repos?|workspace|code|dev|src)-(.+)$/i);
+    if (anchor && anchor[1]) ws = anchor[1];
+    const repoAnchor = ws.match(/(?:^|-)repo-(.+)$/i);
+    if (repoAnchor && repoAnchor[1]) ws = repoAnchor[1];
+    return clipWs(ws);
+  }
+  const kimiMatch = s.match(/\/sessions\/([^/]+)\/conv-[^/]+\//);
+  if (kimiMatch) return clipWs(kimiMatch[1]);
+  if (s.includes("/") || s.includes("\\")) {
+    const parts = s.split(/[/\\]+/).filter(Boolean);
+    if (parts.length >= 2) return clipWs(parts[parts.length - 2]);
+    return null;
+  }
+  return clipWs(s);
+}
 
 function seriesFrom(buckets, now, seconds = 60) {
   const base = Math.floor(now / 1000);
@@ -27,7 +67,14 @@ function seriesFrom(buckets, now, seconds = 60) {
 }
 
 export function createStore({ root, fs: fsp }) {
-  const { readFileSync, writeFileSync, mkdirSync } = fsp;
+  const { readFileSync, writeFileSync, mkdirSync, appendFileSync, readdirSync, unlinkSync } = fsp;
+  const fsPromises = fsp.promises || null;
+  let dataDirReady = false;
+  const ensureDataDir = () => {
+    if (dataDirReady) return;
+    mkdirSync(`${root}/data`, { recursive: true });
+    dataDirReady = true;
+  };
 
   // ---- 环形缓冲与统计（v1 语义逐行保留） ----
   const events = [];
@@ -36,22 +83,83 @@ export function createStore({ root, fs: fsp }) {
   const secBuckets = new Map();    // 每秒事件数（速率曲线）
   const srcBuckets = new Map();    // source -> Map(sec -> count)：每个 agent 的 60s 曲线
   const tokenBySource = new Map(); // source -> 最近一次上下文计量
+  const usageBySource = new Map(); // source -> 今日累计 { input, cacheRead, output, turns, model }
+  const customPricing = loadCustomPricing(root);
   const toolCounts = new Map();    // 工具调用分布（key 小写合并，value 保留首次写法）
   let totalEvents = 0;
   let lastEventAt = 0;
 
-  // ---- 回合/工具进行中 ----
+  // ---- 回合/工具进行中（含多 Agent 协同元数据与 waiting_input 待确认态） ----
   // 「还在跑」不等于「刚有事件」：长构建/长思考期间会话文件不追加新行，只看 lastWorkAt
-  // 会把正在干活的 agent 误判成收工（壁纸转 30s 就停住）。这里跟住回合与工具的生命周期。
-  const live = new Map();          // source -> { turn, turnAt, openTools, toolAt }
+  // 会把正在干活的 agent 误判成收工（壁纸转 30s 就停住）。这里跟住回合、工具与等待确认生命周期。
+  const live = new Map();          // source -> Map(session -> liveEntry)
+  const structuredAt = new Map();  // source -> { kind, at }：近期活跃的结构化/主动推送通道（用于降级去重被动 CPU 探测）
   const WORK_HOLD_MS = 20_000;     // 与 agents.thinking 的窗口一致
   const LIVE_MAX_SILENCE_MS = 20 * 60_000;   // 回合/工具完全静默的容忍上限，超时视为残留状态
+
+  function markStructuredChannel(source, kind = "tools-push", ts = Date.now()) {
+    if (!source) return;
+    structuredAt.set(source, { kind, at: ts });
+  }
+
+  function hasRecentStructuredChannel(source, windowMs = 90_000, now = Date.now()) {
+    const rec = structuredAt.get(source);
+    return !!rec && now - rec.at <= windowMs;
+  }
+
+  function getStructuredChannels(windowMs = 90_000, now = Date.now()) {
+    const out = {};
+    for (const [src, rec] of structuredAt.entries()) {
+      if (now - rec.at <= windowMs) out[src] = { kind: rec.kind, agoMs: now - rec.at };
+    }
+    return out;
+  }
 
   // ---- 思考文本落盘：服务重启后 /texts 仍能回填 ----
   const TEXT_FILE = `${root}/data/texts.json`;
   let textBacklog = [];
   try { const arr = JSON.parse(readFileSync(TEXT_FILE, "utf8")); if (Array.isArray(arr)) textBacklog = arr.slice(-TEXTS_MAX); } catch {}
   let textSaveTimer = 0;
+
+  // ---- 历史思考流异步批量写盘（避免每条 text 事件在热路径上同步 appendFileSync） ----
+  const historyQueue = new Map();  // dayKey -> string[]
+  let historyFlushTimer = 0;
+  function flushHistoryAsync() {
+    historyFlushTimer = 0;
+    if (!historyQueue.size) return;
+    const batches = [...historyQueue.entries()];
+    historyQueue.clear();
+    if (fsPromises?.appendFile) {
+      try { ensureDataDir(); } catch {}
+      for (const [d, lines] of batches) {
+        fsPromises.appendFile(`${root}/data/history-${d}.jsonl`, lines.join("")).catch(() => {});
+      }
+    } else if (appendFileSync) {
+      try { ensureDataDir(); } catch {}
+      for (const [d, lines] of batches) {
+        try { appendFileSync(`${root}/data/history-${d}.jsonl`, lines.join("")); } catch {}
+      }
+    }
+  }
+  function flushHistorySync() {
+    if (historyFlushTimer) { clearTimeout(historyFlushTimer); historyFlushTimer = 0; }
+    if (!historyQueue.size || !appendFileSync) return;
+    const batches = [...historyQueue.entries()];
+    historyQueue.clear();
+    try { ensureDataDir(); } catch {}
+    for (const [d, lines] of batches) {
+      try { appendFileSync(`${root}/data/history-${d}.jsonl`, lines.join("")); } catch {}
+    }
+  }
+  function queueHistory(day, line) {
+    let arr = historyQueue.get(day);
+    if (!arr) historyQueue.set(day, (arr = []));
+    arr.push(line);
+    if (!historyFlushTimer) {
+      historyFlushTimer = setTimeout(flushHistoryAsync, 1000);
+      historyFlushTimer.unref?.();
+    }
+  }
 
   // ---- 今日统计落盘（跨天自动换文件） ----
   const statsFile = () => `${root}/data/stats-${dayKey()}.json`;
@@ -67,6 +175,21 @@ export function createStore({ root, fs: fsp }) {
   const clientsDebug = new Map();  // client key -> 最近一次页面遥测
 
   let onEvent = null;              // 组合根注入：接 stream-hub.broadcast
+  let getUi = null;                // 组合根注入：读取实时 UI 配置（如 notifyMinSec）
+  const lastErrorNotifyAt = new Map();
+
+  function pruneHistory() {
+    if (!readdirSync || !unlinkSync) return;
+    const keepDays = Math.max(0, Number(getUi?.()?.historyDays ?? 7));
+    if (keepDays <= 0) return;
+    const cutoff = dayKey(Date.now() - keepDays * 86_400_000);
+    try {
+      for (const name of readdirSync(`${root}/data`)) {
+        const m = name.match(/^history-(\d{4}-\d{2}-\d{2})\.jsonl$/);
+        if (m && m[1] < cutoff) { try { unlinkSync(`${root}/data/${name}`); } catch {} }
+      }
+    } catch {}
+  }
 
   function rolloverDay() {
     const d = dayKey();
@@ -76,63 +199,137 @@ export function createStore({ root, fs: fsp }) {
     toolCounts.clear();
     sourceStats.clear();
     tokenBySource.clear();
+    usageBySource.clear();
     live.clear();
+    pruneHistory();
   }
 
-  function blankLive(source) {
-    let L = live.get(source);
-    if (!L) live.set(source, (L = { turn: false, turnAt: 0, openTools: 0, toolAt: 0 }));
+  function blankLive(source, session = "default") {
+    let bySession = live.get(source);
+    if (!bySession) live.set(source, (bySession = new Map()));
+    let L = bySession.get(session);
+    if (!L) {
+      bySession.set(session, (L = {
+        turn: false, turnAt: 0, turnStartAt: 0, openTools: 0, toolAt: 0,
+        waiting: false, waitingTitle: "", waitingMessage: "", waitingAt: 0,
+        parentSessionId: "", role: "", phase: "", percent: null, workspace: "", updatedAt: 0,
+      }));
+    }
     return L;
   }
 
+  function syncSessionMeta(L, p, ts) {
+    if (p.parentSessionId) L.parentSessionId = String(p.parentSessionId).slice(0, 120);
+    if (p.role) L.role = String(p.role).slice(0, 40);
+    if (p.phase) L.phase = String(p.phase).slice(0, 80);
+    if (Number.isFinite(Number(p.percent))) L.percent = Math.max(0, Math.min(100, Math.round(Number(p.percent))));
+    if (p.workspace) L.workspace = String(p.workspace).slice(0, 80);
+    L.updatedAt = ts;
+  }
+
   /**
-   * 事件 → 回合/工具生命周期。必须在 status 限流之前调用，
+   * 事件 → 回合/工具/待确认生命周期。必须在 status 限流之前调用，
    * 否则快速 turn/start→turn/end（间隔 <1s）会把收尾那条丢掉，回合永远挂在「进行中」。
    */
   function trackLive(event) {
     const p = event.payload || {};
+    const session = event.session || "default";
+    if (event.type === "error") {
+      const prev = lastErrorNotifyAt.get(event.source) || 0;
+      if (event.ts - prev >= 5000) {
+        lastErrorNotifyAt.set(event.source, event.ts);
+        return { kind: "error", message: String(p.message || "error").slice(0, 140) };
+      }
+      return null;
+    }
+    if (event.type === "thought" || event.type === "text") {
+      if (p.note === "waiting_input") return null;
+      const hasMeta = !!(p.parentSessionId || p.role || p.phase || Number.isFinite(Number(p.percent)));
+      const existing = live.get(event.source)?.get(session);
+      if (existing || hasMeta) {
+        const L = existing || blankLive(event.source, session);
+        syncSessionMeta(L, p, event.ts);
+        L.waiting = false;
+      }
+      return null;
+    }
     if (event.type === "tool_call") {
-      const L = blankLive(event.source);
+      const L = blankLive(event.source, session);
+      syncSessionMeta(L, p, event.ts);
+      L.waiting = false;
       L.openTools += 1;
       L.toolAt = event.ts;
-      return;
+      return null;
     }
     if (event.type === "tool_result") {
-      const L = live.get(event.source);
-      if (!L) return;
+      const bySession = live.get(event.source);
+      const L = bySession?.get(session);
+      if (!L) return null;
+      syncSessionMeta(L, p, event.ts);
+      L.waiting = false;
       L.openTools = Math.max(0, L.openTools - 1);
       if (!L.openTools) L.toolAt = 0;
-      return;
+      if (!L.turn && !L.openTools && !L.waiting) bySession.delete(session);
+      return null;
     }
-    if (event.type !== "status") return;
+    if (event.type !== "status") return null;
 
-    // 回合/会话状态：数字 running 且不带 note（DSH turn/start·turn/end、Kimi 会话状态）
+    // 待人工确认态（waiting_input）：独立于高速工作态与零 rAF 待机态
+    if (p.waiting === true) {
+      const L = blankLive(event.source, session);
+      syncSessionMeta(L, p, event.ts);
+      L.waiting = true;
+      L.waitingTitle = String(p.title || "等待人工确认").slice(0, 80);
+      L.waitingMessage = String(p.message || "").slice(0, 300);
+      L.waitingAt = event.ts;
+      return null;
+    }
+
+    // 回合/会话状态：数字 running 且不带 note（DSH turn/start·turn/end、Kimi/Antigravity/Tools 会话状态）
     if (typeof p.running === "number" && p.note === undefined) {
-      const L = blankLive(event.source);
-      L.turn = p.running > 0;
-      L.turnAt = event.ts;
-      if (!L.turn) { L.openTools = 0; L.toolAt = 0; }   // 收工：清掉未闭合的旧工具
-      return;
-    }
-    // 进程守护报「已退出」：清掉可能残留的回合/工具（崩溃时不会有 turn/end）
-    if (p.running === false) {
-      const L = live.get(event.source);
-      if (!L) return;
+      const L = blankLive(event.source, session);
+      if (p.running > 0) {
+        syncSessionMeta(L, p, event.ts);
+        if (!L.turn) L.turnStartAt = event.ts;
+        L.turn = true;
+        L.waiting = false;
+        L.turnAt = event.ts;
+        return null;
+      }
+      const durationMs = L.turn && L.turnStartAt ? Math.max(0, event.ts - L.turnStartAt) : 0;
       L.turn = false;
-      L.openTools = 0;
-      L.toolAt = 0;
+      L.waiting = false;
+      L.turnAt = event.ts;
+      L.turnStartAt = 0;
+      L.openTools = 0; L.toolAt = 0;   // 收工：只清当前会话的未闭合工具并移除已完成会话条目防泄漏
+      live.get(event.source)?.delete(session);
+      const minMs = Math.max(5, Number(getUi?.()?.notifyMinSec ?? 30)) * 1000;
+      if (durationMs >= minMs) return { kind: "done", durationMs };
+      return null;
     }
+    // 进程守护报「已退出」：清掉该来源下所有会话可能残留的回合/工具（崩溃时不会有 turn/end）
+    if (p.running === false) {
+      live.delete(event.source);
+    }
+    return null;
   }
 
   /** 该来源现在是否仍在工作（含「回合进行中 / 工具未返回」这类没有新事件的状态） */
   function isBusy(source, now = Date.now()) {
     const st = sourceStats.get(source);
     if (st && now - (st.lastWorkAt || 0) < WORK_HOLD_MS) return true;
-    const L = live.get(source);
-    if (!L) return false;
-    const lastSignal = Math.max(L.turnAt || 0, L.toolAt || 0, st?.lastWorkAt || 0);
-    if (now - lastSignal > LIVE_MAX_SILENCE_MS) return false;
-    return !!L.turn || (L.openTools || 0) > 0;
+    const bySession = live.get(source);
+    if (!bySession) return false;
+    for (const [sessKey, L] of bySession.entries()) {
+      const lastSignal = Math.max(L.turnAt || 0, L.toolAt || 0, st?.lastWorkAt || 0);
+      if (now - lastSignal > LIVE_MAX_SILENCE_MS) {
+        bySession.delete(sessKey);   // 清理超时残留会话，防 live Map 长期膨胀
+        continue;
+      }
+      if (L.turn || (L.openTools || 0) > 0) return true;
+    }
+    if (!bySession.size) live.delete(source);
+    return false;
   }
 
   function saveStats() {
@@ -148,6 +345,7 @@ export function createStore({ root, fs: fsp }) {
           tools: Object.fromEntries(toolCounts),
           sources: Object.fromEntries([...sourceStats].map(([k, v]) => [k, { events: v.events, lastEventAt: v.lastEventAt, lastWorkAt: v.lastWorkAt }])),
           tokens: Object.fromEntries(tokenBySource),
+          usage: Object.fromEntries(usageBySource),
         }));
       } catch { /* 落盘失败不影响运行 */ }
     }, 4000);
@@ -172,6 +370,17 @@ export function createStore({ root, fs: fsp }) {
         sourceStats.set(k, { events: Number(v.events) || 0, lastEventAt: Number(v.lastEventAt) || 0, lastType: "restored", lastWorkAt: Number(v.lastWorkAt) || 0 });
       }
       for (const [k, v] of Object.entries(d.tokens || {})) tokenBySource.set(k, v);
+      for (const [k, v] of Object.entries(d.usage || {})) {
+        if (v && typeof v === "object") {
+          usageBySource.set(k, {
+            input: Number(v.input) || 0,
+            cacheRead: Number(v.cacheRead) || 0,
+            output: Number(v.output) || 0,
+            turns: Number(v.turns) || 0,
+            model: v.model || null,
+          });
+        }
+      }
       console.log(`[stats] 载入今日统计：${totalEvents} 事件 / ${toolCounts.size} 种工具`);
     } catch { /* 首日或坏文件 */ }
   }
@@ -195,6 +404,7 @@ export function createStore({ root, fs: fsp }) {
       tools: Object.fromEntries(toolCounts),
       sources: Object.fromEntries([...sourceStats].map(([k, v]) => [k, { events: v.events, lastEventAt: v.lastEventAt, lastWorkAt: v.lastWorkAt }])),
       tokens: Object.fromEntries(tokenBySource),
+      usage: Object.fromEntries(usageBySource),
     };
   }
 
@@ -209,10 +419,13 @@ export function createStore({ root, fs: fsp }) {
       return;
     }
     rolloverDay();
-    trackLive(event);   // 先记回合/工具生命周期：status 限流不能让 turn/end 丢失
+    const notify = trackLive(event);   // 先记回合/工具生命周期：status 限流不能让 turn/end 丢失
     if (!event.__test && (event.type === "status" || event.type === "token")) {
       const prev = lastQuietAt.get(event.source) || 0;
-      if (event.ts - prev < 1000) return;              // 状态类事件 1s 内合并，避免刷屏
+      if (event.ts - prev < 1000) {
+        if (notify) onEvent?.({ source: event.source, session: event.session, type: "notify", ts: event.ts, payload: notify });
+        return;              // 状态类事件 1s 内合并，避免刷屏
+      }
       lastQuietAt.set(event.source, event.ts);
     }
     console.log(`[event] ${event.source} · ${event.type}`, JSON.stringify(event.payload).slice(0, 120));
@@ -244,10 +457,22 @@ export function createStore({ root, fs: fsp }) {
       if (entry) entry.count += 1;
       else toolCounts.set(key, { name: raw, count: 1 });
     }
+    let outEvent = event;
     if (event.type === "text" && event.payload?.text) {
-      textBacklog.push({ source: event.source, ts: event.ts, text: event.payload.text, kind: event.payload.kind });
+      const workspace = (event.payload.workspace ? String(event.payload.workspace).slice(0, 24) : null)
+        || extractWorkspace(event.source, event.session)
+        || undefined;
+      const item = { source: event.source, ts: event.ts, text: event.payload.text, kind: event.payload.kind, ...(workspace ? { workspace } : {}) };
+      textBacklog.push(item);
       if (textBacklog.length > TEXTS_MAX) textBacklog.shift();
       saveTextBacklog();
+      if (workspace && !event.payload.workspace) {
+        outEvent = { ...event, payload: { ...event.payload, workspace } };
+      }
+      const ui = getUi?.();
+      if (!event.__test && (fsPromises?.appendFile || appendFileSync) && ui?.saveHistory !== false && (ui?.historyDays ?? 7) > 0) {
+        queueHistory(dayKey(event.ts), JSON.stringify({ ...item, text: String(item.text).slice(0, 2000) }) + "\n");
+      }
     }
     if (event.type === "token") {
       const p = event.payload || {};
@@ -264,9 +489,21 @@ export function createStore({ root, fs: fsp }) {
         conversations: p.conversations ?? null,
         at: event.ts,
       });
+      if (!p.snapshot && (p.input != null || p.cacheRead != null || p.output != null)) {
+        const u = usageBySource.get(event.source) ?? { input: 0, cacheRead: 0, output: 0, turns: 0, model: null };
+        u.input += Math.max(0, Number(p.input) || 0);
+        u.cacheRead += Math.max(0, Number(p.cacheRead) || 0);
+        u.output += Math.max(0, Number(p.output) || 0);
+        u.turns += 1;
+        if (p.model) u.model = p.model;
+        usageBySource.set(event.source, u);
+      }
     }
     saveStats();
-    onEvent?.(event);
+    onEvent?.(outEvent);
+    if (notify) {
+      onEvent?.({ source: event.source, session: event.session, type: "notify", ts: event.ts, payload: notify, ...(event.__test ? { __test: true } : {}) });
+    }
   }
 
   /** /state 与 SSE hello 的完整快照（deps：agent 注册表与 UI 配置，由调用方注入） */
@@ -291,7 +528,17 @@ export function createStore({ root, fs: fsp }) {
       testPopup: Date.now() - flags.testPopupAt < 6000,
       testPaused: !!flags.testPausedAt,
       sources: [...sourceStats.entries()].map(([source, s]) => {
-        const L = live.get(source);
+        const bySession = live.get(source);
+        let turn = false;
+        let openTools = 0;
+        if (bySession) {
+          for (const L of bySession.values()) {
+            const lastSignal = Math.max(L.turnAt || 0, L.toolAt || 0, s.lastWorkAt || 0);
+            if (now - lastSignal > LIVE_MAX_SILENCE_MS) continue;
+            if (L.turn) turn = true;
+            openTools += L.openTools || 0;
+          }
+        }
         return {
           source,
           events: s.events,
@@ -300,24 +547,95 @@ export function createStore({ root, fs: fsp }) {
           workAgoMs: s.lastWorkAt ? now - s.lastWorkAt : null,
           // busy = 仍在工作：刚有事件，或回合/工具还没结束（长构建期间也保持亮着）
           busy: isBusy(source, now),
-          turn: !!L?.turn,
-          openTools: L?.openTools || 0,
+          turn,
+          openTools,
         };
       }),
       series: seriesFrom(secBuckets, now, 60),
       agentSeries: Object.fromEntries([...srcBuckets].map(([src, b]) => [src, seriesFrom(b, now, 60)])),
       tokens: Object.fromEntries(tokenBySource),
+      usage: summarizeUsage(usageBySource, customPricing),
       tools: [...toolCounts.values()].sort((a, b) => b.count - a.count).slice(0, 8).map((t) => ({ name: t.name, count: t.count })),
       totalEvents,
       agents: agents.agents(sourceStats, now, presence, isBusy),
+      waitingInputs: (() => {
+        const list = [];
+        for (const [source, bySession] of live.entries()) {
+          for (const [sessionId, L] of bySession.entries()) {
+            if (!L.waiting) continue;
+            if (now - (L.waitingAt || L.updatedAt || 0) > LIVE_MAX_SILENCE_MS) continue;
+            list.push({
+              source,
+              sessionId,
+              title: L.waitingTitle || "等待人工确认",
+              message: L.waitingMessage || "",
+              role: L.role || "",
+              parentSessionId: L.parentSessionId || "",
+              agoMs: now - (L.waitingAt || L.updatedAt || now),
+            });
+          }
+        }
+        return list;
+      })(),
+      activeSessions: (() => {
+        const list = [];
+        for (const [source, bySession] of live.entries()) {
+          for (const [sessionId, L] of bySession.entries()) {
+            const lastSig = Math.max(L.turnAt || 0, L.toolAt || 0, L.waitingAt || 0, L.updatedAt || 0);
+            if (!lastSig || now - lastSig > LIVE_MAX_SILENCE_MS) continue;
+            if (!L.turn && !L.openTools && !L.waiting && now - lastSig > WORK_HOLD_MS) continue;
+            list.push({
+              source,
+              sessionId,
+              parentSessionId: L.parentSessionId || "",
+              role: L.role || "",
+              phase: L.phase || "",
+              percent: L.percent,
+              workspace: L.workspace || "",
+              turn: !!L.turn,
+              openTools: L.openTools || 0,
+              waiting: !!L.waiting,
+              agoMs: now - lastSig,
+            });
+          }
+        }
+        // 父会话优先，子会话紧跟其后，方便看板展示多 Agent 协同树
+        list.sort((a, b) => (a.parentSessionId ? 1 : 0) - (b.parentSessionId ? 1 : 0) || a.agoMs - b.agoMs);
+        return list.slice(0, 16);
+      })(),
+      structuredChannels: getStructuredChannels(90_000, now),
       view: agents.view,
       ui,
     };
   }
 
+  function dismissWaiting({ source = "", sessionId = "" } = {}) {
+    let dismissed = 0;
+    for (const [src, bySession] of live.entries()) {
+      if (source && src !== source) continue;
+      for (const [sess, L] of bySession.entries()) {
+        if (sessionId && sess !== sessionId) continue;
+        if (!L.waiting) continue;
+        L.waiting = false;
+        L.waitingTitle = "";
+        L.waitingMessage = "";
+        L.waitingAt = 0;
+        dismissed++;
+        if (!L.turn && !L.openTools) bySession.delete(sess);
+      }
+      if (!bySession.size) live.delete(src);
+    }
+    return { dismissed };
+  }
+
   return {
     pushEvent,
     state,
+    dismissWaiting,
+    get lastEventAt() { return lastEventAt; },
+    markStructuredChannel,
+    hasRecentStructuredChannel,
+    getStructuredChannels,
     statsSnapshot,
     loadStats,
     saveStats,
@@ -331,9 +649,15 @@ export function createStore({ root, fs: fsp }) {
     get pausedCount() { return pausedQueue.length; },
     /** 组合根注入：事件外发通道（接 stream-hub.broadcast） */
     setOnEvent(fn) { onEvent = fn; },
-    flushOnExit() {   // SIGTERM：未落盘的统计立刻写一次
-      if (statsSaveTimer) clearTimeout(statsSaveTimer);
-      try { writeFileSync(statsFile(), JSON.stringify(statsSnapshot())); } catch {}
+    setUiGetter(fn) { getUi = fn; },
+    flushOnExit() {   // SIGTERM/SIGINT：未落盘的统计、文本墙与历史队列立刻写一次
+      if (statsSaveTimer) { clearTimeout(statsSaveTimer); statsSaveTimer = 0; }
+      if (textSaveTimer) {
+        clearTimeout(textSaveTimer); textSaveTimer = 0;
+        try { ensureDataDir(); writeFileSync(TEXT_FILE, JSON.stringify(textBacklog.slice(-TEXTS_MAX))); } catch {}
+      }
+      flushHistorySync();
+      try { ensureDataDir(); writeFileSync(statsFile(), JSON.stringify(statsSnapshot())); } catch {}
     },
     flags,
     shot,
@@ -343,9 +667,44 @@ export function createStore({ root, fs: fsp }) {
     tokenBySource,
     isBusy,   // 路由层（/agents 等）要按同一口径判断「仍在工作」
     get textBacklog() { return textBacklog; },
-    replaceTexts(arr) {   // /texts POST：原子替换（并立即落盘，避免和事件写入抢文件）
+    queryHistory({ date, source, q, limit = 100 } = {}) {
+      flushHistorySync();   // 查询前先刷出缓冲中的最新记录，保证读写一致
+      const dates = [];
+      try {
+        for (const name of (readdirSync ? readdirSync(`${root}/data`) : [])) {
+          const m = name.match(/^history-(\d{4}-\d{2}-\d{2})\.jsonl$/);
+          if (m) dates.push(m[1]);
+        }
+      } catch {}
+      dates.sort((a, b) => (a < b ? 1 : -1));
+      const targetDate = date && date !== "all" ? (/^\d{4}-\d{2}-\d{2}$/.test(date) ? date : dayKey()) : (date === "all" ? "all" : dayKey());
+      const targetFiles = targetDate === "all" ? dates : (dates.includes(targetDate) ? [targetDate] : []);
+      const needle = q ? String(q).trim().toLowerCase() : "";
+      const srcFilter = source ? String(source).trim() : "";
+      const matched = [];
+      for (const d of targetFiles) {
+        let raw = "";
+        try { raw = readFileSync(`${root}/data/history-${d}.jsonl`, "utf8"); } catch { continue; }
+        for (const line of raw.split("\n")) {
+          if (!line.trim()) continue;
+          let item;
+          try { item = JSON.parse(line); } catch { continue; }
+          if (srcFilter && item.source !== srcFilter) continue;
+          if (needle) {
+            const hay = `${item.text || ""} ${item.workspace || ""} ${item.source || ""}`.toLowerCase();
+            if (!hay.includes(needle)) continue;
+          }
+          matched.push(item);
+        }
+      }
+      matched.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      const cap = Math.max(1, Math.min(500, Number(limit) || 100));
+      return { date: targetDate, dates, total: matched.length, items: matched.slice(0, cap) };
+    },
+    replaceTexts(arr) {   // /texts POST：原子替换（取消待写定时器并立即落盘）
+      if (textSaveTimer) { clearTimeout(textSaveTimer); textSaveTimer = 0; }
       textBacklog = arr;
-      try { mkdirSync(`${root}/data`, { recursive: true }); writeFileSync(TEXT_FILE, JSON.stringify(textBacklog)); } catch {}
+      try { ensureDataDir(); writeFileSync(TEXT_FILE, JSON.stringify(textBacklog)); } catch {}
     },
     /** /stats POST：按导出快照回填（大小写合并工具名，来源 lastType 置 restored） */
     restoreStats(d) {
@@ -367,6 +726,18 @@ export function createStore({ root, fs: fsp }) {
       }
       tokenBySource.clear();
       for (const [k, v] of Object.entries(d.tokens || {})) tokenBySource.set(k, v);
+      usageBySource.clear();
+      for (const [k, v] of Object.entries(d.usage || {})) {
+        if (v && typeof v === "object") {
+          usageBySource.set(k, {
+            input: Number(v.input) || 0,
+            cacheRead: Number(v.cacheRead) || 0,
+            output: Number(v.output) || 0,
+            turns: Number(v.turns) || 0,
+            model: v.model || null,
+          });
+        }
+      }
       live.clear();
     },
   };

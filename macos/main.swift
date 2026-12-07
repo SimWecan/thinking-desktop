@@ -7,6 +7,7 @@
 
 import Cocoa
 import WebKit
+import UserNotifications
 
 let WALL_URL = "http://127.0.0.1:7799/wall?hostpopup=1"   // 看板交给原生弹窗，页内不再画
 
@@ -68,60 +69,93 @@ func axWindowText(bundleId: String) -> String {
 }
 
 var axLast: [String: String] = [:]
+var axAllowedSources = Set<String>()
 var axTrustLogged: Bool?
-var axPrompted = false
-let axTargets: [(source: String, bundle: String)] = [
-    ("gemini-desktop", "com.google.GeminiMacOS"),
-    ("chatgpt-desktop", "com.openai.codex"),
+var axBusy = false
+let axQueue = DispatchQueue(label: "com.simwecan.thinking-desktop.ax", qos: .utility)
+let axTargets: [(source: String, bundles: [String])] = [
+    ("gemini-desktop", ["com.google.GeminiMacOS"]),
+    ("chatgpt-desktop", ["com.openai.chat", "com.openai.codex"]),
 ]
+
+/// 从本地服务同步已授权「绑定 + 正文采集」的来源集合；未显式授权时绝不读取闭源端窗口文本
+func pollAxAllowedSources() {
+    guard let base = URL(string: WALL_URL), let url = URL(string: "/agents", relativeTo: base) else { return }
+    URLSession.shared.dataTask(with: url) { data, _, _ in
+        guard let data = data,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = obj["agents"] as? [[String: Any]] else { return }
+        var next = Set<String>()
+        for item in list {
+            if let src = item["source"] as? String,
+               (item["enabled"] as? Bool) == true,
+               (item["captureText"] as? Bool) == true {
+                next.insert(src)
+            }
+        }
+        DispatchQueue.main.async { axAllowedSources = next }
+    }.resume()
+}
 
 func axPoll() {
     let trusted = AXIsProcessTrusted()
-    if !trusted && !axPrompted {
-        // 未授权时弹一次系统授权对话框：它会把「Thinking Desktop Wallpaper」直接加进辅助功能列表，
-        // 比让用户自己去列表里找 .app 更可靠
-        axPrompted = true
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
-        hoverLogLine("ax prompt shown")
-    }
     if axTrustLogged != trusted {
         axTrustLogged = trusted
         hoverLogLine("ax trusted=\(trusted)")
     }
+    let jsTarget = windows.first?.contentView as? WallpaperView
     guard trusted else {
-        (windows.first?.contentView as? WallpaperView)?.runJS("window.__tdAxTrusted = false")
+        jsTarget?.runJS("window.__tdAxTrusted = false")
         return
     }
-    let jsTarget = windows.first?.contentView as? WallpaperView
     jsTarget?.runJS("window.__tdAxTrusted = true")
-    for t in axTargets {
-        let text = axWindowText(bundleId: t.bundle)
-        guard !text.isEmpty else { continue }
-        let prev = axLast[t.source] ?? ""
-        var delta = ""
-        if !prev.isEmpty && text.hasPrefix(prev) { delta = String(text.dropFirst(prev.count)) }
-        else if text != prev { delta = String(text.suffix(300)) }
-        axLast[t.source] = text
-        let clean = delta.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard clean.count >= 8 else { continue }
-        let payload = String(clean.prefix(1200))
-        let json = (try? JSONSerialization.data(withJSONObject: [payload], options: []))
-            .flatMap { String(data: $0, encoding: .utf8) }?
-            .dropFirst().dropLast() ?? "\"\""
-        jsTarget?.runJS("window.__tdAxText && window.__tdAxText('\(t.source)', \(json))")
+
+    // 无任何来源授权正文采集时直接跳过，避免无意义的后台 AX 树遍历
+    let allowed = axAllowedSources
+    let activeTargets = axTargets.filter { allowed.contains($0.source) }
+    for t in axTargets where !allowed.contains(t.source) {
+        axLast.removeValue(forKey: t.source)
+    }
+    guard !activeTargets.isEmpty, !axBusy else { return }
+    axBusy = true
+    let prevMap = axLast
+
+    // AX 树遍历放到后台 utility 队列，避免重型 Electron/WebView 窗口阻塞主线程 UI 与鼠标监听
+    axQueue.async {
+        var updates: [(source: String, full: String, payload: String?)] = []
+        for t in activeTargets {
+            let text = t.bundles.lazy.map { axWindowText(bundleId: $0) }.first { !$0.isEmpty } ?? ""
+            guard !text.isEmpty else { continue }
+            let prev = prevMap[t.source] ?? ""
+            var delta = ""
+            if !prev.isEmpty && text.hasPrefix(prev) { delta = String(text.dropFirst(prev.count)) }
+            else if text != prev { delta = String(text.suffix(300)) }
+            let clean = delta.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let payload: String? = clean.count >= 8 ? String(clean.prefix(1200)) : nil
+            updates.append((source: t.source, full: text, payload: payload))
+        }
+        DispatchQueue.main.async {
+            axBusy = false
+            let targetView = windows.first?.contentView as? WallpaperView
+            for u in updates {
+                axLast[u.source] = u.full
+                guard let payload = u.payload else { continue }
+                let json = (try? JSONSerialization.data(withJSONObject: [payload], options: []))
+                    .flatMap { String(data: $0, encoding: .utf8) }?
+                    .dropFirst().dropLast() ?? "\"\""
+                targetView?.runJS("window.__tdAxText && window.__tdAxText('\(u.source)', \(json))")
+            }
+        }
     }
 }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory) // 无 Dock 图标，不占焦点
 
-// 关掉 App Nap / 定时器节流：壁纸与托盘窗口常年被其它窗口遮挡，
-// 一旦被判定为「不活跃」，WebView 的 setInterval 会被拉长到十几秒甚至分钟级，
-// 表现为托盘快照/状态迟迟不更新。
+// 关掉 App Nap 定时器节流：允许系统空闲睡眠，但不强占 .latencyCritical 以降低待机功耗
 let activity = ProcessInfo.processInfo.beginActivity(
-    options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+    options: [.userInitiatedAllowingIdleSystemSleep],
     reason: "Thinking Desktop wallpaper + tray live telemetry")
 _ = activity
 
@@ -159,8 +193,7 @@ func hoverLogLine(_ s: String) {
     else { try? line.data(using: .utf8)?.write(to: hoverLog) }
 }
 
-// 悬停意图：离开环带后倒计时 3 秒再收起（倒计时实时推给弹窗页显示），回到环带立即取消
-var hoverHideWork: DispatchWorkItem?
+// 悬停意图：离开环带后倒计时 2 秒再收起（倒计时实时推给弹窗页显示），回到环带立即取消
 var hoverCountdownTimer: Timer?
 var hoverCountdownEnd: Date?
 
@@ -263,6 +296,7 @@ func makeHoverPanel() -> NSPanel {
 func showHoverPanel() {
     if hoverPanel == nil { hoverPanel = makeHoverPanel(); hoverLogLine("panel created") }
     guard let p = hoverPanel else { return }
+    (p.contentView as? WKWebView)?.evaluateJavaScript("window.__tdPanelVisible && window.__tdPanelVisible(true)") { _, _ in }
     positionHoverPanel(p)
     p.alphaValue = 0
     p.orderFrontRegardless()
@@ -276,6 +310,7 @@ func showHoverPanel() {
 func hideHoverPanel() {
     cancelHoverCountdown()
     guard let p = hoverPanel, p.isVisible else { return }
+    (p.contentView as? WKWebView)?.evaluateJavaScript("window.__tdPanelVisible && window.__tdPanelVisible(false)") { _, _ in }
     NSAnimationContext.runAnimationGroup({ ctx in
         ctx.duration = 0.14
         p.animator().alphaValue = 0
@@ -331,6 +366,36 @@ final class GeomBridge: NSObject, WKScriptMessageHandler {
     }
 }
 
+final class NotifyBridge: NSObject, WKScriptMessageHandler {
+    private var requested = false
+    func userContentController(_ uc: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "notify", let body = message.body as? [String: Any] else { return }
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let name = String(describing: body["name"] ?? body["source"] ?? "Agent")
+        let kind = String(describing: body["kind"] ?? "done")
+        let durMs = (body["durationMs"] as? Double) ?? 0
+        let msg = String(describing: body["message"] ?? "")
+        let center = UNUserNotificationCenter.current()
+        if !requested {
+            requested = true
+            center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
+        let content = UNMutableNotificationContent()
+        if kind == "error" {
+            content.title = "\(name) 执行出错"
+            content.body = msg.isEmpty ? "检测到错误事件" : msg
+        } else {
+            let sec = max(1, Int(round(durMs / 1000)))
+            let mins = sec / 60, rem = sec % 60
+            content.title = "\(name) 已完成"
+            content.body = mins > 0 ? "耗时 \(mins)m \(rem)s" : "耗时 \(rem)s"
+        }
+        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        center.add(req, withCompletionHandler: nil)
+    }
+}
+var notifyBridge: NotifyBridge?
+
 final class HoverBridge: NSObject, WKScriptMessageHandler {
     func userContentController(_ uc: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "popup" else { return }
@@ -345,12 +410,21 @@ final class HoverBridge: NSObject, WKScriptMessageHandler {
 var hoverBridge: HoverBridge?
 
 final class WallpaperView: NSView {
+    private let screenIndex: Int
+    private let isPrimary: Bool
     private var webView: WKWebView?
     private var geomBridge: GeomBridge?
     private var nav: ReloadingNav?   // 强引用：WKWebView.navigationDelegate 是 weak
     /// 环带几何缓存（页面坐标）：命中判定在 Swift 侧完成，只在状态翻转时跨进程调 JS
     var geom: (cx: CGFloat, cy: CGFloat, r: CGFloat, ro: CGFloat, z: CGFloat)?
     var hoverRing = false
+
+    init(frame: NSRect, screenIndex: Int = 0, isPrimary: Bool = true) {
+        self.screenIndex = screenIndex
+        self.isPrimary = isPrimary
+        super.init(frame: frame)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -363,10 +437,14 @@ final class WallpaperView: NSView {
         gb.view = self
         config.userContentController.add(gb, name: "geom")        // ring 变化后立即刷新命中几何
         geomBridge = gb
+        let nb = NotifyBridge()
+        config.userContentController.add(nb, name: "notify")      // 长任务完成/出错时发系统通知
+        notifyBridge = nb
         let wv = WKWebView(frame: bounds, configuration: config)
         wv.autoresizingMask = [.width, .height]
         // 常驻壁纸页：强制绕过本地缓存，改完前端重启宿主即生效
-        let wallURL = URL(string: WALL_URL)!
+        let role = isPrimary ? "primary" : "secondary"
+        let wallURL = URL(string: "\(WALL_URL)&screen=\(screenIndex)&role=\(role)")!
         let nav = ReloadingNav(url: wallURL)   // WebContent 崩溃 / 服务未就绪时自动重载
         wv.navigationDelegate = nav
         self.nav = nav
@@ -377,6 +455,18 @@ final class WallpaperView: NSView {
         wv.load(req)
         addSubview(wv)
         webView = wv
+    }
+
+    func cleanup() {
+        webView?.stopLoading()
+        webView?.navigationDelegate = nil
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "popup")
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "geom")
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "notify")
+        webView?.removeFromSuperview()
+        webView = nil
+        geomBridge = nil
+        nav = nil
     }
 
     /// 从页面取一次环心/半径（3 秒定时刷新）；取不到时命中判定退化为「总是转发」
@@ -440,7 +530,7 @@ final class WallpaperView: NSView {
     }
 }
 
-private func makeWindow(on screen: NSScreen) -> WallpaperWindow {
+private func makeWindow(on screen: NSScreen, index: Int, isPrimary: Bool) -> WallpaperWindow {
     let frame = screen.frame
     let win = WallpaperWindow(
         contentRect: frame,
@@ -455,22 +545,73 @@ private func makeWindow(on screen: NSScreen) -> WallpaperWindow {
     win.isOpaque = false
     win.hasShadow = false
     win.ignoresMouseEvents = true // 点击穿透到桌面图标
-    win.contentView = WallpaperView(frame: frame)
+    win.contentView = WallpaperView(frame: frame, screenIndex: index, isPrimary: isPrimary)
     win.orderBack(nil)
     return win
 }
 
-// 启动时铺满所有屏幕；新增显示器由 .canJoinAllSpaces 尽量跟随系统布局
+var displayMode = "all"   // all | primary | follow-active
 var windows: [WallpaperWindow] = []
-for screen in NSScreen.screens {
-    windows.append(makeWindow(on: screen))
+
+func desiredScreens(for mode: String) -> [NSScreen] {
+    let all = NSScreen.screens
+    guard !all.isEmpty else { return [] }
+    if mode == "primary" { return [all[0]] }
+    if mode == "follow-active" {
+        let p = NSEvent.mouseLocation
+        let active = all.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main ?? all[0]
+        return [active]
+    }
+    return all
 }
+
+func rebuildWindows(force: Bool = false) {
+    let targets = desiredScreens(for: displayMode)
+    if !force && windows.count == targets.count && zip(windows, targets).allSatisfy({ $0.frame == $1.frame }) {
+        return
+    }
+    // follow-active 切屏时复用现有单窗口并移动 frame，避免反复销毁/重载 WKWebView 导致闪烁与内存抖动
+    if !force && displayMode == "follow-active" && windows.count == 1 && targets.count == 1 {
+        let win = windows[0]
+        win.setFrame(targets[0].frame, display: true)
+        win.orderBack(nil)
+        (win.contentView as? WallpaperView)?.refreshGeom()
+        return
+    }
+    windows.forEach {
+        ($0.contentView as? WallpaperView)?.cleanup()
+        $0.orderOut(nil)
+    }
+    windows = targets.enumerated().map { idx, scr in makeWindow(on: scr, index: idx, isPrimary: idx == 0) }
+}
+
+func pollDisplayMode() {
+    guard let base = URL(string: WALL_URL), let url = URL(string: "/ui", relativeTo: base) else { return }
+    URLSession.shared.dataTask(with: url) { data, _, _ in
+        guard let data = data,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let mode = obj["displayMode"] as? String,
+              ["all", "primary", "follow-active"].contains(mode) else { return }
+        DispatchQueue.main.async {
+            if mode != displayMode {
+                displayMode = mode
+                hoverLogLine("displayMode -> \(mode)")
+                rebuildWindows(force: true)
+            } else if displayMode == "follow-active" {
+                rebuildWindows(force: false)
+            }
+        }
+    }.resume()
+}
+
+rebuildWindows(force: true)
+pollDisplayMode()
+pollAxAllowedSources()
 
 // 屏幕插拔时重建窗口
 final class ScreenWatcher: NSObject {
     @objc func screensChanged(_ n: Notification) {
-        windows.forEach { $0.orderOut(nil) }
-        windows = NSScreen.screens.map(makeWindow)
+        rebuildWindows(force: true)
         DispatchQueue.main.async { positionTray() }
     }
 }
@@ -481,13 +622,15 @@ NotificationCenter.default.addObserver(
 
 // 全局鼠标转发：壁纸窗口点击穿透收不到 move，靠全局监听换算成页面坐标。
 // 命中判定与状态翻转都在 Swift 侧（几何缓存 3s 刷新），移动过程不跨进程调 JS；
-// 25ms 采样把「移上环带 → 面板弹出」的检测延迟压到一帧以内
+// 统一用 NSEvent.mouseLocation（AppKit 左下原点，与 win.frame 同坐标系），
+// 避免 cgEvent.location（Quartz 左上原点）在非居中圆环或上下排列多屏时发生 Y 轴翻转。
 var lastMouseSend: TimeInterval = 0
 let mouseMonitor = NSEvent.addGlobalMonitorForEvents(
-    matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { event in
+    matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { _ in
     let now = Date().timeIntervalSince1970
-    guard now - lastMouseSend > 0.025, let pt = event.cgEvent?.location else { return }
+    guard now - lastMouseSend > 0.025 else { return }
     lastMouseSend = now
+    let pt = NSEvent.mouseLocation
     // 悬停环带期间桌面（Finder）随时可能把光标重置回箭头，这里随采样常驻重设手型
     var hovering = false
     for win in windows {
@@ -507,12 +650,12 @@ let mouseMonitor = NSEvent.addGlobalMonitorForEvents(
 _ = mouseMonitor
 
 // 全局点击转发：待机圆环点击冲击波（壁纸窗口 ignoresMouseEvents，只能靠全局监听）
-let clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { event in
-    guard let pt = event.cgEvent?.location else { return }
+let clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { _ in
+    let pt = NSEvent.mouseLocation
     for win in windows {
         let f = win.frame
         let x = pt.x - f.origin.x
-        let y = f.height - (pt.y - f.origin.y) // 同上：翻成页面坐标
+        let y = f.height - (pt.y - f.origin.y) // AppKit 左下原点 → 页面左上原点
         if x >= 0, x <= f.width, y >= 0, y <= f.height {
             (win.contentView as? WallpaperView)?.click(x: x, y: y)
         }
@@ -530,21 +673,16 @@ let geomTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
 }
 RunLoop.main.add(geomTimer, forMode: .common)
 
-// 右上角托盘：可展开的 agent 切换图标（独立浮窗，接收点击）
-final class TrayNav: NSObject, WKNavigationDelegate {
-    static let shared = TrayNav()
-    private let trayURL = URL(string: "http://127.0.0.1:7799/tray.html")!
-    func webView(_ wv: WKWebView, didFail nav: WKNavigation!, withError e: Error) { retry(wv) }
-    func webView(_ wv: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError e: Error) { retry(wv) }
-    /// 服务尚未起来（开机竞态）或网络抖动：2s 后重试；已加载成功则不动
-    private func retry(_ wv: WKWebView) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            if wv.url?.host != "127.0.0.1" {
-                wv.load(URLRequest(url: self.trayURL))
-            }
-        }
-    }
+let displayModeTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { _ in
+    pollDisplayMode()
+    pollAxAllowedSources()
 }
+RunLoop.main.add(displayModeTimer, forMode: .common)
+
+// 右上角托盘：可展开的 agent 切换图标（独立浮窗，接收点击）
+// 复用 ReloadingNav：支持启动重试与 WebContent 进程被回收后自动重载
+let trayURL = URL(string: "http://127.0.0.1:7799/tray.html")!
+let trayNav = ReloadingNav(url: trayURL)
 // HTML 通过 window.webkit.messageHandlers.tray 上报内容高度，宿主据此调整浮窗大小
 final class TrayBridge: NSObject, WKScriptMessageHandler {
     weak var panel: NSPanel?
@@ -608,12 +746,14 @@ private func makeTray() -> NSPanel {
     trayBridge = bridge
     let wv = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
     wv.autoresizingMask = [.width, .height]
-    wv.navigationDelegate = TrayNav.shared
-    wv.isInspectable = true
+    wv.navigationDelegate = trayNav
+    if ProcessInfo.processInfo.environment["THINKING_DESKTOP_DEBUG"] == "1" {
+        if #available(macOS 13.3, *) { wv.isInspectable = true }
+    }
     wv.setValue(false, forKey: "drawsBackground")
     if #available(macOS 12.0, *) { wv.underPageBackgroundColor = .clear }  // 透明底：让桌面透出来，白色图标才可见
     let req = URLRequest(
-        url: URL(string: "http://127.0.0.1:7799/tray.html")!,
+        url: trayURL,
         cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
         timeoutInterval: 30)
     // 等 runloop 起来后再发请求，避免启动竞态导致白屏

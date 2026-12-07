@@ -2,6 +2,10 @@
 
 把本机所有大模型桌面端软件的「思考过程」具像化为一张实时桌面壁纸。
 
+> **隐私优先（`v261207` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
+
+> 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html> · 联系开发者：<https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0>
+
 当任何一个 AI 助手正在推理、调用工具、输出内容时，壁纸随之流动、发光、加速；
 全部空闲时，画面进入慢速待命的呼吸状态。灵感与架构参考 [dsh-hud-haloflux](https://github.com/ACyCar1o/dsh-hud-haloflux)（DSH × HALOFLUX），但本仓库为独立原创实现。
 
@@ -18,7 +22,7 @@
 - **停环判定**：任一来源 **20s** 内没有真实工作事件（`status` 不计）→ 环带停转；`turn/end` 会立刻解除忙碌宽限。**回合/工具未结束不算空闲**：长构建、长思考期间会话文件不追加新行，只要 `turn/start` 没等到 `turn/end`、或 `tool_call` 没等到 `tool_result`，环带就保持转动（完全静默 20 分钟视为崩溃残留，自动失效；服务重启时会从会话尾部恢复未闭合的回合）；`/health` 的每个通道带 `busy/turn/openTools`，控制台「AI 桌面端通道」直接显示「回合进行中 / 工具执行中 / 工作中 / 空闲」。闭源端（Gemini/ChatGPT）的 CPU 活动检测带**空闲基线 + 滞后**（进入 ≥ max(14%, 基线+8) 且连续 2 次，退出跌破 max(7%, 基线+4) 连续 3 次），避免它们自身的轻微 CPU 抖动反复把壁纸唤醒
 - **切换平滑**：多厂商并行时，新来源 0.6s 淡入、退出时约 2-4s 渐隐；环带分道位置随在场数量平滑滑动（1 个居中 → 2 个 1/3、2/3 → …），整帧主色按帧插值过渡，不会硬切；进入待机时清掉光效层，避免半透明光斑冻在冻结帧上
 - **多厂商光效**：每个厂商一个专属色——DeepSeek 深蓝 `#1E3A8A`、Kimi 白 `#FFFFFF`、Gemini 蓝紫 `#7C6BF2`、ChatGPT / Codex 紫 `#8B5CF6`。谁在跑（12s 内有真实工作事件，只有「开着」不算）就把**整个画面**按它的颜色染色（canvas `color` 混合，只改色相/饱和度、保留亮度）：环内外粒子、彗星、网纹、光束、环带一起变色。多厂商并行时按强度加权混色，同时各占一条环带通道做分道辉光 + 彩色粒子
-- **多源接入（每个都真接到数据）**：统一抽象 Connector，本机四个 AI 桌面端全部接入——DSH / Kimi 走会话文件真实文本，Gemini / ChatGPT 走「进程守护 + CPU 活动度」真实工作信号（它们不落盘任何对话文本，只能取强度，取不到文本）
+- **多源接入（按明确授权）**：统一抽象 Connector；只有用户逐项启用后才接入。DSH / Kimi 默认只采集状态/计量，正文采集需额外显式授权；Gemini / ChatGPT 走「进程守护 + CPU 活动度」工作信号（不读取对话文本）
 - **事件驱动**：token/工具/状态事件 → 强度提升 + 涟漪；报错 → 泛红
 - **同一商标合并**：ChatGPT 与 Codex 共用同一个 ChatGPT 商标——托盘只显示一个图标、看板只占一行（事件数相加），点它同时切换两个来源的形态
 - **托盘图标 = 软件自己的商标图**：直接从本机已安装的 `.app` 里取官方图标（ICNS → PNG，缓存在 `data/icons/`，不入库、不随仓库分发），不再手绘近似图形。**商标图完全静止**（不旋转、不缩放、不位移、不改色）。动的是「商标里显示的内容」：内部呼吸光晕、自上而下的扫描线、斜掠而过的高光（都用 overlay/soft-light 混合，只提亮不改色）；外围再配呼吸光晕、虚线环、轨道点、扩散圈，各厂商节奏不同。没有 `.app` 可取的厂商（例如只有 CLI 的 Codex）显示中性字母牌，可在 `config/icons.json` 里手动指定图标路径
@@ -28,7 +32,7 @@
   - **调色盘**：配置页选中任一已绑定 agent，弹出 12 色色板 + 自定义取色器，设定该 agent 运行时粒子特效/光效的专属颜色（持久化到 `config/agents.json`）
   - **右上角托盘**：壁纸运行时桌面右上角出现可展开图标条（透明悬浮，仅图标、无底色）；默认为**综合形态**（多 agent 并行时多粒子特效同时展示，任一 agent 思考时综合环加速旋转），点击展开为已绑定 agent 的图标——图标直接从本机安装的 .app 提取**官方商标图**（提取不到的显示字母牌，不伪造 logo）：空闲时静止微淡，思考时按厂商专属内容动效（**商标本身绝不重绘**）：DeepSeek 鲸鱼从静止变为大幅上下腾跃、Kimi 黑色商标背景里闪过白色流星、Gemini 四芒星整体闪烁、ChatGPT 线条间光持续流动、Claude 周围光晕呼吸、Codex 终端光标闪烁
   - **单一/综合切换**：单击综合图标展开侧栏；点任意厂商图标即切换为该 agent 的单一粒子形态并**收回侧栏**；收回后综合按钮直接显示**当前选中的厂商图标**（全部形态时显示三环标记）；再点综合图标回到综合形态并收回（右键可只展开/收起）
-- **Windows 原生宿主**：`win/` 提供 .NET 8 + WebView2 原生壁纸宿主（置底、点击穿透、托盘浮窗）与 `install.ps1` 自启安装脚本（⚠️ 代码已编写但未经 Windows 真机编译验证）
+- **Windows 原生宿主**：`win/` 提供 .NET 8 + WebView2 原生壁纸宿主（置底、点击穿透、托盘浮窗）与 `install.ps1` 自启安装脚本。该宿主尚未通过 Windows 真机验证，应先使用浏览器/Lively 的隔离预览；Windows 路径探测与 macOS 分开处理，未验证前不承诺与 Wallpaper Engine 共存。
 - **零第三方依赖**：服务端仅使用 Node.js 标准库（DSH 会话解码复用系统 `zstd` 命令）
 - **可自检**：`npm run links` / `/health` 给出每个 AI 桌面端的连接通道、事件数、最后事件时间、是否仍在工作（`busy/turn/openTools`）与闭源端实时 CPU，能直接区分「connector 注册了」「connector 真的接到数据」「agent 还在跑只是暂时没有新事件」
 - **壁纸化**：macOS 原生桌面级 WebView 宿主（见下）；Windows 可用 Lively Wallpaper 加载 `/wall`
@@ -57,21 +61,24 @@ TOKEN=$(cat data/.token)
 curl -X POST -H "x-td-token: $TOKEN" http://127.0.0.1:7799/ingest -d '{"source":"kimi-desktop","type":"text","payload":{"text":"hello"}}'
 ```
 
+## Thinking Desktop Tools（AI 客户端插件与工具套件）
+
+除被动监听本地客户端日志外，本项目内置零依赖的 **Thinking Desktop Tools**（`tools/thinking-desktop-tools/`），支持 AI 主动上报任务阶段、触发待确认提醒、跨客户端回溯思考流与控制壁纸：
+
+- **本地 MCP Server（`thinking-desktop-tools`）**：`npm run mcp` 或在控制台「系统 · 集成」一键写入 Antigravity / Claude Desktop / Cursor 配置（自动 `.td.bak` 备份），提供 **9 个 Tools**（`td_report_status`、`td_push_thought`、`td_report_tool`、`td_report_usage`、`td_notify`、`td_get_state`、`td_query_history`、`td_get_usage`、`td_set_wall`）与 **3 个 Resources**（`thinking://state`、`thinking://history/today`、`thinking://usage/7d`）。
+- **生命周期 Hooks 与 Agent Skill**：`hook.mjs`（<50ms、300ms 超时静默退出）可一键合并写入 Claude Code `~/.claude/settings.json`；`skill/SKILL.md` 可直接导入任意支持 Skill 的 AI 客户端。
+- **Browser Companion（Chrome / Edge MV3 扩展）**：监听网页版 ChatGPT / Gemini / Claude / DeepSeek / Kimi / Perplexity（默认仅状态信号 + 文本增长防改版兜底），通过控制台复制只写配对令牌即可安全接入。
+- **VS Code / Cursor / Windsurf 扩展**：同步构建/测试任务、终端命令与调试会话，并在状态栏一键切换壁纸视图。
+- **多 Agent 协同与 `waiting_input` 琥珀提醒**：支持 `parentSessionId` / `role` 协同树展示；AI 等待审批或输入时壁纸进入琥珀呼吸态，可在控制台一键「忽略提醒」。
+
 ## 控制台
 
-双击 `Thinking Desktop.app` 打开控制台（`/console`）：
+双击 `Thinking Desktop.app` 打开控制台（`/console`，四标签页布局）：
 
-- **中 / 英界面**：顶栏右侧「中 | EN」一键切换（选择记在本地，`?lang=en` 可强制），窗口标题跟随语言
-- **桌面预览**：按真实桌面分辨率（`screen.width×height`）渲染后等比缩进预览框——环的位置、半径、环带厚度、边缘裁切与壁纸一致；
-  拖拽环带移动、双击定位、滚轮缩放（Shift/Alt 精调）、方向键微调、`+/-` 缩放、`0` 重置，改动即写入 `ui.ring` 并立刻作用于桌面壁纸
-- **绑定客户端**：四列表格——**客户端 / 商标·动效 / 文件夹 / 粒子颜色**
-  - 第一列：空行里点一下弹出下拉框（ChatGPT / Claude / Gemini / DeepSeek Harness / Kimi / Workbody / Qwen / 豆包…），
-    也可以「＋ 自定义…」自己命名
-  - 第二列：默认显示厂商商标，可导入 **PNG / GIF / WebP 动图**替换该客户端的商标动画（上限 3MB）
-  - 第三列：选择 AI 客户端的**文件夹**（内置目录浏览器），用于通用探针增量抓取 `*.jsonl / *.log / *.txt`，重启服务生效
-  - 第四列：打开**专业调色盘**（HSV 方块 + 色相条 + 十六进制 + 20 色专业色板）设置粒子颜色
-- **运行状态**：CPU%、内存、1 分钟负载、CPU 核心数，附 60 秒 CPU 曲线；下方是各通道事件与最近活动
-- **系统集成**：AX 读屏授权状态与一键跳转
+- **概览 · 预览**：中 / 英双语切换，按真实屏幕分辨率缩放的桌面预览（拖拽定位、滚轮缩放、视觉预设、多屏策略），60 秒 CPU/内存/负载监控与今日/7 日 Token 费用汇总。
+- **通道 · 客户端**：实时通道状态（主动插件在线时自动标注被动 CPU 探测「自动去重」）、未绑定插件来源一键接入、客户端绑定四列表格（含正文采集开关、8MB 商标动图导入、隐藏目录浏览、HSV 专业调色盘）。
+- **思考流回溯**：按日期、来源与关键词搜索/导出本地历史思考流（JSONL）。
+- **系统 · 集成**：直连 `software.terrafin.top` 检查并 SHA-256 校验更新、Thinking Desktop Tools 一键写入主流 AI 配置与扩展令牌配对、AX 读屏授权自检与「联系开发者」直达入口。
 
 ## 配置（可选）
 
@@ -110,28 +117,23 @@ web/tray.html        ← 右上角托盘：综合/单一形态切换 + 厂商动
 Lively Wallpaper / Wallpaper Engine / 原生宿主（macOS .app、Windows win/）
 ```
 
-## 一句话安装（下载用户）
+## 一句话安装（下载用户 · 最新 `v261207`）
 
-把下面这段直接交给任意 AI 桌面端（DSH / Kimi / ChatGPT / Claude / Gemini…）：
+把下面这段直接交给任意 AI 桌面端（DeepSeek / Kimi / ChatGPT / Claude / Gemini Antigravity…）：
 
-> 帮我安装 Thinking Desktop：把本机 AI 桌面端的思考过程变成实时桌面壁纸。
+> 帮我安装或升级 Thinking Desktop（最新版本 v261207）：把本机 AI 桌面端的思考过程变成实时桌面壁纸。
 > 先判断我的操作系统，然后只执行对应的一条命令：
-> **macOS**：`curl -fsSL https://github.com/SimWecan/thinking-desktop/releases/latest/download/install-online.sh | bash`
-> **Windows**：`irm https://github.com/SimWecan/thinking-desktop/releases/latest/download/install-online.ps1 | iex`
-> 脚本会自动下载安装、检索本机已安装的 AI 客户端并绑定、启动服务并打开控制台。
+> **macOS**：`curl -fsSL https://software.terrafin.top/downloads/install-online.sh | bash`（覆盖升级加 `-s -- --force`）
+> **Windows**：`irm https://software.terrafin.top/downloads/install-online.ps1 | iex`
+> 脚本会从 `software.terrafin.top` 下载并校验 SHA256、检索本机已安装的 AI 客户端、启动服务与壁纸并打开控制台。
 
-- 安装脚本：**macOS 用户级安装，无需 sudo**（装到 `~/Applications/Thinking Desktop`）；
-  Windows 装到 `%LOCALAPPDATA%\Thinking Desktop`，注册登录自启、编译并启动壁纸宿主
-- 自动检索：读取 `/agents` 的本机探测结果，把已安装的 AI 桌面端逐个绑定，切到综合形态
-- 幂等：已安装时重复运行只做「重新检索 + 绑定」，不会覆盖 `config/`、`data/`
-- 下载页：`/download`（`web/download.html`，纯静态、可单独托管；改顶部 `ASSET_BASE` 即可指向自己的下载目录）
-- 手动安装包：macOS `dist/Thinking-Desktop-<版本>-macos.pkg`（管理员安装）或
-  `Thinking-Desktop-macos.tar.gz`（便携）；Windows `Thinking-Desktop-win.zip`
+- 安装脚本：**macOS 用户级安装，无需 sudo**（装到 `~/Applications/Thinking Desktop`）；Windows 装到 `%LOCALAPPDATA%\Thinking Desktop`
+- 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html>（提供 macOS `.pkg`、macOS 便携 `.tar.gz`、Windows `.zip` 与 Browser Companion 扩展 `.zip`，均附 `SHA256SUMS.txt` 与 `thinking-version.json`）
 
 ## 快速开始
 
 ```bash
-# 需要 Node.js 20+
+# 需要 Node.js 22.5+
 node server/index.mjs          # 启动数据服务，监听 127.0.0.1:7799
 
 # 浏览器打开 http://127.0.0.1:7799 预览效果（?debug=1 打开状态面板）
@@ -156,8 +158,10 @@ npm run test:e2e                        # 端到端场景测试：单 agent / �
 ### 安装包（dist/）
 
 ```bash
-npm run build:pkg     # macOS → dist/Thinking-Desktop-<版本>-macos.pkg（未签名，本机/开发分发）
-npm run build:win     # Windows → dist/Thinking-Desktop-<版本>-win.zip（源码包 + Inno Setup 脚本）
+npm run build:pkg       # macOS → dist/Thinking-Desktop-<版本>-macos.pkg（未签名，本机/开发分发）
+npm run build:portable  # macOS → dist/Thinking-Desktop-macos.tar.gz（便携版）
+npm run build:win       # Windows → dist/Thinking-Desktop-win.zip（源码包 + Inno Setup 脚本）
+npm run build:tools     # 浏览器扩展 → dist/Thinking-Desktop-Tools-Browser.zip（Chrome/Edge MV3）
 ```
 
 产物不进 git，发版时传 GitHub Release。详见 [docs/PACKAGING.md](docs/PACKAGING.md)。
@@ -203,28 +207,30 @@ macos/install.sh
 | `docs/ARCHITECTURE.md` | 架构与事件协议详细说明 |
 | `test/` | `node --test` 单元测试（connector 增量消费、事件映射） |
 
-## 本机已接入
+## 本机已接入与扩展生态
 
 | 来源 | 数据通道 | 事件 |
 |---|---|---|
-| DeepSeek Harness | `~/.dsh/sessions/<workspace>/session-*/session.v4.jsonl.zstd` 解码 + 进程守护 | 推理文本 / 工具调用 / 结果 / 运行状态 |
-| Kimi 桌面端 | 并行尾随**所有活跃** `wire.jsonl`（15 分钟窗口）+ `kimi-agent` JSON stores | 真实输出 / 截流摘要 / 工具调用 / token 与状态 |
-| Gemini 桌面版 | 进程守护 + CPU 活动度（无本地文本通道） | 启动 / 退出 / **工作中（按 CPU）** |
-| ChatGPT 桌面版 | 进程守护 + CPU 活动度（无本地文本通道） | 启动 / 退出 / **工作中（按 CPU）** |
-| Codex | `~/.codex/logs_2.sqlite` 轮询 | 工具调用 / 报错 / 推理（CLI 未用时自然静默） |
+| Gemini / Antigravity | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` + 进程守护 + CPU 兜底（活跃时自动去重） | 回合 / 推理文本 / 工具调用 / 结果 / 报错 |
+| DeepSeek Harness | `~/.dsh/sessions/<workspace>/session-*/session.v4.jsonl.zstd` 解码 + 进程守护 | 推理文本 / 工具调用 / 结果 / Token / 状态 |
+| Kimi 桌面端 | 并行尾随**所有活跃** `wire.jsonl`（15 分钟窗口）+ `kimi-agent` JSON stores | 真实输出 / 截流摘要 / 工具调用 / Token 与状态 |
+| Claude Code / Cline / Ollama | `~/.claude/projects/*.jsonl` · VS Code Cline tasks · Ollama `/api/ps` | 推理 / 工具调用 / Token 用量 / 本地模型状态 |
+| ChatGPT / Claude / Cursor 桌面端 | 进程守护 + CPU 活动度（可选 AX 读屏或 MCP/扩展主动推送） | 启动 / 退出 / 工作强度 / 可选文本 |
+| Codex | `~/.codex/logs_*.sqlite` 轮询（仅元数据，不读正文） | 工具调用 / 报错 / 推理 |
+| 任意 MCP / Hook / 网页 AI | `tools/thinking-desktop-tools`（MCP Server / Hook CLI / Browser Companion / VS Code 扩展） | 主动阶段、进度、Swarm 协同树、`waiting_input` 与用量 |
 
 ## 路线图
 
-- [ ] Claude Code 会话连接器（`~/.claude/projects/**/jsonl`，装上加即生效）
-- [ ] 闭源端真实文本：GUI 端 Accessibility（AX）读屏方案（需授权辅助功能，作为可选增强）
-- [x] 闭源端真实活动度（CPU 采样，Gemini / ChatGPT 已接入）
-- [ ] 面板 HUD：当前任务、今日 token、事件速率、工具分布
-- [ ] 用量账本（读本地 cost 记录）
+- [x] Claude Code / Gemini Antigravity / Cline / Ollama 连接器
+- [x] 闭源端真实文本：GUI 端 Accessibility（AX）读屏方案（需显式开启正文采集与辅助功能授权）
+- [x] 闭源端真实活动度（CPU 采样 + 结构化通道活跃自动去重 + 待机动态退避）
+- [x] 面板 HUD：当前任务、今日/7日 Token 费用账本、事件速率、工具分布、Swarm 协同树与待确认提醒
+- [x] Thinking Desktop Tools：零依赖 MCP Server、Claude Hooks、Agent Skill、Browser Companion 扩展、VS Code 扩展与一键配置写入
 - [x] 开机自启与崩溃自愈（launchd，`macos/install.sh`）
-- [x] DSH 会话截流（多层目录 + 多会话并行 + 元数据行过滤）
-- [x] 桌面软件化：agent 绑定注册表 + 配置页 + 调色盘 + 右上角托盘（综合/单一形态、厂商动态图标）
+- [x] DSH 会话截流（多层目录 + 多会话并行 + 元数据行过滤 + Homebrew `zstd` 路径兜底）
+- [x] 桌面软件化：agent 绑定注册表 + 模块化控制台 + 调色盘 + 右上角托盘 + 官网校验更新
 - [ ] Windows 原生宿主真机验证（`win/` 已编写）
-- [ ] 演示录制脚本
+- [ ] Apple Developer ID 签名与公证、独立 npm / VSIX / Chrome 商店渠道发布
 
 ## 健康与自检
 

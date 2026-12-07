@@ -1,7 +1,7 @@
-# Thinking Desktop — Windows 在线安装（用户级，无需管理员）
+﻿# Thinking Desktop — Windows 在线安装（用户级，无需管理员）
 #
 # 给「一句话安装」用：下载源码包 → 装到 %LOCALAPPDATA%\Thinking Desktop → 注册登录自启
-# → 编译并启动壁纸宿主 → 自动绑定本机 AI 客户端 → 打开控制台。
+# → 编译并启动壁纸宿主；不会自动绑定或读取本机 AI 客户端 → 打开控制台。
 #
 # 用法（PowerShell）：
 #   irm <下载页>/install-online.ps1 | iex
@@ -13,11 +13,12 @@
 $ErrorActionPreference = "Stop"
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 
-$Base = if ($env:TD_RELEASE_BASE) { $env:TD_RELEASE_BASE } else { "https://github.com/SimWecan/thinking-desktop/releases/latest/download" }
+$Base = if ($env:TD_RELEASE_BASE) { $env:TD_RELEASE_BASE } else { "https://software.terrafin.top/downloads" }
 $Service = "http://127.0.0.1:7799"
 $InstallDir = if ($env:TD_INSTALL_DIR) { $env:TD_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Thinking Desktop" }
 $OpenConsole = ($env:TD_NO_OPEN -ne "1")
 $SkipPrereq = ($env:TD_SKIP_PREREQ -eq "1")
+$EnableClients = ($env:TD_ENABLE_CLIENTS -eq "1") # 采集许可必须显式给出
 $Tmp = Join-Path $env:TEMP ("td-install-" + [guid]::NewGuid().ToString("N"))
 
 function Say($m)  { Write-Host $m }
@@ -39,19 +40,22 @@ try {
   if ($already) {
     Say "检测到 Thinking Desktop 服务已在运行，跳过下载与安装，直接进入配置。"
   } else {
-    # ---------- 2. 前置：Node.js 20+ / .NET 8 SDK ----------
+    # ---------- 2. 前置：Node.js 22.5+ / .NET 8 SDK ----------
     Step "1/5 检查 Node.js 与 .NET SDK…"
     $node = Get-Command node -ErrorAction SilentlyContinue
     $nodeOk = $false
     if ($node) {
       $v = (& $node.Source -v).Trim()
-      $major = 0; [void][int]::TryParse(($v.TrimStart("v").Split(".")[0]), [ref]$major)
-      $nodeOk = ($major -ge 20)
+      $parts = $v.TrimStart("v").Split(".")
+      $major = 0; $minor = 0
+      [void][int]::TryParse($parts[0], [ref]$major)
+      if ($parts.Length -ge 2) { [void][int]::TryParse($parts[1], [ref]$minor) }
+      $nodeOk = ($major -gt 22 -or ($major -eq 22 -and $minor -ge 5))
     }
     if (-not $nodeOk) {
-      if ($SkipPrereq) { Die "需要 Node.js 20+：https://nodejs.org/" }
-      Warn "未找到 Node.js 20+，尝试用 winget 安装 Node.js LTS（Ctrl-C 可取消）…"
-      if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Die "没有 winget；请先安装 Node.js 20+：https://nodejs.org/" }
+      if ($SkipPrereq) { Die "需要 Node.js 22.5+：https://nodejs.org/" }
+      Warn "未找到 Node.js 22.5+，尝试用 winget 安装 Node.js LTS（Ctrl-C 可取消）…"
+      if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Die "没有 winget；请先安装 Node.js 22.5+：https://nodejs.org/" }
       winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements
       RefreshPath
       $node = Get-Command node -ErrorAction SilentlyContinue
@@ -81,15 +85,20 @@ try {
     try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -TimeoutSec 120 }
     catch { Die "下载失败。若下载页不是 GitHub Release，请设置 TD_RELEASE_BASE 指向实际下载目录" }
 
+    $skipVerify = ($env:TD_SKIP_VERIFY -eq "1")
     $shaText = ""
-    try { $shaText = (Invoke-WebRequest -Uri "$Base/Thinking-Desktop-win.zip.sha256" -UseBasicParsing -TimeoutSec 10).Content.Trim() } catch { $shaText = "" }
-    if ($shaText) {
+    if (-not $skipVerify) {
+      try { $shaText = (Invoke-WebRequest -Uri "$Base/Thinking-Desktop-win.zip.sha256" -UseBasicParsing -TimeoutSec 10).Content.Trim() } catch { $shaText = "" }
+    }
+    if ($skipVerify) {
+      Warn "    已按 TD_SKIP_VERIFY=1 跳过 sha256 校验"
+    } elseif ($shaText) {
       $expect = ($shaText -split "\s+")[0].ToLower()
       $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
       if ($actual -ne $expect) { Die "安装包校验失败（sha256 不匹配），已中止" }
       Say "    sha256 校验通过"
     } else {
-      Warn "    未找到 .sha256，跳过校验"
+      Die "无法获取校验文件 Thinking-Desktop-win.zip.sha256，已中止安装（如确需跳过校验，请显式设置 TD_SKIP_VERIFY=1）"
     }
 
     Step "3/5 安装到 $InstallDir…"
@@ -135,8 +144,10 @@ try {
     if (-not $a.installed) { continue }
     $detected += $a
     try {
-      $body = @{ source = $a.source; enabled = $true } | ConvertTo-Json -Compress
-      Invoke-RestMethod -Uri "$Service/agents" -Method Post -Body $body -ContentType "application/json" -WebSession $sess | Out-Null
+      if ($EnableClients) {
+        $body = @{ source = $a.source; enabled = $true } | ConvertTo-Json -Compress
+        Invoke-RestMethod -Uri "$Service/agents" -Method Post -Body $body -ContentType "application/json" -WebSession $sess | Out-Null
+      }
     } catch { Warn ("    绑定 " + $a.name + " 失败：" + $_.Exception.Message) }
     $tag = if ($a.connected) { "已接线" } else { "已安装（暂无检测通道）" }
     Write-Host ("  ● " + $a.name.PadRight(18) + " " + $tag)
@@ -144,6 +155,7 @@ try {
   if ($detected.Count -eq 0) {
     Warn "  未检索到已安装的 AI 桌面端。装好 DSH / Kimi / Gemini / ChatGPT / Claude 后重新运行本脚本。"
   }
+  if (-not $EnableClients) { Warn "默认未绑定任何客户端；如需授权采集，请设置 TD_ENABLE_CLIENTS=1 后重新运行。" }
   try {
     Invoke-RestMethod -Uri "$Service/view" -Method Post -Body '{"agent":"all"}' -ContentType "application/json" -WebSession $sess | Out-Null
   } catch {}
@@ -156,7 +168,7 @@ try {
   Write-Host ("  安装目录   " + $InstallDir)
   Write-Host ("  服务       " + $Service)
   Write-Host ("  控制台     " + $Service + "/console")
-  Write-Host ("  已绑定     " + $detected.Count + " 个 AI 桌面端")
+  Write-Host ("  检测到     " + $detected.Count + " 个 AI 桌面端（默认未绑定）")
   Write-Host ""
   Write-Host "提示：Windows 宿主需要 WebView2 Runtime（Win11 自带）；若壁纸没出现，装一下 WebView2。"
 }

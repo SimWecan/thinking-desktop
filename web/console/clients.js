@@ -1,0 +1,271 @@
+/**
+ * console/clients.js — 客户端绑定表、动图上传、专业 HSV 调色盘与本机目录浏览器（支持隐藏目录）
+ */
+"use strict";
+
+const PRESET_CLIENTS = [
+  ["chatgpt-desktop", "ChatGPT"], ["claude-desktop", "Claude"], ["gemini-desktop", "Gemini"],
+  ["deepseek-harness", "DeepSeek Harness"], ["kimi-desktop", "Kimi"], ["codex", "Codex"],
+  ["anthropic", "Claude Code"], ["cursor", "Cursor"], ["cline", "Cline"], ["ollama", "Ollama"],
+  ["workbody", "Workbody"], ["qwen-desktop", "Qwen"], ["doubao-desktop", "豆包"],
+];
+const CUSTOM_COLORS = { workbody: "#22C55E", "qwen-desktop": "#6D5DF6", "doubao-desktop": "#4D6BFE" };
+let bindCache = [];
+
+const bindNote = (msg) => {
+  if (!msg) return;
+  $("restartMsg").textContent = msg;
+  setTimeout(() => { if ($("restartMsg").textContent === msg) $("restartMsg").textContent = ""; }, 3200);
+};
+
+async function agentsPost(body) {
+  const r = await fetch("/agents", { method: "POST", body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (d.pathOk === false) bindNote(t("pathMissing"));
+  return d;
+}
+
+async function renderBinds() {
+  const box = $("bindList");
+  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  try {
+    const [s, tc] = await Promise.all([
+      fetch("/agents", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/tools/config", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    bindCache = s.agents;
+    const shown = s.agents.filter((a) => a.enabled || a.custom);
+    const bound = new Set(shown.map((a) => a.source));
+    box.innerHTML = "";
+    for (const a of shown) box.appendChild(bindRow(a));
+    box.appendChild(emptyRow([...PRESET_CLIENTS.filter(([k]) => !bound.has(k))]));
+
+    const unregBox = $("unregPlugins");
+    const unreg = (tc && Array.isArray(tc.unregisteredPlugins)) ? tc.unregisteredPlugins : [];
+    if (unregBox) {
+      if (!unreg.length) {
+        unregBox.style.display = "none";
+        unregBox.innerHTML = "";
+      } else {
+        unregBox.style.display = "flex";
+        unregBox.innerHTML = `<span style="color:#7dd3fc;font-size:11px">${escHtml(t("unregFound"))}</span>`;
+        for (const p of unreg) {
+          const btn = document.createElement("button");
+          btn.className = "btn ghost";
+          btn.style.cssText = "padding:2px 9px;font-size:10px;border-color:rgba(56,189,248,.45)";
+          btn.textContent = `${p.source} · ${t("quickBind")}`;
+          btn.onclick = async () => {
+            await agentsPost({ action: "register", source: p.source });
+            bindNote(`${p.source} ${t("saved")}`);
+            renderBinds();
+          };
+          unregBox.appendChild(btn);
+        }
+      }
+    }
+  } catch (e) {
+    box.innerHTML = `<div class="note" style="padding:10px">${escHtml(t("loadFailed", { e: e.message }))}</div>`;
+  }
+}
+
+function bindRow(a) {
+  const row = document.createElement("div");
+  row.className = "bind-row";
+  const iconSrc = a.iconUrl || `/icon/${encodeURIComponent(a.icon || a.source)}.png`;
+  const color = safeColor(a.color || "#fff");
+  row.innerHTML =
+    `<span class="bind-cell" title="${escHtml(a.name)}">${escHtml(a.name)}${a.custom ? "" : `<span class="hex">${a.installed ? "" : escHtml(t("notInstalled"))}</span>`}</span>` +
+    `<span class="bind-cell">` +
+      `<img class="icon-prev" src="${escHtml(iconSrc)}" alt="">` +
+      `<button class="mini" data-act="icon">${escHtml(t("importGif"))}</button>` +
+      `<input type="file" accept="image/png,image/gif,image/webp,image/jpeg" hidden>` +
+    `</span>` +
+    `<span class="bind-cell">` +
+      `<input type="text" value="${escHtml(a.path || "")}" placeholder="${escHtml(t("defaultPath"))}">` +
+      `<button class="mini" data-act="browse">${escHtml(t("browse"))}</button>` +
+    `</span>` +
+    `<span class="bind-cell">` +
+      `<button class="swatch" data-act="color" style="background:${color}"></button>` +
+      `<span class="hex">${escHtml((a.color || "").toUpperCase())}</span>` +
+    `</span>` +
+    `<label class="bind-cap" title="${escHtml(t("bindTextTip"))}"><input type="checkbox" data-act="cap" ${a.captureText ? "checked" : ""}><span>${escHtml(t("bindText"))}</span></label>` +
+    `<button class="mini" data-act="del" title="${escHtml(a.custom ? t("remove") : t("disable"))}">${a.custom ? "−" : "◻"}</button>`;
+
+  const path = row.querySelector("input[type=text]");
+  path.onchange = async () => {
+    await agentsPost({ source: a.source, path: path.value.trim() });
+    bindNote(path.value.trim() ? t("folderSaved") : t("pathReset"));
+  };
+  row.querySelector('[data-act="browse"]').onclick = () => openFs(a, path);
+  row.querySelector('[data-act="color"]').onclick = (e) => openPalette(a, e.currentTarget);
+  row.querySelector('[data-act="cap"]').onchange = async (e) => {
+    await agentsPost({ source: a.source, enabled: true, captureText: e.target.checked });
+    renderBinds();
+  };
+  row.querySelector('[data-act="del"]').onclick = async () => {
+    if (a.custom) {
+      if (!confirm(t("confirmDelete", { name: a.name }))) return;
+      await agentsPost({ action: "remove", source: a.source });
+    } else {
+      await agentsPost({ source: a.source, enabled: false });
+    }
+    renderBinds();
+  };
+  const file = row.querySelector('input[type="file"]');
+  row.querySelector('[data-act="icon"]').onclick = () => file.click();
+  file.onchange = async () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { bindNote(t("gifTooBig")); return; }
+    const dataUrl = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(f); });
+    const r = await fetch("/agents/icon", { method: "POST", body: JSON.stringify({ source: a.source, dataUrl }) });
+    if (r.ok) {
+      const d = await r.json();
+      row.querySelector("img.icon-prev").src = d.iconUrl + "?t=" + Date.now();
+      bindNote(t("gifUpdated"));
+    } else bindNote(t("gifFailed"));
+    renderBinds();
+  };
+  return row;
+}
+
+function emptyRow(candidates) {
+  const row = document.createElement("div");
+  row.className = "bind-row empty";
+  row.innerHTML =
+    `<span class="bind-cell"><select><option value="">${escHtml(t("chooseClient"))}</option>` +
+      candidates.map(([k, n]) => `<option value="${escHtml(k)}">${escHtml(n)}</option>`).join("") +
+      `<option value="__custom__">${escHtml(t("customEllipsis"))}</option></select></span>` +
+    `<span class="bind-cell"><span class="icon-prev empty">—</span></span>` +
+    `<span class="bind-cell"><input type="text" placeholder="${escHtml(t("pickClientFirst"))}" disabled></span>` +
+    `<span class="bind-cell"><span class="swatch" style="background:transparent;border-style:dashed"></span></span>` +
+    `<span></span>` +
+    `<span></span>`;
+  const sel = row.querySelector("select");
+  sel.onchange = async () => {
+    const v = sel.value;
+    if (!v) return;
+    const label = (PRESET_CLIENTS.find(([k]) => k === v) || [, v])[1];
+    if (v === "__custom__") {
+      const name = prompt(t("customName"));
+      if (!name || !name.trim()) { sel.value = ""; return; }
+      await agentsPost({ action: "create", name: name.trim() });
+    } else if (bindCache.some((a) => a.source === v)) {
+      // 隐私默认：首次绑定仅启用状态/活动度采集，正文采集需用户在行内显式勾选
+      await agentsPost({ source: v, enabled: true, captureText: false });
+    } else {
+      await agentsPost({ action: "create", name: label, color: CUSTOM_COLORS[v] || "#8B5CF6" });
+    }
+    renderBinds();
+  };
+  return row;
+}
+
+// ---------- 调色盘 ----------
+let pal = { h: 265, s: 0.62, v: 0.96, target: null, btn: null };
+const PAL_PRO = ["#1E3A8A","#2563EB","#3B82F6","#06B6D4","#10B981","#22C55E","#EAB308","#F97316","#EF4444","#EC4899","#8B5CF6","#A855F7","#6366F1","#0EA5E9","#14B8A6","#84CC16","#F59E0B","#D97757","#FFFFFF","#9CA3AF"];
+const hsvToRgb = (h, s, v) => TDColor.hsvToRgb(h, s, v);
+const rgbHex = (rgb) => TDColor.rgbToHex(rgb);
+const hexToHsv = (hex) => TDColor.hexToHsv(hex);
+
+function drawPalette() {
+  const cv = $("svCanvas"), x = cv.getContext("2d");
+  const w = cv.width, h = cv.height;
+  x.fillStyle = `hsl(${pal.h},100%,50%)`; x.fillRect(0, 0, w, h);
+  const gw = x.createLinearGradient(0, 0, w, 0); gw.addColorStop(0, "rgba(255,255,255,1)"); gw.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = gw; x.fillRect(0, 0, w, h);
+  const gh = x.createLinearGradient(0, 0, 0, h); gh.addColorStop(0, "rgba(0,0,0,0)"); gh.addColorStop(1, "rgba(0,0,0,1)");
+  x.fillStyle = gh; x.fillRect(0, 0, w, h);
+  const px = pal.s * w, py = (1 - pal.v) * h;
+  x.strokeStyle = "#000"; x.lineWidth = 2; x.beginPath(); x.arc(px, py, 5, 0, Math.PI * 2); x.stroke();
+  x.strokeStyle = "#fff"; x.lineWidth = 1; x.beginPath(); x.arc(px, py, 5, 0, Math.PI * 2); x.stroke();
+  const hex = rgbHex(hsvToRgb(pal.h, pal.s, pal.v));
+  $("palHex").value = hex;
+  $("palPreview").style.background = hex;
+  $("hueSlider").value = pal.h;
+}
+
+function openPalette(agent, btn) {
+  pal.target = agent; pal.btn = btn;
+  const hsv = hexToHsv(agent.color) || { h: 265, s: .62, v: .96 };
+  pal = { ...pal, ...hsv };
+  $("palTarget").textContent = agent.name;
+  const sw = $("palSwatches");
+  sw.innerHTML = "";
+  for (const c of PAL_PRO) {
+    const i = document.createElement("i");
+    i.style.background = c; i.title = c;
+    i.onclick = () => { const h2 = hexToHsv(c); if (h2) { pal = { ...pal, ...h2 }; drawPalette(); } };
+    sw.appendChild(i);
+  }
+  drawPalette();
+  $("palettePop").classList.add("show");
+}
+
+function bindPaletteEvents() {
+  const cv = $("svCanvas");
+  const pick = (e) => {
+    const r = cv.getBoundingClientRect();
+    pal.s = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    pal.v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
+    drawPalette();
+  };
+  let drag = false;
+  cv.addEventListener("pointerdown", (e) => { drag = true; cv.setPointerCapture(e.pointerId); pick(e); });
+  cv.addEventListener("pointermove", (e) => { if (drag) pick(e); });
+  cv.addEventListener("pointerup", () => { drag = false; });
+  $("hueSlider").oninput = (e) => { pal.h = Number(e.target.value); drawPalette(); };
+  $("palHex").onchange = (e) => { const h2 = hexToHsv(e.target.value); if (h2) { pal = { ...pal, ...h2 }; drawPalette(); } };
+  $("palCancel").onclick = () => $("palettePop").classList.remove("show");
+  $("palOk").onclick = async () => {
+    const hex = rgbHex(hsvToRgb(pal.h, pal.s, pal.v));
+    $("palettePop").classList.remove("show");
+    if (!pal.target) return;
+    await agentsPost({ source: pal.target.source, color: hex });
+    renderBinds();
+  };
+}
+
+// ---------- 文件夹浏览 ----------
+let fsState = { path: "~", agent: null, input: null, parent: null };
+async function fsLoad(path) {
+  const showHidden = $("fsHidden")?.checked ? "&hidden=1" : "";
+  const r = await fetch("/fs?path=" + encodeURIComponent(path) + showHidden, { cache: "no-store" });
+  if (!r.ok) { $("fsPath").textContent = t("cannotRead", { p: path }); return; }
+  const d = await r.json();
+  fsState.path = d.path;
+  $("fsPath").textContent = d.path;
+  const list = $("fsList");
+  list.innerHTML = "";
+  for (const dir of d.dirs) {
+    const el = document.createElement("div");
+    el.textContent = "▸ " + dir.name;
+    el.onclick = () => fsLoad(dir.path);
+    list.appendChild(el);
+  }
+  if (!d.dirs.length) list.innerHTML = `<div style="color:var(--faint);cursor:default">${escHtml(t("emptyFolder"))}</div>`;
+  fsState.parent = d.parent;
+}
+
+function openFs(agent, input) {
+  fsState.agent = agent; fsState.input = input;
+  $("fsPop").classList.add("show");
+  fsLoad(prompt(t("browseFrom"), agent.path || "~") || "~");
+}
+
+function bindFsEvents() {
+  $("fsCancel").onclick = () => $("fsPop").classList.remove("show");
+  $("fsUp").onclick = () => { if (fsState.parent) fsLoad(fsState.parent); };
+  $("fsHidden")?.addEventListener("change", () => fsLoad(fsState.path || "~"));
+  $("fsPick").onclick = async () => {
+    $("fsPop").classList.remove("show");
+    if (!fsState.agent || !fsState.input) return;
+    fsState.input.value = fsState.path;
+    await agentsPost({ source: fsState.agent.source, path: fsState.path });
+    bindNote(t("folderSaved"));
+    renderBinds();
+  };
+}
+
+bindPaletteEvents();
+bindFsEvents();

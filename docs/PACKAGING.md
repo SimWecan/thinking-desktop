@@ -1,9 +1,14 @@
 # 安装包构建
 
 ```bash
-npm run build:pkg     # macOS：dist/Thinking-Desktop-<版本>-macos.pkg（未签名，本机/开发分发）
-npm run build:win     # Windows：dist/Thinking-Desktop-<版本>-win.zip（源码包，解压后跑 install.ps1）
+npm run build:pkg       # macOS：dist/Thinking-Desktop-<版本>-macos.pkg（未签名，本机/开发分发）
+npm run build:portable  # macOS：dist/Thinking-Desktop-macos.tar.gz（免安装便携包）
+npm run build:win       # Windows：dist/Thinking-Desktop-win.zip（源码包，解压后跑 install.ps1）
+npm run build:tools     # 浏览器扩展：dist/Thinking-Desktop-Tools-Browser.zip（Chrome/Edge MV3）
+node scripts/generate-webpage-manifest.mjs  # 同步生成 Webpage/downloads/thinking-version.json
 ```
+
+> 版本号规范：自 `v261207` 起采用 `YYMMDD`（如 `261207`），兼容历史 SemVer（`0.8.1`）。全部脚本均采用白名单组装，确保 `GIF/`、`Promotional video/`、本机 `config/` 与 `data/` 永不进入发布包。
 
 ## macOS（.pkg）
 
@@ -18,7 +23,7 @@ postinstall 把属主交给控制台用户、写 LaunchAgents、启动数据服�
 
 本机（macOS）没有 .NET/NSIS 工具链，产物是**源码安装包**：解压后
 `powershell -NoProfile -ExecutionPolicy Bypass -File win\install.ps1`
-（前置 Node.js 20+、.NET 8 SDK、WebView2 Runtime；装完自动注册任务计划自启并启动壁纸）。
+（前置 Node.js 22.5+、.NET 8 SDK、WebView2 Runtime；装完自动注册任务计划自启并启动壁纸）。
 
 要真正的 Setup.exe：把 `dist-src/` 内容（build-win.ps1 产出）与 `win/installer.iss`
 拿到 Windows 机器，装 Inno Setup 后 `iscc win\installer.iss` 即可，
@@ -49,7 +54,7 @@ postinstall 把属主交给控制台用户、写 LaunchAgents、启动数据服�
 
 安装脚本的行为（幂等）：
 
-1. macOS 检查 Node.js 20+（缺则 `brew install node`）；Windows 检查 Node.js + .NET 8 SDK（缺则 winget）
+1. macOS 检查 Node.js 22.5+（缺则 `brew install node`）；Windows 检查 Node.js + .NET 8 SDK（缺则 winget）
 2. 下载安装包并校验 sha256（有 `.sha256` 时）
 3. 解压到用户目录，写两个 LaunchAgent（macOS）/ 计划任务（Windows）并启动
 4. 等 `/health` 就绪，读 `/agents`，把 `installed` 的来源逐个 `enabled=true`，切 `view=all`

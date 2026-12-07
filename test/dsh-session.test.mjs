@@ -97,3 +97,19 @@ test("坏行/空行安全返回 null", () => {
   assert.equal(summarizeDshLine(null, "not json"), null);
   assert.equal(summarizeDshLine(undefined, ""), null);
 });
+
+test("多会话并行时按文件路径隔离 request/context（互不覆盖）", () => {
+  const fA = "/tmp/ws-a/session.v4.jsonl.zstd";
+  const fB = "/tmp/ws-b/session.v4.jsonl.zstd";
+  summarizeDshLine(line("request/context", { model: "model-a", contextWindow: 100000 }), "", { file: fA });
+  summarizeDshLine(line("request/context", { model: "model-b", contextWindow: 500000 }), "", { file: fB });
+
+  const evA = summarizeDshLine(line("assistant/message", {
+    usage: { inputTokens: 25000, cacheReadTokens: 0 },
+    message: { content: [{ type: "reasoning", text: "A 思考" }] },
+  }), "", { file: fA });
+  const tokA = evA.find((e) => e.type === "token");
+  assert.equal(tokA.payload.model, "model-a");
+  assert.equal(tokA.payload.window, 100000);
+  assert.ok(Math.abs(tokA.payload.pct - 0.25) < 1e-9);
+});

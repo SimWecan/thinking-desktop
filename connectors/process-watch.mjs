@@ -4,35 +4,41 @@
  */
 
 import { Connector } from "./base.mjs";
-import { getProcesses, hasProcess } from "./ps-sample.mjs";
+import { getProcessesAsync, hasProcess } from "./ps-sample.mjs";
 
 export class ProcessWatchConnector extends Connector {
   /**
    * @param {object} opts
    * @param {string} opts.source       来源标识
-   * @param {string} opts.processName  pgrep 匹配名（如 "Gemini"）
+   * @param {string|string[]} opts.processName  进程名或候选进程名数组（如 "Gemini" 或 ["Gemini", "Antigravity", "agy"]）
    * @param {number} [opts.intervalMs] 默认 3000
    */
   constructor({ source, processName, intervalMs = 3000 }) {
     super(source, "process");
-    this.processName = processName;
+    this.processNames = Array.isArray(processName) ? processName : [processName];
+    this.processName = this.processNames.join(" | ");
     this.intervalMs = intervalMs;
     this._running = null; // null=未知
+    this._timer = null;
   }
 
   /** 进程是否在运行（null=尚未探测到）；UI 据此区分「没在思考」和「软件没开」 */
   get running() { return this._running; }
 
   start() {
-    setInterval(() => this._check(), this.intervalMs);
+    this._timer = setInterval(() => { this._check(); }, this.intervalMs);
+    this._timer.unref?.();
     this._check();
     console.log(`[${this.source}] watching process "${this.processName}"`);
   }
 
-  _check() {
-    // 复用共享进程快照：进程名取 comm 的 basename（等价于 pgrep -x），不再单独 spawn
-    const list = getProcesses();
-    const running = hasProcess(list, this.processName);
+  stop() { if (this._timer) clearInterval(this._timer); this._timer = null; }
+
+  async _check() {
+    // 复用共享进程快照（异步不阻塞事件循环）：进程名取 comm 的 basename
+    const list = await getProcessesAsync();
+    if (!this._timer && this._running !== null) return;
+    const running = this.processNames.some((n) => hasProcess(list, n));
     try {
       if (this._running === null) {
         this._running = running;

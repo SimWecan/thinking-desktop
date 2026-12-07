@@ -11,6 +11,7 @@ export const EVENT_TYPES = [
   "error",        // 报错
   "status",       // 状态变化（开始/结束任务等）
   "text",         // 截流到的思考/输出文本片段（开源 AI 本地落盘内容）
+  "notify",       // 合成提醒事件（长任务完成 / 错误提醒）
 ];
 
 export class Connector {
@@ -35,6 +36,7 @@ export class Connector {
       type: e.type,
       ts: Date.now(),
       payload: e.payload ?? {},
+      ...(e.session ? { session: String(e.session) } : {}),
     };
     this.onEvent?.(event);
   }

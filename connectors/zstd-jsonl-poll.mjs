@@ -38,21 +38,29 @@ export class ZstdJsonlPollConnector extends Connector {
     maxDepth = 4,
     activeWindowMs = 2 * 60 * 60_000,
     maxBurst = 40,
+    minDecodeIntervalMs = intervalMs < 500 ? 0 : 2500,
+    maxFilesPerPoll = 4,
     summarize,
     onFirstSight = null,
     firstSightMarker = null,
+    onEvict = null,
+    zstdBin = null,
   }) {
     super(source, "session");
     this.dir = dir;
+    this.zstdBin = zstdBin || (existsSync("/opt/homebrew/bin/zstd") ? "/opt/homebrew/bin/zstd" : existsSync("/usr/local/bin/zstd") ? "/usr/local/bin/zstd" : "zstd");
     this.intervalMs = intervalMs;
     this.maxDepth = maxDepth;
     this.activeWindowMs = activeWindowMs;
     this.maxBurst = maxBurst;
+    this.minDecodeIntervalMs = minDecodeIntervalMs;
+    this.maxFilesPerPoll = maxFilesPerPoll;
     this.summarize = summarize ?? defaultSummarize;
     this.onFirstSight = onFirstSight;
     this.firstSightMarker = firstSightMarker;
+    this.onEvict = onEvict;
     this._warned = false;
-    /** @type {Map<string, {seen: number, size: number, mtimeMs: number}>} */
+    /** @type {Map<string, {seen: number, size: number, mtimeMs: number, lastDecodeAt: number}>} */
     this._states = new Map();
     this._timer = null;
     this._busy = false;
@@ -104,7 +112,7 @@ export class ZstdJsonlPollConnector extends Connector {
   _decodeTail(path, keepLines, markerRe = null) {
     return new Promise((resolve) => {
       let proc;
-      try { proc = spawn("zstd", ["-q", "-d", "-c", path]); } catch (e) {
+      try { proc = spawn(this.zstdBin, ["-q", "-d", "-c", path]); } catch (e) {
         resolve({ lines: [], total: 0, error: e });
         return;
       }
@@ -143,12 +151,26 @@ export class ZstdJsonlPollConnector extends Connector {
     try {
       const files = this._scan();
       const alive = new Set(files.map((f) => f.path));
-      for (const p of this._states.keys()) if (!alive.has(p)) this._states.delete(p);
+      for (const p of this._states.keys()) {
+        if (!alive.has(p)) {
+          this._states.delete(p);
+          try { this.onEvict?.(p); } catch {}
+        }
+      }
 
+      const now = Date.now();
+      // 优先处理最近写入的会话，并限制单轮并发/连续解码文件数
+      const pending = [];
       for (const f of files) {
         const st = this._states.get(f.path);
         if (st && st.size === f.size && st.mtimeMs === f.mtimeMs) continue; // 未变化，免解码
+        if (st && this.minDecodeIntervalMs > 0 && now - (st.lastDecodeAt || 0) < this.minDecodeIntervalMs) continue;
+        pending.push(f);
+      }
+      pending.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
+      for (const f of pending.slice(0, this.maxFilesPerPoll)) {
+        const st = this._states.get(f.path);
         const isFirst = !st;
         const { lines, total, error, lastMarker } = await this._decodeTail(
           f.path, this.maxBurst * 4, isFirst ? this.firstSightMarker : null);
@@ -159,20 +181,22 @@ export class ZstdJsonlPollConnector extends Connector {
           }
           continue;
         }
+        const decodedAt = Date.now();
         if (!st) {
           // 首次见到：只登记偏移量，跳过历史内容（含服务重启前已存在的会话）。
           // onFirstSight 允许适配器从尾巴里恢复「进行中的回合」（服务重启时不至于丢状态）。
-          this._states.set(f.path, { seen: total, size: f.size, mtimeMs: f.mtimeMs });
+          this._states.set(f.path, { seen: total, size: f.size, mtimeMs: f.mtimeMs, lastDecodeAt: decodedAt });
           if (this.onFirstSight) {
             try {
               const ev = this.onFirstSight(lines, f, lastMarker);
-              if (ev) this.emit(ev);
+              if (ev) this.emit({ session: f.path, ...ev });
             } catch { /* 恢复失败不影响正常轮询 */ }
           }
           continue;
         }
         st.size = f.size;
         st.mtimeMs = f.mtimeMs;
+        st.lastDecodeAt = decodedAt;
         if (total < st.seen) { st.seen = total; continue; }          // 文件被重写/回滚
         const skip = Math.max(0, st.seen - (total - lines.length));   // 尾巴里的偏移
         const fresh = lines.slice(skip);
@@ -181,9 +205,12 @@ export class ZstdJsonlPollConnector extends Connector {
           let obj = null;
           try { obj = JSON.parse(line); } catch { /* 半行/坏行 */ }
           let summary = null;
-          try { summary = this.summarize(obj, line); } catch { summary = null; }
-          if (Array.isArray(summary)) { for (const s of summary) if (s) this.emit(s); }
-          else if (summary) this.emit(summary);
+          try { summary = this.summarize(obj, line, { file: f.path }); } catch { summary = null; }
+          if (Array.isArray(summary)) {
+            for (const s of summary) if (s) this.emit({ session: f.path, ...s });
+          } else if (summary) {
+            this.emit({ session: f.path, ...summary });
+          }
         }
       }
     } finally {

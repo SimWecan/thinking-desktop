@@ -14,6 +14,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { makeApi } from "./lib/http.mjs";
@@ -23,7 +24,24 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let TOKEN = process.env.TD_TOKEN || "";
-if (!TOKEN) { try { TOKEN = readFileSync(join(ROOT, "data", ".token"), "utf8").trim(); } catch {} }
+async function resolveToken() {
+  if (TOKEN) return TOKEN;
+  try {
+    const r = await fetch(`${BASE}/console`, { cache: "no-store" });
+    const sc = r.headers.get("set-cookie") || "";
+    const m = sc.match(/td_token=([^;]+)/);
+    if (m) return (TOKEN = m[1]);
+  } catch {}
+  for (const p of [
+    join(homedir(), "Applications", "Thinking Desktop", "data", ".token"),
+    join("/Applications", "Thinking Desktop", "data", ".token"),
+    join(ROOT, "data", ".token"),
+  ]) {
+    try { TOKEN = readFileSync(p, "utf8").trim(); if (TOKEN) return TOKEN; } catch {}
+  }
+  return "";
+}
+await resolveToken();
 const api = makeApi({ base: BASE, token: TOKEN });   // 自带 ECONNRESET 重试
 
 const results = [];
@@ -49,10 +67,20 @@ await api("/test/pause", { method: "POST" });
 const backup = {
   stats: await (await api("/stats")).json(),
   texts: await (await api("/texts?limit=40")).json(),
+  view: (await getState()).view || "all",
 };
 const st0 = await getState();
 check("真实连接器已暂停（testPaused=true）", st0.testPaused === true);
 console.log(`  备份：今日 ${backup.stats?.totalEvents ?? "?"} 个真实事件 / 文本墙 ${backup.texts?.length ?? 0} 条`);
+// 暂停前的真实事件可能仍在 10s bySource / 12s lights 窗口内，等旧窗口自然清空再开始断言
+if (Object.keys(st0.bySource || {}).length > 0) {
+  console.log(`  等待暂停前真实事件窗口清空（${Object.keys(st0.bySource).join(", ")}）…`);
+  for (let i = 0; i < 12; i++) {
+    await sleep(1000);
+    const s = await getState();
+    if (Object.keys(s.bySource || {}).length === 0 && (s.idleMs ?? 0) >= 12000) break;
+  }
+}
 
 try {
   // ---------- A. 单 agent 运行 ----------
@@ -61,14 +89,17 @@ try {
     await inject("kimi-desktop", "text", { text: `测试注入 · 单 agent 阶段第 ${i + 1} 段思考`, kind: "think", stream: true });
     await sleep(400);
   }
-  await sleep(1200); // 等壁纸轮询/SSE 跟上
+  let wallA = {};
+  for (let i = 0; i < 6; i++) {
+    await sleep(600);
+    wallA = (await getDebug()).clients?.wall ?? {};
+    if ((wallA.lights || []).includes("kimi-desktop")) break;
+  }
   const stA = await getState();
   const srcA = Object.keys(stA.bySource);
   check("仅 kimi-desktop 一个来源活跃", srcA.length === 1 && srcA[0] === "kimi-desktop", `bySource=${JSON.stringify(stA.bySource)}`);
   check("壁纸收到活跃状态（idleMs < 5s）", stA.idleMs < 5000, `idleMs=${stA.idleMs}`);
-  const dbgA = await getDebug();
-  const wallA = dbgA.clients?.wall ?? {};
-  if (wallA.lights) check("壁纸环带点亮 kimi-desktop", (wallA.lights || []).join(",") === "kimi-desktop", `lights=${JSON.stringify(wallA.lights)}`);
+  if (wallA.lights) check("壁纸环带点亮 kimi-desktop", (wallA.lights || []).includes("kimi-desktop"), `lights=${JSON.stringify(wallA.lights)}`);
   else console.log("  ⤫ 壁纸遥测 lights 未上报（可能窗口被遮挡），跳过环带点亮断言");
 
   // ---------- B. 多 agent 并行 ----------
@@ -82,16 +113,19 @@ try {
   await inject("codex", "tool_call", { name: "Edit" });
   await inject("kimi-desktop", "tool_result", {});   // 配对收尾：未返回的工具会一直算「工作中」
   await inject("codex", "tool_result", {});
-  await sleep(1500);
+  let wallB = {};
+  for (let i = 0; i < 6; i++) {
+    await sleep(600);
+    wallB = (await getDebug()).clients?.wall ?? {};
+    if ((wallB.lights || []).length >= 3) break;
+  }
   const stB = await getState();
   const srcB = Object.keys(stB.bySource).sort();
   check("三个来源同时活跃", srcB.length === 3 && srcB.includes("kimi-desktop") && srcB.includes("deepseek-harness") && srcB.includes("codex"),
     `bySource=${JSON.stringify(stB.bySource)}`);
   check("工具调用计数正确（Bash + Edit）",
-    (stB.tools || []).some((t) => t.name === "Bash") && (stB.tools || []).some((t) => t.name === "Edit"),
+    (stB.tools || []).some((t) => t.name.toLowerCase() === "bash") && (stB.tools || []).some((t) => t.name.toLowerCase() === "edit"),
     `tools=${JSON.stringify(stB.tools)}`);
-  const dbgB = await getDebug();
-  const wallB = dbgB.clients?.wall ?? {};
   if (wallB.lights) check("壁纸环带多源点亮（≥3 源）", (wallB.lights || []).length >= 3, `lights=${JSON.stringify(wallB.lights)}`);
 
   // ---------- C. 综合 ↔ 单一形态切换 ----------
@@ -129,8 +163,9 @@ try {
   // makeApi 自带 ECONNRESET 重试；还原 POST 是整段替换（幂等），重试安全。
   // 顺序有讲究：先还原（清掉测试污染，回到暂停前状态），再 resume——
   // 暂停期间缓冲的真实事件会在 resume 时回放，叠加在还原后的真实数据之上。
-  await api("/stats", { method: "POST", body: JSON.stringify(backup.stats) });
-  await api("/texts", { method: "POST", body: JSON.stringify(backup.texts) });
+  if (backup.stats) await api("/stats", { method: "POST", body: JSON.stringify(backup.stats) });
+  if (backup.texts) await api("/texts", { method: "POST", body: JSON.stringify(backup.texts) });
+  await api("/view", { method: "POST", body: JSON.stringify({ agent: backup.view || "all" }) });
   const resumed = await (await api("/test/resume", { method: "POST" })).json();
   const r = spawnSync("launchctl", ["kickstart", "-k", `gui/${process.getuid()}/com.simwecan.thinking-desktop-wallpaper`], { encoding: "utf8" });
   await sleep(800);

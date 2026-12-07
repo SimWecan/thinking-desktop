@@ -4,6 +4,8 @@
    客制化：去面板只留光环 / 静音 / 待机全停 / 真实思考文本上环 / 全局点击冲击波 */
 (function () {
   'use strict';
+  const TD_ORIGIN = (location.origin && location.origin !== 'null') ? location.origin : '*';
+  const tdPost = (msg) => { try { parent.postMessage(msg, TD_ORIGIN); } catch (e) {} };
 
   /* ---------- 关闭自动运镜：去掉无意义的推近/拉远特写，画面保持固定机位 ---------- */
   function tdNoCamera() {
@@ -48,43 +50,66 @@
     tdWakeRaf();
     if (Date.now() - lastStallReport < 30_000) return;
     lastStallReport = Date.now();
-    try { parent.postMessage({ td: 'stall', at: Date.now(), silentFor: Math.round(silent) }, '*'); } catch (e) {}
+    tdPost({ td: 'stall', at: Date.now(), silentFor: Math.round(silent) });
   }, 1500);
 
   function tdSetStandby(on) {
     on = !!on;
-    if (window.__tdStandby === on) { window.__tdStandbyDirty = true; if (on) tdRenderStandby(); return; }
-    window.__tdStandby = on;
-    window.__wpPaused = on;
-    window.__tdStandbyDirty = true;
     if (on) {
+      window.__tdCalmTarget = 1;
+      // 已经待机，或者还没完全淡出前先让 halo.js 飞轮平滑收尾至 0.992，避免瞬间急停/闪烁
+      if (window.__tdStandby) { window.__tdStandbyDirty = true; tdRenderStandby(); return; }
+      if ((window.__tdCalm || 0) < 0.992 && window.__tdRafOn) return;
+      window.__tdStandby = true;
+      window.__wpPaused = true;
+      window.__tdStandbyDirty = true;
       window.__tdCalm = 1;
       if (window.__tdLightsReset) window.__tdLightsReset();
       // 清残留粒子缓冲：待机首帧就是干净的「停住的环带」
       try { trailC.x.setTransform(1, 0, 0, 1, 0, 0); trailC.x.clearRect(0, 0, trailC.width, trailC.height); } catch (e) {}
       try { comets.length = 0; } catch (e) {}
       tdRenderStandby();
-    } else if (!window.__tdRafOn || performance.now() - (window.__tdLastFrameAt || 0) > 1500) {
+      return;
+    }
+    const wasStandby = !!window.__tdStandby;
+    window.__tdCalmTarget = 0;
+    if (wasStandby) {
+      // 从完全静止唤醒：以 0.94 起点平滑加速并淡入粒子（~0.5s 达到全速），消除突兀跳帧
+      window.__tdCalm = 0.94;
+      window.__tdStandby = false;
+      window.__wpPaused = false;
+      window.__tdStandbyDirty = true;
+    }
+    if (wasStandby || !window.__tdRafOn || performance.now() - (window.__tdLastFrameAt || 0) > 1500) {
       // 检测到 agent 开始工作：环带恢复转动、粒子特效重启 rAF 循环
       // （帧链已经断了但仍标记 __tdRafOn=true 的情况，也在这一步修好）
+      if (window.__tdTextDirty) tdFlushSlotsNow();
       tdWakeRaf();
     }
   }
 
-  // 动态静默：0 = 全速；0→1 之间环带逐渐减速、粒子渐暗；≥1 完全静默（standby 冻结）。
-  // 页面在静默过渡窗口内每秒推送当前 calm 值；活动回归时先收到 0 再恢复全速。
+  // 动态静默：0 = 全速；0→1 之间由 halo.js 逐帧平滑追随目标值，≥1 平滑收尾后进入待机。
   function tdSetCalm(v) {
     v = Math.max(0, Math.min(1, Number(v) || 0));
-    if (v >= 1) { window.__tdCalm = 1; tdSetStandby(true); return; }
-    window.__tdCalm = v;
+    window.__tdCalmTarget = v;
+    if (v >= 1) {
+      tdSetStandby(true);
+      return;
+    }
     if (window.__tdStandby) tdSetStandby(false);
   }
   window.__tdSetCalm = tdSetCalm;
 
-  // 待机帧周期性自检刷新（捕获窗口尺寸变化 / 新截流文本；rAF 挂起时也要能自刷）
-  setInterval(() => { if (window.__tdStandby) { window.__tdStandbyDirty = true; tdRenderStandby(); } }, 3000);
+  // 待机按需重绘：仅在窗口尺寸变化或脏标记置位时补一帧，不再每 3s 无条件全屏重绘
+  addEventListener('resize', () => {
+    if (window.__tdStandby) {
+      window.__tdStandbyDirty = true;
+      tdRenderStandby();
+    }
+  });
 
   window.addEventListener('message', (ev) => {
+    if (TD_ORIGIN !== '*' && ev.origin !== TD_ORIGIN) return;
     let m;
     try { m = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; } catch (e) { return; }
     if (!m || m.td === undefined) return;
@@ -95,6 +120,7 @@
     if (m.td === 'preset') { try { loadPreset(m.name, null); } catch (e) {} return; }
     if (m.td === 'mouse') { if (window.__tdMouse) window.__tdMouse(m.x, m.y); return; }
     if (m.td === 'click') { if (window.__tdClick) window.__tdClick(m.x, m.y); return; }
+    if (m.td === 'pulse') { if (window.__tdPulse) window.__tdPulse(m.color, m.kind); return; }
     if (m.td === 'sources') { if (window.__tdSources) window.__tdSources(m.list); return; }
     if (m.td === 'ring') { try { window.__tdSetRing(m.ring || m); } catch (e) {} return; }   // 控制台调整圆环位置/大小
     if (m.td === 'text') { // 思考日志 → 环带数据块 + 悬停视窗
@@ -113,18 +139,23 @@
       }
       window.__tdTextDirty = true;
       window.__tdTextVersion++;
-      if (window.__tdStandby) tdRenderStandby();
+      if (window.__tdStandby) {
+        tdFlushSlotsNow();
+        tdRenderStandby();
+      } else {
+        tdScheduleSlotFlush();
+      }
     }
   }, false);
 
   // 运行时错误回传主页面（壁纸里看不到控制台，出问题要能被 /debug 看见）
   window.addEventListener('error', (e) => {
-    try { parent.postMessage({ td: 'error', message: String((e && e.message) || 'unknown'), at: Date.now() }, '*'); } catch (err) {}
+    tdPost({ td: 'error', message: String((e && e.message) || 'unknown'), at: Date.now() });
   });
 
   // 加载完成后通知主页面同步状态（解决启动早期消息丢失）
-  window.addEventListener('load', () => { try { parent.postMessage({ td: 'ready' }, '*'); } catch (e) {} });
-  setTimeout(() => { try { parent.postMessage({ td: 'ready' }, '*'); } catch (e) {} }, 600);
+  window.addEventListener('load', () => { tdPost({ td: 'ready' }); });
+  setTimeout(() => { tdPost({ td: 'ready' }); }, 600);
 
   /* ---------- 思考文本截流上墙（开源 AI；闭源 AI 无文本 → 预设动画） ---------- */
   window.__tdText = [];
@@ -217,9 +248,16 @@
       s.rects = blocks.map(([b0, b1]) => [b0, b1, 1 + rr(0, 2), h + 1 - rr(0, 2), pick(TINTS)]);
       s.plain = tdSlotPlain(s, band, h);
     }
-    const c = document.createElement('canvas');
-    c.width = s.plain.width; c.height = s.plain.height;
+    // 复用环槽画布（s._canvas）：只清空并覆写文本，避免每次刷新新建 <canvas> 触发 GPU 纹理抖动
+    let c = s._canvas;
+    if (!c || c.width !== s.plain.width || c.height !== s.plain.height) {
+      c = document.createElement('canvas');
+      c.width = s.plain.width; c.height = s.plain.height;
+      s._canvas = c;
+    }
     const x = c.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, c.width, c.height);
     x.drawImage(s.plain, 0, 0);
     x.scale(RING_SC, RING_SC); x.textBaseline = 'top';
     for (const [b0, b1, y0, y1, tint] of s.rects) {
@@ -234,16 +272,23 @@
     s.c = c;
   };
 
-  // 新文本到达 → 重绘全部环槽（节流：环槽几何带随机量，刷太快会「沸腾」）
+  // 新文本到达 → 节流重绘环槽（事件驱动 setTimeout，彻底消除待机期 60-120fps 空转 rAF）
   let lastSlotRebuild = 0;
-  (function flushLoop() {
-    if (window.__tdTextDirty && !window.__wpPaused && Date.now() - lastSlotRebuild > 300) {
-      window.__tdTextDirty = false;
-      lastSlotRebuild = Date.now();
-      try { slots.forEach((s) => { s.c = null; }); } catch (e) {}
-    }
-    requestAnimationFrame(flushLoop);
-  })();
+  let slotFlushTimer = 0;
+  function tdFlushSlotsNow() {
+    if (slotFlushTimer) { clearTimeout(slotFlushTimer); slotFlushTimer = 0; }
+    window.__tdTextDirty = false;
+    lastSlotRebuild = Date.now();
+    try { slots.forEach((s) => { s.c = null; }); } catch (e) {}
+  }
+  function tdScheduleSlotFlush() {
+    if (slotFlushTimer) return;
+    const wait = Math.max(0, 300 - (Date.now() - lastSlotRebuild));
+    slotFlushTimer = setTimeout(() => {
+      slotFlushTimer = 0;
+      if (window.__tdTextDirty && !window.__wpPaused) tdFlushSlotsNow();
+    }, wait);
+  }
 
   /* ---------- 悬停环带：只用来触发右侧截流视窗，不做任何特写/放大 ---------- */
   function tdOverRing(x, y) {
@@ -277,14 +322,14 @@
     if (over === hoverInRing) return;
     hoverInRing = over;
     window.__tdHoverRing = over;
-    try { parent.postMessage({ td: 'hover', ring: over }, '*'); } catch (e) {}
+    tdPost({ td: 'hover', ring: over });
   };
   // 鼠标移出窗口后不会再收到 mouse 事件，600ms 无更新即视为离开环带
   setInterval(() => {
     if (hoverInRing && Date.now() - hoverSeenAt > 600) {
       hoverInRing = false;
       window.__tdHoverRing = false;
-      try { parent.postMessage({ td: 'hover', ring: false }, '*'); } catch (e) {}
+      tdPost({ td: 'hover', ring: false });
     }
   }, 250);
 
@@ -358,7 +403,10 @@
       const n = parseInt(m[1], 16);
       return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
     };
-    const ORDER = { 'kimi-desktop': 0, 'deepseek-harness': 1, codex: 2, 'gemini-desktop': 3, 'chatgpt-desktop': 4 };
+    const ORDER = {
+      'kimi-desktop': 0, 'deepseek-harness': 1, codex: 2, 'gemini-desktop': 3,
+      'chatgpt-desktop': 4, 'claude-desktop': 5, anthropic: 6, cursor: 7, cline: 8, ollama: 9,
+    };
     const orderOf = (src) => (ORDER[src] ?? 9);
 
     let lights = [], raf = 0, lastMsg = 0, frames = 0, draws = 0, lastErr = '';
@@ -438,12 +486,15 @@
 
       const c0 = toScreen(cx, cy);
       const z = cam.z, band = (RO - R) * z, n = lights.length;
+      // 跟随动态静默平滑淡出多厂商光晕，避免待机瞬间光斑硬切消失
+      const calmFade = Math.pow(1 - Math.min(1, Math.max(0, window.__tdCalm || 0)), 1.4);
+      if (calmFade < 0.005) { raf = requestAnimationFrame(step); return; }
       for (let i = 0; i < n; i++) {
         const L = lights[i];
         if (L.cur < 0.01) continue;
         const rad = (R + (RO - R) * L.lane) * z;
         const w = Math.max(10, band * (n === 1 ? 0.55 : 0.52 / n));
-        const a = L.cur * (0.55 + 0.45 * Math.sin(now / 1100 + i * 1.7));
+        const a = L.cur * calmFade * (0.55 + 0.45 * Math.sin(now / 1100 + i * 1.7));
         const [r, gg, b] = L.rgb;
         const grd = g.createRadialGradient(c0.x, c0.y, Math.max(1, rad - w), c0.x, c0.y, rad + w);
         grd.addColorStop(0, `rgba(${r},${gg},${b},0)`);
@@ -466,7 +517,7 @@
           d.a += d.s * dt;
           const rr = rad + (d.r - 0.5) * band * 1.35;
           const x = c0.x + Math.cos(d.a) * rr, y = c0.y + Math.sin(d.a) * rr;
-          const al = L.cur * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now / 420 + d.ph)));
+          const al = L.cur * calmFade * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now / 420 + d.ph)));
           g.fillStyle = `rgba(${r},${gg},${b},${(1 * al).toFixed(3)})`;
           g.beginPath(); g.arc(x, y, d.sz, 0, TAU); g.fill();
           g.fillStyle = `rgba(${r},${gg},${b},${(0.34 * al).toFixed(3)})`;
@@ -537,11 +588,32 @@
     fit();
     addEventListener('resize', fit);
     const ripples = [];
+    const pulses = [];
     let raf = 0;
     const LIFE = 1200;
+    const toRgb = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+      if (!m) return null;
+      const n = parseInt(m[1], 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
     window.__tdClick = function (x, y) {
       ripples.push({ x, y, t: performance.now() });
       if (ripples.length > 8) ripples.shift();
+      if (!raf) raf = requestAnimationFrame(step);
+    };
+    window.__tdPulse = function (color, kind) {
+      const c0 = toScreen(cx, cy);
+      const startR = Math.max(20, (R || 80) * (cam.z || 1));
+      const endR = Math.max(startR + 140, (RO || 160) * (cam.z || 1) + 220);
+      pulses.push({
+        x: c0.x, y: c0.y, startR, endR,
+        rgb: toRgb(color) || (kind === 'error' ? [239, 68, 68] : [140, 190, 255]),
+        kind: kind || 'done',
+        t: performance.now(),
+        life: kind === 'error' ? 1400 : 1200,
+      });
+      if (pulses.length > 4) pulses.shift();
       if (!raf) raf = requestAnimationFrame(step);
     };
     function step(now) {
@@ -566,6 +638,21 @@
         g.lineWidth = 0.6 + 2.6 * (1 - p); g.stroke();
         g.beginPath(); g.arc(r.x, r.y, rad * 0.6, 0, Math.PI * 2);
         g.strokeStyle = `rgba(242,239,234,${(a * 0.5).toFixed(3)})`;
+        g.lineWidth = 1; g.stroke();
+      }
+      for (let i = pulses.length - 1; i >= 0; i--) {
+        const u = pulses[i], age = now - u.t;
+        if (age > u.life) { pulses.splice(i, 1); continue; }
+        alive++;
+        const p = age / u.life, ease = 1 - Math.pow(1 - p, 3);
+        const rad = u.startR + ease * (u.endR - u.startR);
+        const a = (1 - p) * (1 - p) * 0.65;
+        const [cr, cg, cb] = u.rgb;
+        g.beginPath(); g.arc(u.x, u.y, rad, 0, Math.PI * 2);
+        g.strokeStyle = `rgba(${cr},${cg},${cb},${a.toFixed(3)})`;
+        g.lineWidth = 1.2 + 3.2 * (1 - p); g.stroke();
+        g.beginPath(); g.arc(u.x, u.y, Math.max(12, rad - 18), 0, Math.PI * 2);
+        g.strokeStyle = `rgba(255,255,255,${(a * 0.4).toFixed(3)})`;
         g.lineWidth = 1; g.stroke();
       }
       if (alive) raf = requestAnimationFrame(step);

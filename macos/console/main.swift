@@ -37,6 +37,26 @@ final class ConsoleNav: NSObject, WKNavigationDelegate {
     func webView(_ wv: WKWebView, didFinish nav: WKNavigation!) { loaded = true }
     func webView(_ wv: WKWebView, didFail nav: WKNavigation!, withError e: Error) { retry(wv) }
     func webView(_ wv: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError e: Error) { retry(wv) }
+    /// 外链白名单（https / 系统设置协议）一律交由系统默认浏览器/系统设置打开，不顶掉控制台页面
+    func webView(_ wv: WKWebView,
+                 decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = navigationAction.request.url {
+            let scheme = (url.scheme ?? "").lowercased()
+            let host = (url.host ?? "").lowercased()
+            if scheme == "x-apple.systempreferences" {
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+            if (scheme == "https" || scheme == "http") && host != "127.0.0.1" && host != "localhost" && host != "::1" {
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+        }
+        decisionHandler(.allow)
+    }
     /// WebContent 进程被系统回收：控制台会停在空白/最后一帧，必须显式重载
     func webViewWebContentProcessDidTerminate(_ wv: WKWebView) {
         loaded = false
@@ -47,15 +67,28 @@ final class ConsoleNav: NSObject, WKNavigationDelegate {
         if loaded { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak wv] in
             guard let self = self, let wv = wv, !self.loaded else { return }
-            wv.load(URLRequest(url: URL(string: CONSOLE_URL)!))
+            wv.load(URLRequest(url: URL(string: CONSOLE_URL)!, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30))
         }
     }
 }
 
-/// 文件选择：WKWebView 默认不会响应 <input type=file>，必须实现 UIDelegate 的
-/// runOpenPanelWith 才会弹出系统选择框（「导入动图」按钮依赖这一条）。
+/// 文件选择与外链新窗口：WKWebView 默认不会响应 <input type=file> 和 target="_blank"，
+/// 必须实现 runOpenPanelWith 与 createWebViewWith。
 final class ConsoleUI: NSObject, WKUIDelegate {
     static let shared = ConsoleUI()
+
+    func webView(_ webView: WKWebView,
+                 createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            let scheme = (url.scheme ?? "").lowercased()
+            if scheme == "https" || scheme == "http" {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        return nil
+    }
 
     func webView(_ webView: WKWebView,
                  runOpenPanelWith parameters: WKOpenPanelParameters,
@@ -106,6 +139,7 @@ window.center()
 window.delegate = winDelegate
 
 let cfg = WKWebViewConfiguration()
+cfg.applicationNameForUserAgent = "ThinkingDesktopConsole/261207"
 let wv = WKWebView(frame: rect, configuration: cfg)
 wv.autoresizingMask = [.width, .height]
 wv.navigationDelegate = ConsoleNav.shared
@@ -113,8 +147,8 @@ wv.uiDelegate = ConsoleUI.shared
 titleObserver.window = window
 wv.addObserver(titleObserver, forKeyPath: "title", options: [.new], context: nil)
 window.contentView = wv
-// 常规应用不驻留壁纸层：控制台是普通窗口，允许系统缓存以降低开销
-wv.load(URLRequest(url: URL(string: CONSOLE_URL)!))
+// 控制台每次打开都向服务端重新取页面，确保拿到最新 td_token Cookie
+wv.load(URLRequest(url: URL(string: CONSOLE_URL)!, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30))
 
 window.makeKeyAndOrderFront(nil)
 app.activate(ignoringOtherApps: true)

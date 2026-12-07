@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { existsSync, statSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { homedir } from "node:os";
+import { homedir, platform } from "node:os";
 
 import { SqlitePollConnector } from "../connectors/sqlite-poll.mjs";
 import { JsonStorePollConnector } from "../connectors/json-store-poll.mjs";
@@ -18,16 +18,36 @@ import { ZstdJsonlPollConnector } from "../connectors/zstd-jsonl-poll.mjs";
 import { FileTailConnector } from "../connectors/file-tail.mjs";
 import { KimiWireConnector } from "../connectors/kimi-wire.mjs";
 import { FolderProbeConnector } from "../connectors/folder-probe.mjs";
-import { summarizeDshLine } from "../connectors/dsh-session.mjs";
+import { ClaudeCodeConnector } from "../connectors/claude-code.mjs";
+import { AntigravityConnector } from "../connectors/antigravity.mjs";
+import { ClineConnector } from "../connectors/cline.mjs";
+import { OllamaConnector } from "../connectors/ollama.mjs";
+import { summarizeDshLine, clearDshContext } from "../connectors/dsh-session.mjs";
 import { mapCodexLogRow } from "../connectors/codex-filter.mjs";
 
 const HOME = homedir();
-const APP_SUPPORT = join(HOME, "Library", "Application Support");
+const IS_WIN = platform() === "win32";
+const APP_SUPPORT = IS_WIN
+  ? (process.env.APPDATA || join(HOME, "AppData", "Roaming"))
+  : join(HOME, "Library", "Application Support");
 const has = (p) => existsSync(p);
 
-// zstd 只在 DSH 会话截流用得到；提前探测，缺了就在启动日志里明确告警
+// zstd 只在 DSH 会话截流用得到；依次探测 Homebrew 绝对路径与 PATH，避免受限终端误报缺失
+export function resolveZstdBin() {
+  const candidates = IS_WIN
+    ? ["zstd"]
+    : ["/opt/homebrew/bin/zstd", "/usr/local/bin/zstd", "zstd"];
+  for (const bin of candidates) {
+    if (bin.includes("/") && !existsSync(bin)) continue;
+    try {
+      if (spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 2000 }).status === 0) return bin;
+    } catch { /* try next */ }
+  }
+  return null;
+}
+
 export function detectZstd() {
-  try { return spawnSync("zstd", ["--version"], { encoding: "utf8" }).status === 0; } catch { return false; }
+  return !!resolveZstdBin();
 }
 
 function newestCodexLog() {
@@ -53,13 +73,15 @@ function assembleCodex(out, { bindings } = {}) {
     source: "codex",
     path: p,
     table: "logs",
+    // 不查询 feedback_log_body：它可能包含会话正文、提示词或本地路径。
+    columns: "id, level, target",
     intervalMs: 2000,
     maxBatch: 8,              // 单轮最多 8 条：日志库很吵，宁少勿刷屏
     mapType: mapCodexLogRow,
+    // 日志正文可能包含提示词、路径或凭证；仅保留事件分类所需的元数据。
     payload: (row) => ({
       level: row.level,
       target: row.target,
-      body: String(row.feedback_log_body ?? "").slice(0, 120),
     }),
   }));
 }
@@ -84,6 +106,7 @@ function assembleKimi(out, { bindings } = {}) {
             conversations: active.length,
             maxUsage: Math.max(...active.map(([, v]) => v.contextUsage)),
             model: active[0][1].model,
+            snapshot: true,
           },
         };
       },
@@ -112,19 +135,18 @@ function assembleKimi(out, { bindings } = {}) {
       summarize: () => ({ type: "thought", payload: { note: "file edit journal updated" } }),
     }));
   }
-  // 真实文本截流：尾随本机会话 wire.jsonl（用户消息/助手输出/上下文压缩全落盘）
-  // 控制台里可以填自定义 sessions 目录（例如把 Kimi 装在别的用户目录）
+  // 会话正文只在用户显式设置 captureText:true 时才读取；普通绑定只收集状态/计量。
   const wireDir = custom || join(
     APP_SUPPORT, "kimi-desktop", "daimon-share", "daimon",
     "runtime", "kimi-code", "home", "sessions",
   );
-  if (has(wireDir)) out.push(new KimiWireConnector({ dir: wireDir }));
+  if (bindings?.["kimi-desktop"]?.captureText === true && has(wireDir)) out.push(new KimiWireConnector({ dir: wireDir }));
 }
 
 function assembleDeepSeek(out, { zstdAvailable, bindings } = {}) {
   const custom = String(bindings?.["deepseek-harness"]?.path || "").trim();
   const dir = custom || join(HOME, ".dsh", "sessions");
-  if (has(dir)) {
+  if (bindings?.["deepseek-harness"]?.captureText === true && has(dir)) {
     if (!zstdAvailable) {
       // 没装 zstd 时轮询会永远拿不到内容，要吵出来而不是静默空转
       console.warn("[deepseek-harness] 未找到 zstd 命令，DSH 会话截流不可用（brew install zstd）");
@@ -132,8 +154,10 @@ function assembleDeepSeek(out, { zstdAvailable, bindings } = {}) {
     out.push(new ZstdJsonlPollConnector({
       source: "deepseek-harness",
       dir,
+      zstdBin: resolveZstdBin() || "zstd",
       // 开源 AI：截流会话文本上墙展示（闭源 AI 无此通道，光环显示预设动画）
       summarize: summarizeDshLine,
+      onEvict: clearDshContext,
       // 服务重启时若会话尾部是一个没有 turn/end 的回合，说明 agent 还在跑：
       // 补一条 running=1，别让壁纸在重启后的第一段长思考/长工具里误判空闲。
       // 只认 10 分钟内还在写的会话，避免把崩溃残留的旧回合唤醒。
@@ -150,16 +174,68 @@ function assembleDeepSeek(out, { zstdAvailable, bindings } = {}) {
   out.push(new ProcessWatchConnector({ source: "deepseek-harness", processName: "DeepSeek Harness" }));
 }
 
-// 闭源端：进程守护 → 启动/退出；活动度（CPU）→ 真实「正在思考/输出」信号；
-// AX 文本由壁纸宿主（App 内）读取后经页面注入 /ingest —— TCC 授权按 App 生效，比 CLI 助手稳定
-function assembleGemini(out, { root }) {
-  out.push(new ProcessWatchConnector({ source: "gemini-desktop", processName: "Gemini" }));
-  out.push(new ProcessActivityConnector({ source: "gemini-desktop", match: "/Gemini.app/", cpuThreshold: 8 }));
+// Gemini 桌面端 & Gemini Antigravity：
+// 1) AntigravityConnector 实时尾随 ~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl，
+//    即使 Gemini.app / agy 仅占 1%–4% CPU 或未授 AX 读屏权限，也能精准感知回合、思考、工具调用与回复完成；
+// 2) ProcessWatchConnector + ProcessActivityConnector 兼顾普通 Gemini 聊天模式（阈值降为 5%）。
+function assembleGemini(out, { bindings } = {}) {
+  const custom = String(bindings?.["gemini-desktop"]?.path || "").trim();
+  const brainDir = custom || join(HOME, ".gemini", "antigravity", "brain");
+  out.push(new AntigravityConnector({
+    source: "gemini-desktop",
+    dir: brainDir,
+    captureText: bindings?.["gemini-desktop"]?.captureText === true,
+  }));
+  out.push(new ProcessWatchConnector({ source: "gemini-desktop", processName: ["Gemini", "Antigravity", "agy"] }));
+  out.push(new ProcessActivityConnector({
+    source: "gemini-desktop",
+    match: IS_WIN ? /(?:Gemini|Antigravity)\.exe/i : /(?:\/Gemini\.app\/|\/Antigravity\.app\/|\/agy\b)/i,
+    cpuThreshold: 5,
+  }));
 }
 
 function assembleChatGPT(out, { root }) {
   out.push(new ProcessWatchConnector({ source: "chatgpt-desktop", processName: "ChatGPT" }));
-  out.push(new ProcessActivityConnector({ source: "chatgpt-desktop", match: "/ChatGPT.app/", cpuThreshold: 8 }));
+  out.push(new ProcessActivityConnector({ source: "chatgpt-desktop", match: platform() === "win32" ? "ChatGPT.exe" : "/ChatGPT.app/", cpuThreshold: 8 }));
+}
+
+function assembleClaudeDesktop(out) {
+  out.push(new ProcessWatchConnector({ source: "claude-desktop", processName: "Claude" }));
+  out.push(new ProcessActivityConnector({ source: "claude-desktop", match: platform() === "win32" ? "Claude.exe" : "/Claude.app/", cpuThreshold: 8 }));
+}
+
+function assembleAnthropic(out, { bindings } = {}) {
+  const custom = String(bindings?.anthropic?.path || "").trim();
+  const dir = custom || join(HOME, ".claude", "projects");
+  if (bindings?.anthropic?.captureText === true && has(dir)) {
+    out.push(new ClaudeCodeConnector({ dir }));
+  }
+  out.push(new ProcessWatchConnector({ source: "anthropic", processName: "claude" }));
+}
+
+function assembleCursor(out) {
+  out.push(new ProcessWatchConnector({ source: "cursor", processName: "Cursor" }));
+  out.push(new ProcessActivityConnector({ source: "cursor", match: platform() === "win32" ? "Cursor.exe" : "/Cursor.app/", cpuThreshold: 12 }));
+}
+
+function assembleCline(out, { bindings } = {}) {
+  const custom = String(bindings?.cline?.path || "").trim();
+  const dirs = custom ? [custom] : [
+    join(APP_SUPPORT, "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks"),
+    join(APP_SUPPORT, "Cursor", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks"),
+    join(APP_SUPPORT, "Code", "User", "globalStorage", "rooveterinaryinc.roo-cline", "tasks"),
+  ];
+  if (bindings?.cline?.captureText === true) {
+    out.push(new ClineConnector({ dirs }));
+  }
+}
+
+function assembleOllama(out, { bindings } = {}) {
+  const custom = String(bindings?.ollama?.path || "").trim();
+  // 控制台目录选择可能填入本地文件夹路径；仅当填入 http(s) 地址时才作为 Ollama API baseUrl
+  const baseUrl = /^https?:\/\//i.test(custom) ? custom : undefined;
+  out.push(new OllamaConnector({ baseUrl }));
+  out.push(new ProcessWatchConnector({ source: "ollama", processName: "ollama" }));
 }
 
 // 开发用：THINKING_DESKTOP_TAIL=<日志文件> 尾随任意日志
@@ -182,6 +258,11 @@ const ASSEMBLERS = [
   ["deepseek-harness", assembleDeepSeek],
   ["gemini-desktop", assembleGemini],
   ["chatgpt-desktop", assembleChatGPT],
+  ["claude-desktop", assembleClaudeDesktop],
+  ["anthropic", assembleAnthropic],
+  ["cursor", assembleCursor],
+  ["cline", assembleCline],
+  ["ollama", assembleOllama],
   ["dev-tail", assembleDevTail],
 ];
 
@@ -189,10 +270,14 @@ const ASSEMBLERS = [
 export function assembleConnectors({ root, zstdAvailable, connectorsOff, bindings = {} }) {
   const out = [];
   if (!connectorsOff) {
-    for (const [, fn] of ASSEMBLERS) fn(out, { root, zstdAvailable, bindings });
+    for (const [source, fn] of ASSEMBLERS) {
+      // 开关是采集许可，不是前端过滤：未明确启用时根本不创建连接器。
+      if (source !== "dev-tail" && bindings?.[source]?.enabled !== true) continue;
+      fn(out, { root, zstdAvailable, bindings });
+    }
     // 自定义客户端：给了文件夹就用通用探针（增量读 *.jsonl/*.log/*.txt）
     for (const [source, b] of Object.entries(bindings || {})) {
-      if (!b?.custom || !b.path) continue;
+      if (!b?.custom || b.enabled !== true || b.captureText !== true || !b.path) continue;
       if (!has(b.path)) { console.warn(`[${source}] 自定义路径不存在，跳过探针: ${b.path}`); continue; }
       out.push(new FolderProbeConnector({ source, dir: b.path }));
     }
