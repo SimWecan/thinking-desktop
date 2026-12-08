@@ -1,3 +1,17 @@
+# v261208 · 2026-12-08（Token 用量输出文件逆向分析引擎 + 本周/7日柱状图账本 + DeepSeek Harness 实时响应修复）
+
+- **控制台 Token 用量消耗逻辑重构（`server/usage-analyzer.mjs`）**：
+  - 彻底替代原先「仅统计服务运行期实时 `token` 事件」的局限，新增零依赖多客户端输出文件分析引擎（纯本机只读、绝不留存或透出对话正文）：
+    - **精确账单字段提取（`exact`）**：原生解析 Antigravity `transcript.jsonl`、DeepSeek Harness `session*.jsonl.zstd`、Kimi `wire.jsonl`（`usage.record`）、Codex `sessions/**/*.jsonl`（`token_count`，自动扣除 `cached_input_tokens` 重复计数并去重快照）、Claude Code `projects/**/*.jsonl`、Cline `ui_messages.json`。
+    - **无账单字段逆向估算（`estimated` / `hybrid`）**：经 280 轮真实多语言样本校准的混合分词启发式 `estimateTokensFromText()` + 逐轮上下文累积模型，可从客户端输出文本/思考内容/工具调用与自定义目录日志逆向推算 `input / cacheRead / output` 大致消耗。
+  - 新增 `GET /stats/usage`、`POST /stats/analyze` 与升级版 `GET /stats/history`（支持单次窗口汇总 **今日 / 本周自然周 / 近 7 日**，文件级 `(mtimeMs, size)` 缓存二次命中 <10ms，支持非破坏性回写 `data/stats-YYYY-MM-DD.json`）。
+  - 控制台概览页升级为结构化 **Token 用量账本**：4 项核心 KPI、今日/本周/近 7 日周期切换、7 日交互柱状图（点击单日下钻明细）、按客户端占比条与方法标签（`精确账单`/`逆向估算`/`混合分析`/`实时采集`）、扫描范围切换与一键「同步重扫」。
+- **修复 DeepSeek Harness 运行时 Thinking Desktop 未响应的 3 个根因**：
+  - `server/connectors.mjs` & `connectors/dsh-session.mjs`：无论是否开启「正文」采集均挂载 `ZstdJsonlPollConnector`（`captureText=false` 时仅发非正文 `thought`/工具/回合/数值 `token`，严守隐私边界）并补充 `ProcessActivityConnector` 兜底（结构化通道活跃时自动去重）。
+  - `connectors/zstd-jsonl-poll.mjs`：区分启动期与运行期，运行期新建会话或续聊超过 2 小时未活跃的旧会话时直接发射启动后的新行（不吞首轮思考，也不回放旧历史）；目录未就绪时自动等待轮询。
+  - `connectors/{antigravity,kimi-wire,claude-code}.mjs` & `server/core/store.mjs`：补齐 Antigravity / Kimi 实时 `token` 事件上报；修复 `status` 1s 限流误杀真实 `token` 用量事件的 bug；新增运行期续聊旧会话时间戳下限过滤（`minTs`），彻底杜绝跨天续聊把历史轮次重复计入今日。
+- **测试**：新增 `test/usage-analyzer.test.mjs` 与 DSH 隐私/续聊回归用例，全量单元测试 **123/123 通过**。
+
 # v261207 · 2026-12-07（版本规范切换 YYMMDD + Thinking Desktop Tools 全家桶 + Gemini Antigravity 原生接入）
 
 - **版本号规范切换为 `YYMMDD`（`v261207`）**：统一 `package.json`、macOS `Info.plist`、Windows `installer.iss` 与前端缓存参数；更新比较器同时兼容 `YYMMDD` 与历史 SemVer。

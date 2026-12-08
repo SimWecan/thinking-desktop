@@ -9,13 +9,15 @@ import { join } from "node:path";
 /** 内置兜底单价（USD / 1M tokens）：input / cacheRead / output */
 export const DEFAULT_PRICING = [
   { match: /ollama/i, input: 0, cacheRead: 0, output: 0 },
+  { match: /deepseek.*(?:reasoner|r1)/i, input: 0.55, cacheRead: 0.14, output: 2.19 },
   { match: /deepseek/i, input: 0.27, cacheRead: 0.07, output: 1.10 },
   { match: /claude.*opus/i, input: 15.0, cacheRead: 1.50, output: 75.0 },
   { match: /claude.*haiku/i, input: 0.80, cacheRead: 0.08, output: 4.0 },
   { match: /claude|anthropic/i, input: 3.0, cacheRead: 0.30, output: 15.0 },
-  { match: /kimi|moonshot/i, input: 0.60, cacheRead: 0.15, output: 2.50 },
+  { match: /kimi|moonshot|k[23]d/i, input: 0.60, cacheRead: 0.15, output: 2.50 },
+  { match: /gemini.*flash/i, input: 0.30, cacheRead: 0.075, output: 2.50 },
   { match: /gemini/i, input: 1.25, cacheRead: 0.31, output: 5.0 },
-  { match: /gpt|codex|o[134]/i, input: 2.50, cacheRead: 1.25, output: 10.0 },
+  { match: /gpt-5|gpt|codex|o[134]/i, input: 2.50, cacheRead: 1.25, output: 10.0 },
 ];
 const FALLBACK_RATE = { input: 1.0, cacheRead: 0.25, output: 4.0 };
 
@@ -74,6 +76,11 @@ export function summarizeUsage(usageMap, customPricing = {}) {
       total: input + cacheRead + output,
       turns,
       estCostUsd: Math.round(cost * 10000) / 10000,
+      ...(u.method ? { method: u.method } : {}),
+      ...(u.exactTurns != null ? { exactTurns: Math.max(0, Number(u.exactTurns) || 0) } : {}),
+      ...(u.estimatedTurns != null ? { estimatedTurns: Math.max(0, Number(u.estimatedTurns) || 0) } : {}),
+      ...(u.filesScanned != null ? { filesScanned: Math.max(0, Number(u.filesScanned) || 0) } : {}),
+      ...(u.origin ? { origin: u.origin } : {}),
     };
   }
 

@@ -420,11 +420,14 @@ export function createStore({ root, fs: fsp }) {
     }
     rolloverDay();
     const notify = trackLive(event);   // 先记回合/工具生命周期：status 限流不能让 turn/end 丢失
-    if (!event.__test && (event.type === "status" || event.type === "token")) {
+    const isUsageToken = event.type === "token"
+      && !event.payload?.snapshot
+      && (event.payload?.input != null || event.payload?.cacheRead != null || event.payload?.output != null);
+    if (!event.__test && (event.type === "status" || (event.type === "token" && !isUsageToken))) {
       const prev = lastQuietAt.get(event.source) || 0;
       if (event.ts - prev < 1000) {
         if (notify) onEvent?.({ source: event.source, session: event.session, type: "notify", ts: event.ts, payload: notify });
-        return;              // 状态类事件 1s 内合并，避免刷屏
+        return;              // 状态/快照类事件 1s 内合并，避免刷屏；真实 usage 计量永不丢弃
       }
       lastQuietAt.set(event.source, event.ts);
     }

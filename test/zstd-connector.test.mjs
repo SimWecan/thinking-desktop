@@ -156,3 +156,20 @@ test("首次解码会扫描整文件的回合标记（尾巴里没有 turn/start
   assert.ok(marker && marker.includes('"turn/start"'), "应记住整文件最后一条回合标记");
   c.stop();
 });
+
+test("运行期续聊旧会话或新建带时间戳会话：只发射启动后的新行，不吞首轮思考也不回放旧历史", opts, async () => {
+  const { root } = setup();
+  const { c, got } = connector(root);
+  await wait(160);
+
+  const dir2 = join(root, "--Users-sim-resume--", "session-resumed");
+  mkdirSync(dir2, { recursive: true });
+  const f2 = join(dir2, "session.v4.jsonl.zstd");
+  appendFrame(f2, { type: "old-turn", time: Date.now() - 86_400_000 });
+  appendFrame(f2, { type: "fresh-turn", time: Date.now() + 50 });
+  await wait(300);
+
+  assert.equal(got.length, 1, "应立即发射启动后的新行，忽略旧历史行");
+  assert.equal(got[0].payload.t, "fresh-turn");
+  c.stop();
+});

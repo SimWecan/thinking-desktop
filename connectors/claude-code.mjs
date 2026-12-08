@@ -71,9 +71,11 @@ export class ClaudeCodeConnector extends Connector {
     this._timer = null;
     this._drainTimer = null;
     this._draining = false;
+    this._startedAt = Date.now();
   }
 
   start() {
+    this._startedAt = Date.now();
     if (!existsSync(this.dir)) {
       console.warn(`[${this.source}] dir not found, waiting: ${this.dir}`);
     }
@@ -108,8 +110,8 @@ export class ClaudeCodeConnector extends Connector {
         if (st.isDirectory()) walk(p, depth + 1);
         else if (extname(n).toLowerCase() === ".jsonl" && now - st.mtimeMs <= this.activeWindowMs) {
           found.add(p);
-          // 首次启动跳到 EOF 不回放历史；运行期新创建的会话从 0 开始读，不丢前 0–20s 思考内容
-          if (!this._files.has(p)) this._files.set(p, { offset: initial ? st.size : 0, mtimeMs: st.mtimeMs });
+          // 首次启动跳到 EOF 不回放历史；运行期新出现或续聊会话从 0 读但过滤启动前旧时间戳，防跨天旧会话刷爆当日统计
+          if (!this._files.has(p)) this._files.set(p, { offset: initial ? st.size : 0, mtimeMs: st.mtimeMs, minTs: initial ? 0 : (this._startedAt - 60_000) });
         }
       }
     };
@@ -140,10 +142,18 @@ export class ClaudeCodeConnector extends Connector {
           }
           state.offset += lastNl + 1;
           for (const line of slice.subarray(0, lastNl).toString("utf8").split("\n")) {
+            if (state.minTs && line.trim()) {
+              try {
+                const rawObj = JSON.parse(line);
+                const ts = rawObj?.timestamp ? Date.parse(rawObj.timestamp) : NaN;
+                if (Number.isFinite(ts) && ts < state.minTs) continue;
+              } catch {}
+            }
             for (const ev of mapClaudeCodeLine(line)) {
               this.emit({ ...ev, session: file });
             }
           }
+          if (state.minTs) state.minTs = 0;
         } catch { /* 忽略瞬时读取错误 */ }
         finally { if (fd !== undefined) closeSync(fd); }
       }

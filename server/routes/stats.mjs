@@ -1,21 +1,79 @@
-/** routes/stats.mjs — 今日统计导出/导入（e2e 测试前后备份还原用）+ 历史用量账本 */
-import { readdirSync, readFileSync } from "node:fs";
+/** routes/stats.mjs — 今日统计导出/导入 + 客户端输出文件逆向 Token 用量分析（今日/本周/近7日）+ 历史账本 */
+import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { summarizeUsage, loadCustomPricing } from "../pricing.mjs";
+import { recentDateKeys, weekStartDayKey, aggregateDaySummaries } from "../usage-analyzer.mjs";
+
+function loadDayStatsFile(root, date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return null;
+  try {
+    return JSON.parse(readFileSync(join(root, "data", `stats-${date}.json`), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 将逆向分析出的每日用量非破坏性同步回 data/stats-YYYY-MM-DD.json：
+ * 保留 totalEvents/tools/sources/tokens，仅当分析总量大于已存用量时更新对应 source。
+ */
+function syncStatsLedger(root, dayResults = []) {
+  const syncedDates = [];
+  for (const day of dayResults) {
+    if (!day || !day.date || !(day.totalTokens > 0)) continue;
+    const existing = loadDayStatsFile(root, day.date) || {
+      date: day.date,
+      totalEvents: 0,
+      tools: {},
+      sources: {},
+      tokens: {},
+      usage: {},
+    };
+    const nextUsage = { ...(existing.usage || {}) };
+    let changed = false;
+    for (const [src, u] of Object.entries(day.bySource || {})) {
+      const prev = nextUsage[src];
+      const prevTot = prev ? ((Number(prev.input) || 0) + (Number(prev.cacheRead) || 0) + (Number(prev.output) || 0)) : 0;
+      const newTot = (Number(u.input) || 0) + (Number(u.cacheRead) || 0) + (Number(u.output) || 0);
+      if (u.origin === "file" || u.origin === "merged" || newTot > prevTot || (newTot > 0 && newTot === prevTot && !prev?.method && u.method)) {
+        const same = prev
+          && prev.input === Math.max(0, Number(u.input) || 0)
+          && prev.cacheRead === Math.max(0, Number(u.cacheRead) || 0)
+          && prev.output === Math.max(0, Number(u.output) || 0)
+          && prev.turns === Math.max(0, Number(u.turns) || 0)
+          && prev.method === u.method;
+        if (!same) {
+          nextUsage[src] = {
+            input: Math.max(0, Number(u.input) || 0),
+            cacheRead: Math.max(0, Number(u.cacheRead) || 0),
+            output: Math.max(0, Number(u.output) || 0),
+            turns: Math.max(0, Number(u.turns) || 0),
+            model: u.model || prev?.model || null,
+            ...(u.method ? { method: u.method } : {}),
+            ...(u.exactTurns != null ? { exactTurns: u.exactTurns } : {}),
+            ...(u.estimatedTurns != null ? { estimatedTurns: u.estimatedTurns } : {}),
+            ...(u.filesScanned != null ? { filesScanned: u.filesScanned } : {}),
+          };
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      try {
+        mkdirSync(join(root, "data"), { recursive: true });
+        writeFileSync(join(root, "data", `stats-${day.date}.json`), JSON.stringify({ ...existing, usage: nextUsage }));
+        syncedDates.push(day.date);
+      } catch { /* 写盘失败不影响响应 */ }
+    }
+  }
+  return syncedDates;
+}
 
 export function register(router, ctx) {
-  const { store, root } = ctx;
+  const { store, root, usageAnalyzer } = ctx;
 
-  router.add("GET", "/stats", ({ res }) => {
-    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify(store.statsSnapshot()));
-  });
-
-  router.add("GET", "/stats/history", ({ res, query }) => {
-    const days = Math.min(30, Math.max(1, parseInt(query.get("days") || "7", 10) || 7));
-    const custom = loadCustomPricing(root);
+  function loadAllStatsMap() {
     const today = store.statsSnapshot();
-    const out = [];
     const map = new Map();
     try {
       for (const f of readdirSync(join(root, "data"))) {
@@ -28,18 +86,98 @@ export function register(router, ctx) {
       }
     } catch {}
     map.set(today.date, today);
-    const dates = [...map.keys()].sort().slice(-days);
-    for (const date of dates) {
-      const d = map.get(date) || {};
-      const sum = summarizeUsage(d.usage || {}, custom);
-      out.push({
-        date,
-        totalEvents: Number(d.totalEvents) || 0,
-        ...sum,
-      });
+    return { today, map };
+  }
+
+  function computeUsage({ date = "", scope = "bound", refresh = false } = {}) {
+    const today = store.statsSnapshot();
+    const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? String(date) : today.date;
+    const saved = targetDate === today.date ? today : (loadDayStatsFile(root, targetDate) || {});
+    const liveUsage = saved.usage || {};
+    if (usageAnalyzer) {
+      return usageAnalyzer.analyze({ date: targetDate, scope, refresh, liveUsage });
     }
+    const custom = loadCustomPricing(root);
+    return {
+      date: targetDate,
+      scope: scope === "all" ? "all" : "bound",
+      analyzedAt: Date.now(),
+      durationMs: 0,
+      totalFilesScanned: 0,
+      ...summarizeUsage(liveUsage, custom),
+    };
+  }
+
+  function computeWindow({ days = 7, scope = "bound", refresh = false, sync = false } = {}) {
+    const { today, map } = loadAllStatsMap();
+    const liveUsageByDate = {};
+    for (const [d, doc] of map.entries()) liveUsageByDate[d] = doc?.usage || {};
+
+    let result;
+    if (usageAnalyzer?.analyzeWindow) {
+      result = usageAnalyzer.analyzeWindow({ days, scope, refresh, liveUsageByDate });
+    } else {
+      const custom = loadCustomPricing(root);
+      const dates = recentDateKeys(days);
+      const weekStart = weekStartDayKey();
+      const dayItems = dates.map((d) => ({
+        date: d,
+        ...summarizeUsage(liveUsageByDate[d] || {}, custom),
+      }));
+      const weekItems = dayItems.filter((x) => x.date >= weekStart);
+      result = {
+        scope: scope === "all" ? "all" : "bound",
+        days: dayItems,
+        today: dayItems[dayItems.length - 1],
+        week: aggregateDaySummaries(weekItems, custom),
+        summary7d: aggregateDaySummaries(dayItems, custom),
+      };
+    }
+
+    const enrichedDays = result.days.map((d) => ({
+      ...d,
+      totalEvents: Number(map.get(d.date)?.totalEvents) || 0,
+    }));
+    const syncedDates = (sync && !usageAnalyzer?.connectorsOff) ? syncStatsLedger(root, enrichedDays) : [];
+    return {
+      ...result,
+      days: enrichedDays,
+      today: enrichedDays[enrichedDays.length - 1] || result.today,
+      syncedDates,
+    };
+  }
+
+  router.add("GET", "/stats", ({ res }) => {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ days: out }));
+    res.end(JSON.stringify(store.statsSnapshot()));
+  });
+
+  router.add("GET", "/stats/usage", ({ res, query }) => {
+    const date = query.get("date") || "";
+    const scope = query.get("scope") === "all" ? "all" : "bound";
+    const refresh = query.get("refresh") === "1" || query.get("refresh") === "true";
+    const result = computeUsage({ date, scope, refresh });
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(result));
+  });
+
+  router.add("POST", "/stats/analyze", async ({ res, readJson }) => {
+    const body = (await readJson()) || {};
+    const scope = body.scope === "all" ? "all" : "bound";
+    const days = Math.min(30, Math.max(1, parseInt(body.days || "7", 10) || 7));
+    const sync = body.sync !== false;
+    const win = computeWindow({ days, scope, refresh: true, sync });
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ ok: true, ...win.today, ...win }));
+  });
+
+  router.add("GET", "/stats/history", ({ res, query }) => {
+    const days = Math.min(30, Math.max(1, parseInt(query.get("days") || "7", 10) || 7));
+    const scope = query.get("scope") === "all" ? "all" : "bound";
+    const refresh = query.get("refresh") === "1" || query.get("refresh") === "true";
+    const win = computeWindow({ days, scope, refresh, sync: false });
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(win));
   });
 
   router.add("POST", "/stats", async ({ res, readJson }) => {

@@ -22,6 +22,19 @@ const I18N = {
     displayMode: "多屏策略", dmAll: "全部屏幕", dmPrimary: "仅主屏省电", dmFollow: "跟随活跃屏",
     runtime: "运行状态", uptime: "运行时长", memMb: "内存 MB", channels: "数据通道",
     load1m: "负载（1 分钟）", cores: "CPU 核心",
+    usageTitle: "TOKEN 用量账本 · 客户端输出文件逆向分析",
+    usageScopeBound: "已绑定客户端", usageScopeAll: "本机全部客户端",
+    usageRescan: "同步重扫", usageRescanning: "同步中…",
+    uPeriodToday: "今日", uPeriodWeek: "本周", uPeriod7d: "近 7 日",
+    uKpiTotal: "今日总消耗", uKpiTotalWeek: "本周总消耗", uKpiTotal7d: "近 7 日总消耗", uKpiTotalDay: "当日总消耗",
+    uKpiInCache: "输入 / 缓存命中", uKpiOut: "输出 Token", uKpiCost: "估算费用 (USD)",
+    uMethodExact: "精确账单", uMethodEstimated: "逆向估算", uMethodHybrid: "混合分析", uMethodLive: "实时采集",
+    uEmptyBound: "已绑定客户端该周期暂无输出文件或用量记录",
+    uEmptyAll: "本机该周期暂无可分析的 AI 客户端输出文件",
+    uTryScanAll: "扫描本机全部客户端",
+    uFootMeta: "已分析 {files} 个输出文件（耗时 {ms}ms）· 更新于 {time} · 点击柱条可查看单日明细，缺失字段按输出/上下文逆向估算",
+    uRowDetail: "输入 {in} · 缓存 {cache}（{hit}%）· 输出 {out}",
+    uRowTurns: "{turns} 轮 · {files} 文件",
     aiChannels: "AI 桌面端通道", thSource: "来源", thChannel: "通道", thStatus: "状态",
     thEvents: "事件", thActivity: "最近活动", loading: "加载中…", noChannels: "暂无通道",
     restartServer: "重启服务", restartWallpaper: "重启壁纸",
@@ -104,6 +117,19 @@ const I18N = {
     displayMode: "Displays", dmAll: "All displays", dmPrimary: "Primary only (eco)", dmFollow: "Follow active",
     runtime: "RUNTIME", uptime: "Uptime", memMb: "Memory MB", channels: "Channels",
     load1m: "Load (1 min)", cores: "CPU cores",
+    usageTitle: "TOKEN USAGE LEDGER · CLIENT OUTPUT REVERSE ANALYSIS",
+    usageScopeBound: "Bound clients", usageScopeAll: "All local clients",
+    usageRescan: "Sync & scan", usageRescanning: "Syncing…",
+    uPeriodToday: "Today", uPeriodWeek: "This Week", uPeriod7d: "7 Days",
+    uKpiTotal: "Today total", uKpiTotalWeek: "This week total", uKpiTotal7d: "7-day total", uKpiTotalDay: "Day total",
+    uKpiInCache: "Input / Cache hit", uKpiOut: "Output tokens", uKpiCost: "Est. cost (USD)",
+    uMethodExact: "Exact", uMethodEstimated: "Reverse est.", uMethodHybrid: "Hybrid", uMethodLive: "Live",
+    uEmptyBound: "No output files or usage recorded for bound clients in this period",
+    uEmptyAll: "No local AI client output files found in this period",
+    uTryScanAll: "Scan all local clients",
+    uFootMeta: "Analyzed {files} output file(s) ({ms}ms) · updated {time} · click any day bar to inspect · missing fields reverse-estimated",
+    uRowDetail: "In {in} · Cache {cache} ({hit}%) · Out {out}",
+    uRowTurns: "{turns} turns · {files} files",
     aiChannels: "AI DESKTOP CHANNELS", thSource: "Source", thChannel: "Channel", thStatus: "Status",
     thEvents: "Events", thActivity: "Last activity", loading: "Loading…", noChannels: "No channels",
     restartServer: "Restart service", restartWallpaper: "Restart wallpaper",
@@ -222,6 +248,7 @@ function applyLang() {
   if (typeof pollAx === "function") pollAx();
   if (typeof renderUpdateState === "function") renderUpdateState();
   if (typeof renderToolsState === "function") renderToolsState();
+  if (typeof renderUsagePanel === "function") renderUsagePanel();
   if (typeof renderBinds === "function") renderBinds();
   if (typeof ringLayout === "function") ringLayout();
   if (typeof fitPreview === "function") fitPreview();

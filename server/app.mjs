@@ -14,7 +14,8 @@ import { createStore } from "./core/store.mjs";
 import { createStreamHub } from "./core/stream-hub.mjs";
 import { AgentRegistry } from "./agents.mjs";
 import { loadUiConfig } from "./config.mjs";
-import { assembleConnectors, detectZstd } from "./connectors.mjs";
+import { assembleConnectors, detectZstd, resolveZstdBin } from "./connectors.mjs";
+import { createUsageAnalyzer } from "./usage-analyzer.mjs";
 import { buildIcons } from "./icons.mjs";
 import { setIdleBackoff } from "../connectors/ps-sample.mjs";
 
@@ -81,9 +82,12 @@ export function start({ root, port }) {
   const store = createStore({ root, fs });
   const hub = createStreamHub();
   const agents = new AgentRegistry(root);
-  const zstdAvailable = detectZstd();
+  const zstdBin = resolveZstdBin();
+  const zstdAvailable = !!zstdBin;
+  const usageAnalyzer = createUsageAnalyzer({ root, agents, zstdBin: zstdBin || "zstd", connectorsOff });
   const connectors = [];
   const startConnectors = () => {
+    usageAnalyzer.clearCache();
     for (const c of connectors) { try { c.stop?.(); } catch {} }
     connectors.splice(0, connectors.length, ...assembleConnectors({ root, zstdAvailable, connectorsOff, bindings: agents.bindings }));
     agents.setConnectedSources(connectors.map((c) => c.source));
@@ -143,7 +147,7 @@ export function start({ root, port }) {
   const router = createRouter({ maxBody: security.MAX_BODY });
   const ctx = {
     root, fs, cookie: security.COOKIE, ingestToken: security.INGEST_TOKEN, version,
-    store, hub, agents, ui, connectors, zstdAvailable, refreshConnectors: startConnectors,
+    store, hub, agents, ui, connectors, zstdAvailable, usageAnalyzer, refreshConnectors: startConnectors,
     cpuPercent: makeCpuPercent(),
   };
   for (const r of ROUTES) r.register(router, ctx);

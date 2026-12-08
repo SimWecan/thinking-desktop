@@ -30,6 +30,7 @@ server/index.mjs   入口：读环境变量 → app.start()（<20 行，不含�
 | `core/security.mjs` | 主令牌（`data/.token`）与只写作用域令牌（`data/.ingest-token`）签发校验、Host（防 DNS rebinding）/Origin（仅对上报端点放行 `chrome-extension://`）校验 | 不读请求体 |
 | `core/http.mjs` | 微型路由器（method + 精确路径 + 前缀通配）、流式限长 JSON 体读取 | 不含任何业务路由 |
 | `routes/*.mjs` | 一个域名一组端点（agents/debug/events/icons/ingest/pages/snapshot/state/stats/stream/system/test/texts/ui/update） | 不持有可变状态 |
+| `usage-analyzer.mjs` | 多客户端输出文件精确/逆向 Token 消耗分析（今日/自然周/近 7 日）、文件级 `(mtimeMs, size)` 缓存与实时账本融合去重 | 绝不留存或透出对话正文 |
 | `platform/index.mjs` | 跨平台进程采样（macOS `ps` / Windows `Get-Process` 增量换算）、重启与白名单外链唤起 | 不含业务逻辑 |
 | `tools/thinking-desktop-tools/` | 零依赖 MCP Server（9 Tools + 3 Resources）、Hook CLI、Agent Skill、客户端配置合并器、Browser Companion（MV3）与 VS Code 扩展 | 独立进程运行，通过回环 HTTP 通信 |
 | `connectors.mjs` | 按本机授权绑定装配 connector（Antigravity/DSH/Kimi/Codex/Claude Code/Cline/Ollama/进程/活动度）；活跃结构化通道自动去重被动 CPU 探测 | 连接器实现仍在 `connectors/` |

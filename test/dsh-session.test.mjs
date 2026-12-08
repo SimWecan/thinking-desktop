@@ -113,3 +113,19 @@ test("多会话并行时按文件路径隔离 request/context（互不覆盖）"
   assert.equal(tokA.payload.window, 100000);
   assert.ok(Math.abs(tokA.payload.pct - 0.25) < 1e-9);
 });
+
+test("captureText=false：仅发 thought 与数值 token，绝不泄露正文内容", () => {
+  const ev = summarizeDshLine(line("assistant/message", {
+    usage: { inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 200 },
+    message: { content: [{ type: "reasoning", text: "这是敏感内部思考内容" }] },
+  }), "", { file: "/tmp/privacy-dsh.zstd", captureText: false });
+  assert.ok(Array.isArray(ev));
+  const th = ev.find((e) => e.type === "thought");
+  const tok = ev.find((e) => e.type === "token");
+  assert.ok(th, "未开启正文采集时仍应发射 thought 信号唤醒壁纸");
+  assert.equal(ev.some((e) => e.type === "text"), false, "绝不发射 text 事件");
+  assert.ok(!JSON.stringify(ev).includes("敏感内部思考内容"));
+  assert.equal(tok.payload.input, 1000);
+  assert.equal(tok.payload.cacheRead, 9000);
+  assert.equal(tok.payload.output, 200);
+});

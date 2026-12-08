@@ -146,32 +146,37 @@ function assembleKimi(out, { bindings } = {}) {
 function assembleDeepSeek(out, { zstdAvailable, bindings } = {}) {
   const custom = String(bindings?.["deepseek-harness"]?.path || "").trim();
   const dir = custom || join(HOME, ".dsh", "sessions");
-  if (bindings?.["deepseek-harness"]?.captureText === true && has(dir)) {
-    if (!zstdAvailable) {
-      // 没装 zstd 时轮询会永远拿不到内容，要吵出来而不是静默空转
-      console.warn("[deepseek-harness] 未找到 zstd 命令，DSH 会话截流不可用（brew install zstd）");
-    }
-    out.push(new ZstdJsonlPollConnector({
-      source: "deepseek-harness",
-      dir,
-      zstdBin: resolveZstdBin() || "zstd",
-      // 开源 AI：截流会话文本上墙展示（闭源 AI 无此通道，光环显示预设动画）
-      summarize: summarizeDshLine,
-      onEvict: clearDshContext,
-      // 服务重启时若会话尾部是一个没有 turn/end 的回合，说明 agent 还在跑：
-      // 补一条 running=1，别让壁纸在重启后的第一段长思考/长工具里误判空闲。
-      // 只认 10 分钟内还在写的会话，避免把崩溃残留的旧回合唤醒。
-      // 首次解码时整文件扫一遍回合标记（只这一次），尾巴里没有也能判断
-      firstSightMarker: /"type":"turn\/(?:start|end)"/,
-      onFirstSight: (_lines, f, lastMarker) => {
-        if (Date.now() - f.mtimeMs > 10 * 60_000) return null;
-        return lastMarker && lastMarker.includes('"turn/start"')
-          ? { type: "status", payload: { running: 1 } }
-          : null;
-      },
-    }));
+  const captureText = bindings?.["deepseek-harness"]?.captureText === true;
+  // 无论是否开启正文采集都挂载结构化会话连接器：
+  // captureText=false 时仅发射回合/工具/数值 token 与非正文 thought 信号，既守住隐私边界又确保壁纸实时响应。
+  if (!zstdAvailable) {
+    // 没装 zstd 时轮询会永远拿不到内容，要吵出来而不是静默空转
+    console.warn("[deepseek-harness] 未找到 zstd 命令，DSH 会话截流不可用（brew install zstd）");
   }
-  out.push(new ProcessWatchConnector({ source: "deepseek-harness", processName: "DeepSeek Harness" }));
+  out.push(new ZstdJsonlPollConnector({
+    source: "deepseek-harness",
+    dir,
+    zstdBin: resolveZstdBin() || "zstd",
+    summarize: (obj, raw, ctx) => summarizeDshLine(obj, raw, { ...ctx, captureText }),
+    onEvict: clearDshContext,
+    // 服务重启时若会话尾部是一个没有 turn/end 的回合，说明 agent 还在跑：
+    // 补一条 running=1，别让壁纸在重启后的第一段长思考/长工具里误判空闲。
+    // 只认 10 分钟内还在写的会话，避免把崩溃残留的旧回合唤醒。
+    // 首次解码时整文件扫一遍回合标记（只这一次），尾巴里没有也能判断
+    firstSightMarker: /"type":"turn\/(?:start|end)"/,
+    onFirstSight: (_lines, f, lastMarker) => {
+      if (Date.now() - f.mtimeMs > 10 * 60_000) return null;
+      return lastMarker && lastMarker.includes('"turn/start"')
+        ? { type: "status", payload: { running: 1 } }
+        : null;
+    },
+  }));
+  out.push(new ProcessWatchConnector({ source: "deepseek-harness", processName: ["DeepSeek Harness", "dsh"] }));
+  out.push(new ProcessActivityConnector({
+    source: "deepseek-harness",
+    match: IS_WIN ? /DeepSeek.*Harness\.exe/i : /\/DeepSeek Harness\.app\//i,
+    cpuThreshold: 8,
+  }));
 }
 
 // Gemini 桌面端 & Gemini Antigravity：

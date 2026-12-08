@@ -214,30 +214,238 @@ if (new URLSearchParams(location.search).get("demo") === "fs") {
   setTimeout(() => openFs({ source: "demo", name: "Demo", path: "~" }, { value: "" }), 900);
 }
 
+const USAGE_SCOPE_KEY = "td.console.usageScope";
+const USAGE_PERIOD_KEY = "td.console.usagePeriod";
+let usageScope = (() => {
+  try { return localStorage.getItem(USAGE_SCOPE_KEY) === "all" ? "all" : "bound"; } catch { return "bound"; }
+})();
+let usagePeriod = (() => {
+  try {
+    const v = localStorage.getItem(USAGE_PERIOD_KEY);
+    return (v === "today" || v === "week" || v === "7d") ? v : "week";
+  } catch { return "week"; }
+})();
+let selectedUsageDate = null;
+
+if ($("usageScope")) {
+  $("usageScope").value = usageScope;
+  $("usageScope").addEventListener("change", (e) => {
+    usageScope = e.target.value === "all" ? "all" : "bound";
+    try { localStorage.setItem(USAGE_SCOPE_KEY, usageScope); } catch {}
+    pollUsage(true);
+  });
+}
+document.querySelectorAll("#usagePeriods button").forEach((b) => {
+  b.classList.toggle("on", b.dataset.period === usagePeriod);
+  b.addEventListener("click", () => {
+    usagePeriod = b.dataset.period || "today";
+    selectedUsageDate = null;
+    try { localStorage.setItem(USAGE_PERIOD_KEY, usagePeriod); } catch {}
+    document.querySelectorAll("#usagePeriods button").forEach((x) => x.classList.toggle("on", x.dataset.period === usagePeriod));
+    renderUsagePanel();
+  });
+});
+
 let lastUsageAt = 0;
-async function pollUsage() {
+let lastUsageData = null;
+
+function fmtTok(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}k`;
+  return String(Math.round(v));
+}
+
+function fmtUsd(n) {
+  const v = Number(n) || 0;
+  if (v === 0) return "$0.00";
+  if (v < 0.01) return `<$0.01`;
+  return `$${v.toFixed(2)}`;
+}
+
+function usageMetaForSource(source) {
+  if (Array.isArray(bindCache)) {
+    const found = bindCache.find((x) => x.source === source);
+    if (found) return { name: found.name || source, color: safeColor(found.color || "#93c5fd") };
+  }
+  const FALLBACK = {
+    "gemini-desktop": { name: "Gemini / Antigravity", color: "#7C6BF2" },
+    "deepseek-harness": { name: "DeepSeek Harness", color: "#3B82F6" },
+    "kimi-desktop": { name: "Kimi Desktop", color: "#E5E7EB" },
+    codex: { name: "Codex", color: "#8B5CF6" },
+    anthropic: { name: "Claude Code", color: "#F59E0B" },
+    cline: { name: "Cline / Roo", color: "#34D399" },
+    ollama: { name: "Ollama", color: "#94A3B8" },
+  };
+  return FALLBACK[source] || { name: source, color: "#93c5fd" };
+}
+
+function renderUsagePanel() {
+  const el = $("usageLine");
+  if (!el) return;
+  const data = lastUsageData;
+  if (!data) return;
+  const days = data.days || [];
+  const today = data.today || days[days.length - 1] || {};
+  const week = data.week || today;
+  const sum7 = data.summary7d || week;
+  const pickedDay = selectedUsageDate ? days.find((d) => d.date === selectedUsageDate) : null;
+  const active = pickedDay || (usagePeriod === "week" ? week : usagePeriod === "7d" ? sum7 : today);
+
+  document.querySelectorAll("#usagePeriods button").forEach((x) => {
+    x.classList.toggle("on", !pickedDay && x.dataset.period === usagePeriod);
+  });
+
+  const hit = Math.round((active.cacheHitRate || 0) * 100);
+  if ($("uTotalLbl")) {
+    $("uTotalLbl").textContent = pickedDay
+      ? `${pickedDay.date.slice(5)} ${t("uKpiTotalDay")}`
+      : usagePeriod === "week" ? t("uKpiTotalWeek")
+      : usagePeriod === "7d" ? t("uKpiTotal7d")
+      : t("uKpiTotal");
+  }
+  if ($("uTotal")) $("uTotal").textContent = active.totalTokens ? fmtTok(active.totalTokens) : "0";
+  if ($("uInCache")) $("uInCache").textContent = active.totalTokens ? `${fmtTok(active.totalInput)} / ${hit}%` : "—";
+  if ($("uOut")) $("uOut").textContent = active.totalTokens ? fmtTok(active.totalOutput) : "0";
+  if ($("uCost")) $("uCost").textContent = active.totalTokens ? `~${fmtUsd(active.estCostUsd)}` : "$0.00";
+
+  if (!today.totalTokens && !week.totalTokens && !sum7.totalTokens) {
+    el.textContent = usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound");
+  } else {
+    el.textContent = LANG === "en"
+      ? `Today: ${fmtTok(today.totalTokens)} (~${fmtUsd(today.estCostUsd)}) · This week (${week.startDate?.slice(5) || "—"}~${week.endDate?.slice(5) || "—"}): ${fmtTok(week.totalTokens)} (~${fmtUsd(week.estCostUsd)}) · 7d: ${fmtTok(sum7.totalTokens)} (~${fmtUsd(sum7.estCostUsd)})`
+      : `今日：${fmtTok(today.totalTokens)}（约 ${fmtUsd(today.estCostUsd)}）· 本周（${week.startDate?.slice(5) || "—"}~${week.endDate?.slice(5) || "—"}）：${fmtTok(week.totalTokens)}（约 ${fmtUsd(week.estCostUsd)}）· 近 7 日：${fmtTok(sum7.totalTokens)}（约 ${fmtUsd(sum7.estCostUsd)}）`;
+  }
+
+  // 7 日柱状图（蓝色高亮本周，白色高亮今日，点击单日可下钻）
+  const barsEl = $("usageBars");
+  if (barsEl && days.length) {
+    const maxDayTok = Math.max(1, ...days.map((d) => Number(d.totalTokens) || 0));
+    const weekStart = week.startDate || "";
+    const todayDate = today.date || "";
+    barsEl.innerHTML = days.map((d) => {
+      const tok = Number(d.totalTokens) || 0;
+      const hPct = tok > 0 ? Math.max(10, Math.round((tok / maxDayTok) * 100)) : 0;
+      const inWeek = weekStart && d.date >= weekStart;
+      const isToday = d.date === todayDate;
+      const isSelected = pickedDay ? d.date === pickedDay.date : (usagePeriod === "today" && isToday);
+      const cls = ["u-day", inWeek ? "in-week" : "", isToday ? "today" : "", isSelected ? "on" : ""].filter(Boolean).join(" ");
+      const tip = `${d.date} · ${fmtTok(tok)} tokens · ~${fmtUsd(d.estCostUsd)}`;
+      return `
+      <div class="${cls}" data-date="${escHtml(d.date)}" title="${escHtml(tip)}">
+        <span class="u-day-val">${tok ? escHtml(fmtTok(tok)) : "0"}</span>
+        <div class="u-day-track"><div class="u-day-fill" style="height:${hPct}%"></div></div>
+        <span class="u-day-lbl">${escHtml(d.date.slice(5))}</span>
+      </div>`;
+    }).join("");
+    barsEl.querySelectorAll(".u-day").forEach((node) => {
+      node.addEventListener("click", () => {
+        const dt = node.dataset.date;
+        selectedUsageDate = (selectedUsageDate === dt) ? null : dt;
+        renderUsagePanel();
+      });
+    });
+  }
+
+  const listEl = $("usageBreakdown");
+  if (listEl) {
+    const rows = Object.entries(active.bySource || {})
+      .map(([source, u]) => ({ source, ...u }))
+      .sort((a, b) => (b.total || 0) - (a.total || 0));
+    if (!rows.length) {
+      const hintBtn = usageScope === "bound"
+        ? ` <button class="mini" id="uSwitchAllBtn" style="margin-left:6px">${escHtml(t("uTryScanAll"))}</button>`
+        : "";
+      listEl.innerHTML = `<div class="note" style="margin:0;padding:4px 2px">${escHtml(usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound"))}${hintBtn}</div>`;
+      $("uSwitchAllBtn")?.addEventListener("click", () => {
+        usageScope = "all";
+        if ($("usageScope")) $("usageScope").value = "all";
+        try { localStorage.setItem(USAGE_SCOPE_KEY, "all"); } catch {}
+        pollUsage(true);
+      });
+    } else {
+      const maxTotal = Math.max(1, rows[0].total || 1);
+      const methodLabel = (m) => m === "exact" ? t("uMethodExact")
+        : m === "estimated" ? t("uMethodEstimated")
+        : m === "hybrid" ? t("uMethodHybrid")
+        : t("uMethodLive");
+      const methodCls = (m) => (m === "exact" || m === "estimated" || m === "hybrid" || m === "live") ? m : "live";
+      listEl.innerHTML = rows.map((r) => {
+        const meta = usageMetaForSource(r.source);
+        const pct = Math.max(3, Math.round(((r.total || 0) / maxTotal) * 100));
+        const pTotal = (r.input || 0) + (r.cacheRead || 0);
+        const rHit = pTotal > 0 ? Math.round(((r.cacheRead || 0) / pTotal) * 100) : 0;
+        const m = r.method || "live";
+        return `
+        <div class="u-row">
+          <div class="u-row-top">
+            <span class="u-dot" style="background:${meta.color}"></span>
+            <span class="u-name">${escHtml(meta.name)}</span>
+            ${r.model ? `<span class="u-model">${escHtml(r.model)}</span>` : ""}
+            <span class="u-tag ${methodCls(m)}">${escHtml(methodLabel(m))}</span>
+            <span class="u-right">
+              <span class="u-total">${escHtml(fmtTok(r.total))}</span>
+              <span class="u-cost">~${escHtml(fmtUsd(r.estCostUsd))}</span>
+            </span>
+          </div>
+          <div class="u-bar"><i style="width:${pct}%;background:${meta.color}"></i></div>
+          <div class="u-row-sub">
+            <span>${escHtml(t("uRowDetail", { in: fmtTok(r.input), cache: fmtTok(r.cacheRead), hit: rHit, out: fmtTok(r.output) }))}</span>
+            <span>${escHtml(t("uRowTurns", { turns: r.turns || 0, files: r.filesScanned || 0 }))}</span>
+          </div>
+        </div>`;
+      }).join("");
+    }
+  }
+
+  const metaEl = $("usageMeta");
+  if (metaEl) {
+    const tm = active.analyzedAt ? new Date(active.analyzedAt).toLocaleTimeString([], { hour12: false }) : "—";
+    metaEl.textContent = t("uFootMeta", {
+      files: active.totalFilesScanned || 0,
+      ms: active.durationMs || 0,
+      time: tm,
+    });
+  }
+}
+
+async function pollUsage(force = false) {
   const now = Date.now();
-  if (now - lastUsageAt < 10000) return;
+  if (!force && now - lastUsageAt < 10000) return;
   lastUsageAt = now;
   const el = $("usageLine");
   if (!el) return;
+  const btn = $("usageRescan");
+  if (force && btn) { btn.disabled = true; btn.textContent = t("usageRescanning"); }
   try {
-    const d = await (await fetch("/stats/history?days=7", { cache: "no-store" })).json();
-    const days = d.days || [];
-    const today = days[days.length - 1] || {};
-    const fmtTok = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n || 0);
-    const hit = Math.round((today.cacheHitRate || 0) * 100);
-    const cost7 = days.reduce((s, x) => s + (Number(x.estCostUsd) || 0), 0);
-    const tok7 = days.reduce((s, x) => s + (Number(x.totalTokens) || 0), 0);
-    if (!today.totalTokens && !tok7) {
-      el.textContent = LANG === "en" ? "Tokens today: — (no usage events yet)" : "今日 Token：—（暂无用量事件）";
-      return;
+    let data;
+    if (force) {
+      let r = await fetch("/stats/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: usageScope, days: 7, sync: true }),
+      });
+      if (r.status === 403) {
+        await fetch("/console", { cache: "no-store" });
+        r = await fetch("/stats/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope: usageScope, days: 7, sync: true }),
+        });
+      }
+      data = r.ok ? await r.json() : null;
     }
-    el.textContent = LANG === "en"
-      ? `Today: ${fmtTok(today.totalTokens)} tok (${hit}% cache · ~$${Number(today.estCostUsd || 0).toFixed(2)}) · 7d: ${fmtTok(tok7)} (~$${cost7.toFixed(2)})`
-      : `今日 Token：${fmtTok(today.totalTokens)}（缓存命中 ${hit}% · 约 $${Number(today.estCostUsd || 0).toFixed(2)}）· 近 7 日：${fmtTok(tok7)}（约 $${cost7.toFixed(2)}）`;
-  } catch {}
+    if (!data) {
+      const qs = new URLSearchParams({ days: "7", scope: usageScope });
+      data = await (await fetch("/stats/history?" + qs.toString(), { cache: "no-store" })).json();
+    }
+    lastUsageData = data;
+    renderUsagePanel();
+  } catch {} finally {
+    if (force && btn) { btn.disabled = false; btn.textContent = t("usageRescan"); }
+  }
 }
+$("usageRescan")?.addEventListener("click", () => pollUsage(true));
 
 let histCache = [];
 async function loadHistory() {

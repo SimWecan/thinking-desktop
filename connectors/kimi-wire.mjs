@@ -40,9 +40,11 @@ export class KimiWireConnector extends Connector {
     /** @type {Map<string, {offset:number, mtimeMs:number}>} */
     this._files = new Map();
     this._lastTextAt = 0;
+    this._startedAt = Date.now();
   }
 
   start() {
+    this._startedAt = Date.now();
     if (!existsSync(this.dir)) {
       console.warn(`[${this.source}] sessions dir not found, waiting: ${this.dir}`);
     }
@@ -77,8 +79,8 @@ export class KimiWireConnector extends Connector {
           try { st = statSync(f); } catch { continue; }
           if (now - st.mtimeMs > this.activeWindowMs) continue;
           found.add(f);
-          // 首次启动跳到 EOF 不回放历史；运行期新建会话从 0 开始读，不漏首段输出
-          if (!this._files.has(f)) this._files.set(f, { offset: initial ? st.size : 0, mtimeMs: st.mtimeMs });
+          // 首次启动跳到 EOF 不回放历史；运行期新建或续聊会话从 0 读但过滤启动前旧时间戳，避免续聊跨天旧会话把历史 usage 重复计入今日
+          if (!this._files.has(f)) this._files.set(f, { offset: initial ? st.size : 0, mtimeMs: st.mtimeMs, minTs: initial ? 0 : (this._startedAt - 60_000) });
         }
       }
     } catch { /* 目录读取失败下次再试 */ }
@@ -112,8 +114,17 @@ export class KimiWireConnector extends Connector {
           }
           state.offset += lastNl + 1;
           for (const line of slice.subarray(0, lastNl).toString("utf8").split("\n")) {
+            if (state.minTs && line.trim()) {
+              try {
+                const rawObj = JSON.parse(line);
+                const tVal = Number(rawObj?.time ?? rawObj?.timestamp);
+                const ts = Number.isFinite(tVal) && tVal > 0 ? (tVal < 1e12 ? tVal * 1000 : tVal) : NaN;
+                if (Number.isFinite(ts) && ts < state.minTs) continue;
+              } catch {}
+            }
             this._handleLine(line, file);
           }
+          if (state.minTs) state.minTs = 0;
         } catch { /* 忽略瞬时读取错误 */ }
         finally { if (fd !== undefined) closeSync(fd); }
       }
@@ -165,8 +176,31 @@ export class KimiWireConnector extends Connector {
         }
         break;
       }
+      case "usage.record": {
+        const u = obj.usage;
+        if (u && typeof u === "object") {
+          const input = Math.max(0, (Number(u.inputOther) || 0) + (Number(u.inputCacheCreation) || 0));
+          const cacheRead = Math.max(0, Number(u.inputCacheRead) || 0);
+          const output = Math.max(0, Number(u.output) || 0);
+          if (input + cacheRead + output > 0) {
+            this.emit({
+              type: "token",
+              payload: {
+                model: obj.model || "kimi",
+                used: input + cacheRead,
+                window: 262144,
+                input,
+                cacheRead,
+                output,
+              },
+              session,
+            });
+          }
+        }
+        break;
+      }
       default:
-        break; // llm.request / usage.record 等心跳与计量行忽略
+        break; // llm.request 等心跳与元数据行忽略
     }
   }
 

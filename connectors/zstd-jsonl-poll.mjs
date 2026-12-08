@@ -64,12 +64,15 @@ export class ZstdJsonlPollConnector extends Connector {
     this._states = new Map();
     this._timer = null;
     this._busy = false;
+    this._initialized = false;
+    this._startedAt = Date.now();
   }
 
   start() {
+    this._startedAt = Date.now();
+    this._initialized = false;
     if (!existsSync(this.dir)) {
-      console.warn(`[${this.source}] dir not found: ${this.dir}`);
-      return;
+      console.warn(`[${this.source}] dir not found yet, waiting: ${this.dir}`);
     }
     this._poll(); // 首次轮询只登记偏移量，不回放历史（解码是流式的，见 _decodeTail）
     this._timer = setInterval(() => this._poll(), this.intervalMs);
@@ -183,10 +186,27 @@ export class ZstdJsonlPollConnector extends Connector {
         }
         const decodedAt = Date.now();
         if (!st) {
-          // 首次见到：只登记偏移量，跳过历史内容（含服务重启前已存在的会话）。
-          // onFirstSight 允许适配器从尾巴里恢复「进行中的回合」（服务重启时不至于丢状态）。
           this._states.set(f.path, { seen: total, size: f.size, mtimeMs: f.mtimeMs, lastDecodeAt: decodedAt });
-          if (this.onFirstSight) {
+          // 启动后的运行期：若有新会话创建或超过 2h 未活跃的旧会话被续聊，
+          // 仅发射「时间戳 >= 服务启动时间」的新行（不回放旧历史，也不吞掉首轮思考）。
+          let emittedLive = false;
+          if (this._initialized) {
+            for (const line of lines.slice(-this.maxBurst)) {
+              let obj = null;
+              try { obj = JSON.parse(line); } catch { continue; }
+              const ts = Number(obj?.time);
+              if (!Number.isFinite(ts) || ts < this._startedAt) continue;
+              let summary = null;
+              try { summary = this.summarize(obj, line, { file: f.path }); } catch { summary = null; }
+              if (Array.isArray(summary)) {
+                for (const s of summary) if (s) { this.emit({ session: f.path, ...s }); emittedLive = true; }
+              } else if (summary) {
+                this.emit({ session: f.path, ...summary });
+                emittedLive = true;
+              }
+            }
+          }
+          if (!emittedLive && this.onFirstSight) {
             try {
               const ev = this.onFirstSight(lines, f, lastMarker);
               if (ev) this.emit({ session: f.path, ...ev });
@@ -214,6 +234,7 @@ export class ZstdJsonlPollConnector extends Connector {
         }
       }
     } finally {
+      this._initialized = true;
       this._busy = false;
     }
   }

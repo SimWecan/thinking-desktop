@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thinking Desktop — 控制台</title>
-<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261207">
-<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261207">
+<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261208">
+<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261208">
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
   :root {
@@ -107,10 +107,85 @@
   .tile span { color: var(--faint); font-size: 10px; letter-spacing: 1.5px; }
 
   .usage-card {
-    margin-top: 10px; border: 1px solid var(--line); background: var(--panel);
-    padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-top: 8px; border: 1px solid var(--line); background: var(--panel);
+    padding: 11px 12px; display: flex; flex-direction: column; gap: 10px;
   }
-  .usage-card .note { margin: 0; color: var(--dim); font-size: 11px; }
+  .usage-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .usage-summary { color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .usage-ops { display: flex; align-items: center; gap: 6px; }
+  .usage-ops select {
+    background: #0c0d11; color: var(--dim); border: 1px solid var(--line);
+    font: inherit; font-size: 10px; padding: 2px 6px; cursor: pointer;
+  }
+  .usage-periods {
+    display: inline-flex; border: 1px solid var(--line); background: rgba(255,255,255,.015);
+  }
+  .usage-periods button {
+    border: 0; background: transparent; color: var(--faint); cursor: pointer;
+    font: inherit; font-size: 10px; padding: 2px 8px; letter-spacing: .5px;
+  }
+  .usage-periods button:hover { color: var(--paper); }
+  .usage-periods button.on { background: var(--paper); color: #000; }
+  .usage-periods button + button { border-left: 1px solid var(--line); }
+  .usage-bars {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;
+    padding: 6px 8px; border: 1px solid var(--line); background: rgba(255,255,255,.012);
+  }
+  .u-day {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    cursor: pointer; padding: 3px 2px; border: 1px solid transparent; border-radius: 3px;
+    transition: border-color .15s, background .15s;
+  }
+  .u-day:hover { background: rgba(255,255,255,.04); border-color: var(--line); }
+  .u-day.on { background: rgba(125,211,252,.08); border-color: rgba(125,211,252,.45); }
+  .u-day-val { font-size: 9px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .u-day-track {
+    width: 100%; max-width: 24px; height: 28px; display: flex; align-items: flex-end;
+    background: rgba(255,255,255,.05); border-radius: 2px; overflow: hidden;
+  }
+  .u-day-fill { width: 100%; border-radius: 2px 2px 0 0; background: rgba(148,163,184,.55); }
+  .u-day.in-week .u-day-fill { background: rgba(125,211,252,.82); }
+  .u-day.today .u-day-fill { background: #ffffff; }
+  .u-day-lbl { font-size: 9px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .u-day.today .u-day-lbl { color: var(--paper); }
+  .usage-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  @media (max-width: 720px) { .usage-kpis { grid-template-columns: repeat(2, 1fr); } }
+  .u-kpi {
+    border: 1px solid var(--line); background: rgba(255,255,255,.018); padding: 7px 9px;
+  }
+  .u-kpi b { display: block; font-size: 15px; font-weight: 500; color: var(--paper); font-variant-numeric: tabular-nums; }
+  .u-kpi span { color: var(--faint); font-size: 9px; letter-spacing: 1px; }
+  .usage-list { display: flex; flex-direction: column; gap: 6px; }
+  .u-row {
+    border: 1px solid var(--line); background: rgba(255,255,255,.015);
+    padding: 7px 9px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .u-row-top {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px;
+  }
+  .u-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .u-name { color: var(--paper); font-weight: 500; }
+  .u-model { color: var(--faint); font-size: 10px; }
+  .u-tag {
+    font-size: 9px; padding: 0 5px; border-radius: 3px; letter-spacing: .5px;
+    border: 1px solid var(--line-2); color: var(--dim);
+  }
+  .u-tag.exact { border-color: rgba(52,211,153,.45); color: #6ee7b7; background: rgba(16,185,129,.08); }
+  .u-tag.estimated { border-color: rgba(251,191,36,.45); color: #fcd34d; background: rgba(245,158,11,.08); }
+  .u-tag.hybrid { border-color: rgba(125,211,252,.45); color: #7dd3fc; background: rgba(56,189,248,.08); }
+  .u-tag.live { border-color: rgba(196,181,253,.45); color: #c4b5fd; background: rgba(139,92,246,.08); }
+  .u-right { margin-left: auto; display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+  .u-total { color: var(--paper); font-weight: 500; }
+  .u-cost { color: var(--dim); font-size: 10px; }
+  .u-bar { height: 3px; background: rgba(255,255,255,.07); overflow: hidden; border-radius: 2px; }
+  .u-bar > i { display: block; height: 100%; border-radius: 2px; opacity: .85; }
+  .u-row-sub {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums;
+  }
+  .usage-foot { color: var(--faint); font-size: 10px; letter-spacing: .5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 
   /* ---------- 通道与绑定 ---------- */
   table.ch { width: 100%; border-collapse: collapse; font-size: 11px; }
@@ -236,7 +311,7 @@
 <body>
 
 <header>
-  <img class="logo" src="/icon/thinking-desktop.svg?v=261207" alt="">
+  <img class="logo" src="/icon/thinking-desktop.svg?v=261208" alt="">
   <div class="tt">THINKING DESKTOP <span class="thin" data-i18n="consoleSuffix">· 控制台</span></div>
   <span class="ver" id="ver">—</span>
   <span class="ver" id="verUpdate" style="display:none;cursor:pointer;color:#7dd3fc;border-color:rgba(125,211,252,.4)"></span>
@@ -317,8 +392,33 @@
           <div class="tile"><b id="cores">—</b><span data-i18n="cores">CPU 核心</span></div>
         </div>
         <canvas id="cpuSpark" height="34" style="width:100%;display:block;margin-top:10px"></canvas>
-        <div class="usage-card">
-          <div class="note" id="usageLine">—</div>
+
+        <h2 class="sec" data-i18n="usageTitle">TOKEN 用量账本 · 客户端输出文件逆向分析</h2>
+        <div class="usage-card" id="usageCard">
+          <div class="usage-head">
+            <div class="usage-summary" id="usageLine">—</div>
+            <div class="usage-ops">
+              <div class="usage-periods" id="usagePeriods" role="tablist">
+                <button type="button" data-period="today" class="on" data-i18n="uPeriodToday">今日</button>
+                <button type="button" data-period="week" data-i18n="uPeriodWeek">本周</button>
+                <button type="button" data-period="7d" data-i18n="uPeriod7d">近 7 日</button>
+              </div>
+              <select id="usageScope" aria-label="Usage scan scope">
+                <option value="bound" data-i18n="usageScopeBound">已绑定客户端</option>
+                <option value="all" data-i18n="usageScopeAll">本机全部客户端</option>
+              </select>
+              <button class="btn ghost" id="usageRescan" style="padding:2px 9px;font-size:10px" data-i18n="usageRescan">同步重扫</button>
+            </div>
+          </div>
+          <div class="usage-kpis" id="usageKpis">
+            <div class="u-kpi"><b id="uTotal">—</b><span id="uTotalLbl" data-i18n="uKpiTotal">今日总消耗</span></div>
+            <div class="u-kpi"><b id="uInCache">—</b><span data-i18n="uKpiInCache">输入 / 缓存命中</span></div>
+            <div class="u-kpi"><b id="uOut">—</b><span data-i18n="uKpiOut">输出 Token</span></div>
+            <div class="u-kpi"><b id="uCost">—</b><span data-i18n="uKpiCost">估算费用 (USD)</span></div>
+          </div>
+          <div class="usage-bars" id="usageBars" aria-label="7-day token chart"></div>
+          <div id="usageBreakdown" class="usage-list"></div>
+          <div class="usage-foot" id="usageMeta"></div>
         </div>
       </div>
 
@@ -443,11 +543,11 @@
   </div>
 </div>
 
-<script src="/lib/ring-geom.js?v=261207"></script>
-<script src="/lib/color.js?v=261207"></script>
-<script src="/console/i18n.js?v=261207"></script>
-<script src="/console/preview.js?v=261207"></script>
-<script src="/console/clients.js?v=261207"></script>
-<script src="/console/main.js?v=261207"></script>
+<script src="/lib/ring-geom.js?v=261208"></script>
+<script src="/lib/color.js?v=261208"></script>
+<script src="/console/i18n.js?v=261208"></script>
+<script src="/console/preview.js?v=261208"></script>
+<script src="/console/clients.js?v=261208"></script>
+<script src="/console/main.js?v=261208"></script>
 </body>
 </html>

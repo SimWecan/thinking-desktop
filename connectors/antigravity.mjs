@@ -71,6 +71,26 @@ export function mapAntigravityLine(line, { captureText = false, sessionId = "" }
       }
     }
 
+    // 数值型 token 用量不含对话正文，始终安全上报供实时账本与上下文占用统计
+    if (obj.input_tokens != null || obj.cache_read_tokens != null || obj.output_tokens != null) {
+      const input = Math.max(0, Number(obj.input_tokens) || 0);
+      const cacheRead = Math.max(0, Number(obj.cache_read_tokens) || 0);
+      const output = Math.max(0, Number(obj.output_tokens) || 0);
+      if (input + cacheRead + output > 0) {
+        out.push({
+          type: "token",
+          payload: {
+            model: obj.model || "gemini-antigravity",
+            used: input + cacheRead,
+            window: 1_000_000,
+            input,
+            cacheRead,
+            output,
+          },
+        });
+      }
+    }
+
     // 无后续工具调用且状态为 DONE → 本轮回答结束，立即解除 busy 以便壁纸平滑进入静默
     if (tools.length === 0 && status === "DONE" && (content.length > 0 || thinking.length > 0)) {
       out.push({ type: "status", payload: { running: 0, sessionId } });
@@ -140,9 +160,11 @@ export class AntigravityConnector extends Connector {
     this._timer = null;
     this._drainTimer = null;
     this._draining = false;
+    this._startedAt = Date.now();
   }
 
   start() {
+    this._startedAt = Date.now();
     if (!existsSync(this.dir)) {
       console.log(`[${this.source}] antigravity dir not found yet, waiting: ${this.dir}`);
     }
@@ -192,8 +214,8 @@ export class AntigravityConnector extends Connector {
       if (!st.isFile() || now - st.mtimeMs > this.activeWindowMs) continue;
       found.add(file);
       if (!this._files.has(file)) {
-        // 启动时跳到 EOF 避免回放历史；运行期新建的会话从 0 开始读不丢首条思考
-        this._files.set(file, { offset: initial ? st.size : 0, sessionId, mtimeMs: st.mtimeMs });
+        // 启动时跳到 EOF 避免回放历史；运行期新出现或被续聊的会话从 0 读但过滤旧时间戳，防止续聊跨天旧会话刷爆当日统计
+        this._files.set(file, { offset: initial ? st.size : 0, sessionId, mtimeMs: st.mtimeMs, minTs: initial ? 0 : (this._startedAt - 60_000) });
         if (initial && now - st.mtimeMs < 30_000 && st.size > 0 && tailLooksActive(file, st.size)) {
           this.emit({ type: "status", payload: { running: 1, sessionId }, session: sessionId });
         }
@@ -227,10 +249,18 @@ export class AntigravityConnector extends Connector {
           }
           state.offset += lastNl + 1;
           for (const line of slice.subarray(0, lastNl).toString("utf8").split("\n")) {
+            if (state.minTs && line.trim()) {
+              try {
+                const rawObj = JSON.parse(line);
+                const ts = rawObj?.created_at ? Date.parse(rawObj.created_at) : NaN;
+                if (Number.isFinite(ts) && ts < state.minTs) continue;
+              } catch {}
+            }
             for (const ev of mapAntigravityLine(line, { captureText: this.captureText, sessionId: state.sessionId })) {
               this.emit({ ...ev, session: state.sessionId });
             }
           }
+          if (state.minTs) state.minTs = 0; // 首轮追平后解除过滤，后续均为实时增量行
         } catch { /* 忽略瞬时读取错误 */ }
         finally { if (fd !== undefined) closeSync(fd); }
       }
