@@ -27,6 +27,7 @@ export const UI_DEFAULTS = Object.freeze({
   visualPreset: "halo",
   displayMode: "all",
   wallpaperEnabled: true,
+  guideDismissedVersion: "",
   ring: { x: 0.5, y: 0.5, scale: 0.30 },   // 圆环中心（归一化）与半径缩放：控制台可拖拽/缩放
 });
 
@@ -34,6 +35,8 @@ const clamp = (v, lo, hi, d) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
 };
+
+const normVersion = (v) => String(v || "").trim().replace(/^v/i, "").replace(/[^0-9a-zA-Z._-]/g, "").slice(0, 32);
 
 /** @param {any} raw @returns {typeof UI_DEFAULTS} */
 export function normalizeUiConfig(raw) {
@@ -53,6 +56,7 @@ export function normalizeUiConfig(raw) {
     visualPreset: ["halo", "pulse", "matrix", "ambient"].includes(r.visualPreset) ? r.visualPreset : UI_DEFAULTS.visualPreset,
     displayMode: ["all", "primary", "follow-active"].includes(r.displayMode) ? r.displayMode : UI_DEFAULTS.displayMode,
     wallpaperEnabled: r.wallpaperEnabled !== false,
+    guideDismissedVersion: normVersion(r.guideDismissedVersion),
     ring: {
       x: clamp(r.ring?.x, -0.5, 1.5, UI_DEFAULTS.ring.x),
       y: clamp(r.ring?.y, -0.5, 1.5, UI_DEFAULTS.ring.y),

@@ -125,6 +125,28 @@ const I18N = {
     cannotRead: "无法读取：{p}", emptyFolder: "（空文件夹）", browseFrom: "从哪个路径开始浏览？",
     histTitle: "思考流回溯", histAllSrc: "全部来源", histAllDates: "全部日期",
     histSearchPh: "搜索文本或工作区…", histQueryBtn: "查询", histExportBtn: "导出", histEmpty: "暂无思考流记录",
+    guideSecTitle: "使用指南 · 快速配置",
+    guideOpenBtn: "查看使用指南",
+    guideStatusAuto: "打开软件时自动弹出；浏览后可勾选「下次更新前不再弹出」",
+    guideStatusMuted: "已设为 v{v} 下次更新前不再自动弹出（可随时点击左侧按钮重新查看）",
+    guideKicker: "QUICK START · 使用指南",
+    guideTitle: "欢迎使用 Thinking Desktop — 4 步完成配置",
+    guideLead: "遵循本地优先与隐私优先原则：所有服务仅运行在 127.0.0.1，首次使用按下方步骤勾选需要接入的 AI 即可立即生效。后续可随时在「系统 · 集成」中重新打开本指南。",
+    guideS1Title: "接入本机 AI 客户端（通道 · 客户端）",
+    guideS1Desc: "前往「通道 · 客户端」勾选启用已安装的 AI（支持 DeepSeek Harness、Kimi Desktop、Gemini 普通聊天、Antigravity Agent、Codex、Claude Code、Cline、Ollama 及自定义客户端）。",
+    guideS1Tip: "隐私提示：默认仅采集工作状态与 Token 用量，勾选「正文」后才会读取思考文本；Gemini 普通聊天与 Antigravity 已拆分为双通道独立统计。",
+    guideGoClients: "前往「通道 · 客户端」配置 →",
+    guideS2Title: "调整壁纸布局或切换省电模式（概览 · 预览）",
+    guideS2Desc: "在「概览 · 预览」中可直接拖拽圆环定位、滚轮缩放、切换视觉预设与多屏策略；点击顶栏「壁纸：开 / 关」可随时关闭壁纸释放 GPU 与内存，仅保留文本回溯与 Token 账本。",
+    guideGoOverview: "查看「概览 · 预览」→",
+    guideS3Title: "同步 Token 用量账本与设置单价币种",
+    guideS3Desc: "「概览 · 预览」底部的 Token 账本自动从客户端本地输出文件逆向分析今日 / 本周 / 近 7 日消耗；在「系统 · 集成」可切换 $ USD / ¥ 人民币并自定义各 AI 每百万 Token 单价。",
+    guideGoPricing: "设置单价与币种 →",
+    guideS4Title: "可选进阶：MCP 插件、Claude Hooks 与 AX 读屏",
+    guideS4Desc: "在「系统 · 集成」可一键复制或写入 Thinking Desktop Tools（MCP / Hooks）实现多 Agent 协作树与待确认提醒；如需读取闭源桌面端正文，可按提示开启 macOS 辅助功能（AX）授权。",
+    guideGoSystem: "打开「系统 · 集成」→",
+    guideDontShow: "下次更新前不再弹出",
+    guideStartBtn: "完成并关闭",
   },
   en: {
     consoleSuffix: "· CONSOLE",
@@ -241,6 +263,28 @@ const I18N = {
     cannotRead: "Cannot read: {p}", emptyFolder: "(empty folder)", browseFrom: "Browse from which path?",
     histTitle: "THOUGHT HISTORY", histAllSrc: "All sources", histAllDates: "All dates",
     histSearchPh: "Search text or workspace…", histQueryBtn: "Search", histExportBtn: "Export", histEmpty: "No thought records yet",
+    guideSecTitle: "USER GUIDE · QUICK SETUP",
+    guideOpenBtn: "Open User Guide",
+    guideStatusAuto: "Shown automatically on launch; check “Don’t show until next update” before closing",
+    guideStatusMuted: "Muted until the next update after v{v} (click the button to open anytime)",
+    guideKicker: "QUICK START · USER GUIDE",
+    guideTitle: "Welcome to Thinking Desktop — 4-Step Setup",
+    guideLead: "Local-first & privacy-first: everything runs on 127.0.0.1. Enable the AI clients you use below to get started immediately. You can reopen this guide anytime under System.",
+    guideS1Title: "Connect Your Local AI Clients (Channels · Clients)",
+    guideS1Desc: "Open Channels · Clients to enable installed AI apps (DeepSeek Harness, Kimi Desktop, Gemini Chat, Antigravity Agent, Codex, Claude Code, Cline, Ollama, or custom folders).",
+    guideS1Tip: "Privacy tip: status & token usage only by default; check Text to read thought logs. Gemini Chat and Antigravity run as two independent channels.",
+    guideGoClients: "Open Channels · Clients →",
+    guideS2Title: "Customize Wallpaper Layout or Eco Mode (Overview)",
+    guideS2Desc: "Drag the ring to reposition, scroll to zoom, or pick visual presets in Overview. Use Wallpaper: ON/OFF in the top bar anytime to free GPU/RAM while keeping thought history & token ledger active.",
+    guideGoOverview: "Go to Overview →",
+    guideS3Title: "Sync Token Ledger & Configure Pricing",
+    guideS3Desc: "The Token Ledger analyzes local client output files for Today / This Week / Last 7 Days. Switch between $ USD and ¥ CNY and set custom per-1M rates under System.",
+    guideGoPricing: "Configure Pricing & Currency →",
+    guideS4Title: "Optional: MCP Tools, Claude Hooks & AX Reader",
+    guideS4Desc: "Under System, copy or install Thinking Desktop Tools (MCP / Hooks) for multi-agent trees and waiting-input alerts, or grant macOS Accessibility (AX) for closed-source desktop text.",
+    guideGoSystem: "Open System Tab →",
+    guideDontShow: "Don’t show again until next update",
+    guideStartBtn: "Done & Close",
   },
 };
 
@@ -293,6 +337,7 @@ function applyLang() {
   if (typeof renderUsagePanel === "function") renderUsagePanel();
   if (typeof renderPricingPanel === "function") renderPricingPanel();
   if (typeof renderWallpaperToggle === "function") renderWallpaperToggle();
+  if (typeof renderGuideStatus === "function") renderGuideStatus();
   if (typeof renderBinds === "function") renderBinds();
   if (typeof ringLayout === "function") ringLayout();
   if (typeof fitPreview === "function") fitPreview();

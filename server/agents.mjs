@@ -14,7 +14,8 @@ const APP_SUPPORT = join(HOME, "Library", "Application Support");
 export const VENDOR_PRESETS = {
   "deepseek-harness": { name: "DeepSeek Harness", short: "DS", color: "#1E3A8A", anim: "sonar" },   // 深蓝 · 深潜声呐
   "kimi-desktop":     { name: "Kimi",           short: "K",  color: "#FFFFFF", anim: "moon" },    // 白 · 双星流迹
-  "gemini-desktop":   { name: "Gemini",         short: "G",  color: "#7C6BF2", anim: "prism" },   // 蓝紫 · 棱镜脉动
+  "gemini-desktop":   { name: "Gemini",         short: "G",  color: "#7C6BF2", anim: "prism" },   // 蓝紫 · 棱镜脉动（普通聊天模式）
+  "antigravity":      { name: "Antigravity",    short: "AG", color: "#4F8EF7", anim: "prism", icon: "gemini-desktop" }, // 天蓝 · Antigravity Agent 模式
   "chatgpt-desktop":  { name: "ChatGPT",        short: "C",  color: "#8B5CF6", anim: "knot" },    // 紫 · 环形流光
   "claude-desktop":   { name: "Claude",         short: "Cl", color: "#D97757", anim: "asterisk" },
   "codex":            { name: "Codex",          short: "Cx", color: "#8B5CF6", anim: "term", icon: "chatgpt-desktop" },   // 紫 · 终端脉冲
@@ -35,9 +36,11 @@ const MAC_DETECT = {
     () => "/Applications/Kimi.app",
   ],
   "gemini-desktop": [
-    () => join(HOME, ".gemini", "antigravity", "brain"),
     () => join(APP_SUPPORT, "com.google.GeminiMacOS"),
     () => "/Applications/Gemini.app",
+  ],
+  "antigravity": [
+    () => join(HOME, ".gemini", "antigravity", "brain"),
     () => "/Applications/Antigravity.app",
   ],
   "chatgpt-desktop": [
@@ -72,8 +75,10 @@ const MAC_DETECT = {
 const WINDOWS_DETECT = {
   "chatgpt-desktop": [() => join(process.env.LOCALAPPDATA || "", "ChatGPT", "ChatGPT.exe")],
   "gemini-desktop": [
-    () => join(HOME, ".gemini", "antigravity", "brain"),
     () => join(process.env.LOCALAPPDATA || "", "Programs", "Gemini", "Gemini.exe"),
+  ],
+  "antigravity": [
+    () => join(HOME, ".gemini", "antigravity", "brain"),
     () => join(process.env.LOCALAPPDATA || "", "Programs", "Antigravity", "Antigravity.exe"),
   ],
   "kimi-desktop": [() => join(process.env.LOCALAPPDATA || "", "Kimi", "Kimi.exe")],

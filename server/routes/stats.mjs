@@ -40,6 +40,11 @@ function syncStatsLedger(root, dayResults = []) {
     };
     const nextUsage = { ...(existing.usage || {}) };
     let changed = false;
+    // 若已切换为独立 antigravity 通道，清理旧 stats 文件中重复归在 gemini-desktop 下的 gemini-antigravity 历史项
+    if (day.bySource?.antigravity && nextUsage["gemini-desktop"]?.model === "gemini-antigravity" && !day.bySource["gemini-desktop"]) {
+      delete nextUsage["gemini-desktop"];
+      changed = true;
+    }
     for (const [src, u] of Object.entries(day.bySource || {})) {
       const prev = nextUsage[src];
       const prevTot = prev ? ((Number(prev.input) || 0) + (Number(prev.cacheRead) || 0) + (Number(prev.output) || 0)) : 0;

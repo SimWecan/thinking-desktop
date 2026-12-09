@@ -329,6 +329,75 @@
   #fsList div { padding: 4px 8px; font-size: 11px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
   #fsList div:hover { background: rgba(255,255,255,.06); }
 
+  /* ---------- 使用指南弹窗 ---------- */
+  .guide-pop {
+    position: fixed; inset: 0; display: none; place-items: center; padding: 18px;
+    background: rgba(5,6,10,.76); backdrop-filter: blur(6px); z-index: 30;
+  }
+  .guide-pop.show { display: grid; }
+  .guide-box {
+    width: min(640px, 100%); max-height: 86vh; display: flex; flex-direction: column;
+    background: var(--panel); border: 1px solid var(--line-2);
+    box-shadow: 0 24px 64px rgba(0,0,0,.65);
+  }
+  .guide-head {
+    flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 18px; border-bottom: 1px solid var(--line);
+    background: rgba(255,255,255,.025);
+  }
+  .guide-title-wrap { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .guide-kicker {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 9px; letter-spacing: 2px; color: #7dd3fc; text-transform: uppercase;
+  }
+  .guide-kicker .g-ver {
+    padding: 0 6px; border: 1px solid rgba(125,211,252,.38); border-radius: 3px;
+    color: var(--paper); font-variant-numeric: tabular-nums;
+  }
+  .guide-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--paper); letter-spacing: .5px; }
+  .guide-x {
+    background: none; border: 1px solid var(--line); color: var(--dim);
+    width: 26px; height: 26px; cursor: pointer; font-size: 14px; line-height: 1;
+    display: grid; place-items: center; flex: none;
+  }
+  .guide-x:hover { color: var(--paper); border-color: var(--line-2); }
+  .guide-body {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .guide-lead { margin: 0 0 2px; font-size: 11px; color: var(--dim); line-height: 1.65; }
+  .guide-steps { display: flex; flex-direction: column; gap: 8px; }
+  .g-step {
+    border: 1px solid var(--line); background: rgba(255,255,255,.018);
+    padding: 11px 13px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .g-step-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .g-num {
+    font-size: 10px; font-weight: 600; letter-spacing: 1px; color: #7dd3fc;
+    border: 1px solid rgba(125,211,252,.35); background: rgba(56,189,248,.08);
+    padding: 1px 6px; border-radius: 3px; font-variant-numeric: tabular-nums;
+  }
+  .g-step-top b { font-size: 12px; font-weight: 500; color: var(--paper); }
+  .g-step p { margin: 0; font-size: 11px; color: var(--dim); line-height: 1.65; }
+  .g-step .g-tip {
+    font-size: 10px; color: var(--faint); padding-left: 8px;
+    border-left: 2px solid var(--line-2); line-height: 1.55;
+  }
+  .g-step-ops { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .g-step-ops .mini { color: #7dd3fc; border-color: rgba(125,211,252,.35); padding: 3px 8px; font-size: 10px; }
+  .g-step-ops .mini:hover { background: rgba(56,189,248,.12); color: var(--paper); border-color: rgba(125,211,252,.65); }
+  .guide-foot {
+    flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 18px; border-top: 1px solid var(--line);
+    background: rgba(255,255,255,.02);
+  }
+  .guide-chk {
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none;
+    font-size: 11px; color: var(--dim);
+  }
+  .guide-chk input { accent-color: #7dd3fc; width: 14px; height: 14px; cursor: pointer; margin: 0; }
+  .guide-foot-ops { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
   /* ---------- 右列：实时日志 ---------- */
   .right { display: flex; flex-direction: column; min-height: 0; background: rgba(6,7,10,.55); }
   .logbar {
@@ -518,6 +587,12 @@
 
       <!-- Tab 4: 系统集成与说明 -->
       <div class="tab-pane" id="pane-system">
+        <h2 class="sec" data-i18n="guideSecTitle">使用指南 · 快速配置</h2>
+        <div class="ops">
+          <button class="btn" id="openGuideBtn" data-i18n="guideOpenBtn">查看使用指南</button>
+          <span class="note" id="guideStatusNote" style="margin:0" data-i18n="guideStatusAuto">打开软件时自动弹出；浏览后可选择「下次更新前不再弹出」</span>
+        </div>
+
         <h2 class="sec" data-i18n="updTitle">版本与更新</h2>
         <div class="ops">
           <span class="note" id="updState" style="margin:0" data-i18n="updChecking">正在连接 software.terrafin.top 检查版本…</span>
@@ -627,6 +702,64 @@
       <button class="btn ghost" id="fsUp" data-i18n="up">上一级</button>
       <button class="btn ghost" id="fsCancel" data-i18n="cancel">取消</button>
       <button class="btn" id="fsPick" data-i18n="pickFolder">选择此文件夹</button>
+    </div>
+  </div>
+</div>
+
+<div class="guide-pop" id="guidePop" role="dialog" aria-modal="true" aria-labelledby="guideHeading">
+  <div class="guide-box">
+    <div class="guide-head">
+      <div class="guide-title-wrap">
+        <div class="guide-kicker">
+          <span data-i18n="guideKicker">QUICK START · 使用指南</span>
+          <span class="g-ver" id="guideVer">v—</span>
+        </div>
+        <h3 id="guideHeading" data-i18n="guideTitle">欢迎使用 Thinking Desktop — 4 步完成配置</h3>
+      </div>
+      <button type="button" class="guide-x" id="guideX" aria-label="Close">×</button>
+    </div>
+    <div class="guide-body">
+      <p class="guide-lead" data-i18n="guideLead">遵循本地优先与隐私优先原则：所有服务仅运行在 127.0.0.1，首次使用按下方步骤勾选需要接入的 AI 即可立即生效。后续可随时在「系统 · 集成」中重新打开本指南。</p>
+      <div class="guide-steps">
+        <div class="g-step">
+          <div class="g-step-top"><span class="g-num">01</span><b data-i18n="guideS1Title">接入本机 AI 客户端（通道 · 客户端）</b></div>
+          <p data-i18n="guideS1Desc">前往「通道 · 客户端」勾选启用已安装的 AI（支持 DeepSeek Harness、Kimi Desktop、Gemini 普通聊天、Antigravity Agent、Codex、Claude Code、Cline、Ollama 及自定义客户端）。</p>
+          <div class="g-tip" data-i18n="guideS1Tip">隐私提示：默认仅采集工作状态与 Token 用量，勾选「正文」后才会读取思考文本；Gemini 普通聊天与 Antigravity 已拆分为双通道独立统计。</div>
+          <div class="g-step-ops">
+            <button type="button" class="mini" data-guide-jump="clients" data-i18n="guideGoClients">前往「通道 · 客户端」配置 →</button>
+          </div>
+        </div>
+        <div class="g-step">
+          <div class="g-step-top"><span class="g-num">02</span><b data-i18n="guideS2Title">调整壁纸布局或切换省电模式（概览 · 预览）</b></div>
+          <p data-i18n="guideS2Desc">在「概览 · 预览」中可直接拖拽圆环定位、滚轮缩放、切换视觉预设与多屏策略；点击顶栏「壁纸：开 / 关」可随时关闭壁纸释放 GPU 与内存，仅保留文本回溯与 Token 账本。</p>
+          <div class="g-step-ops">
+            <button type="button" class="mini" data-guide-jump="overview" data-i18n="guideGoOverview">查看「概览 · 预览」→</button>
+          </div>
+        </div>
+        <div class="g-step">
+          <div class="g-step-top"><span class="g-num">03</span><b data-i18n="guideS3Title">同步 Token 用量账本与设置单价币种</b></div>
+          <p data-i18n="guideS3Desc">「概览 · 预览」底部的 Token 账本自动从客户端本地输出文件逆向分析今日 / 本周 / 近 7 日消耗；在「系统 · 集成」可切换 $ USD / ¥ 人民币并自定义各 AI 每百万 Token 单价。</p>
+          <div class="g-step-ops">
+            <button type="button" class="mini" data-guide-jump="pricing" data-i18n="guideGoPricing">设置单价与币种 →</button>
+          </div>
+        </div>
+        <div class="g-step">
+          <div class="g-step-top"><span class="g-num">04</span><b data-i18n="guideS4Title">可选进阶：MCP 插件、Claude Hooks 与 AX 读屏</b></div>
+          <p data-i18n="guideS4Desc">在「系统 · 集成」可一键复制或写入 Thinking Desktop Tools（MCP / Hooks）实现多 Agent 协作树与待确认提醒；如需读取闭源桌面端正文，可按提示开启 macOS 辅助功能（AX）授权。</p>
+          <div class="g-step-ops">
+            <button type="button" class="mini" data-guide-jump="system" data-i18n="guideGoSystem">打开「系统 · 集成」→</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="guide-foot">
+      <label class="guide-chk">
+        <input type="checkbox" id="guideNoShow">
+        <span data-i18n="guideDontShow">下次更新前不再弹出</span>
+      </label>
+      <div class="guide-foot-ops">
+        <button type="button" class="btn" id="guideClose" data-i18n="guideStartBtn">完成并关闭</button>
+      </div>
     </div>
   </div>
 </div>

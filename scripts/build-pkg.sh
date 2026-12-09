@@ -22,9 +22,9 @@ echo "==> 组装 payload（白名单）→ /$INSTALL_ROOT"
 mkdir -p "$PAYLOAD/$INSTALL_ROOT/config" "$SCRIPTS"
 # 白名单组装：只打运行必需目录与文件，彻底杜绝 GIF/宣传片/本机配置误入安装包
 for d in server connectors web macos docs scripts test bin tools; do
-  [ -d "$ROOT/$d" ] && rsync -a --exclude '.DS_Store' --exclude '._*' "$ROOT/$d" "$PAYLOAD/$INSTALL_ROOT/"
+  [ -d "$ROOT/$d" ] && rsync -a --exclude '.DS_Store' --exclude '._*' --exclude 'superpowers' "$ROOT/$d" "$PAYLOAD/$INSTALL_ROOT/"
 done
-for f in package.json README.md RELEASE.md LICENSE; do
+for f in package.json README.md AI_SETUP.md RELEASE.md LICENSE; do
   [ -f "$ROOT/$f" ] && cp "$ROOT/$f" "$PAYLOAD/$INSTALL_ROOT/"
 done
 [ -f "$ROOT/config/ui.example.json" ] && cp "$ROOT/config/ui.example.json" "$PAYLOAD/$INSTALL_ROOT/config/ui.example.json"

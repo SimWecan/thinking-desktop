@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 
 import { mapAntigravityLine, AntigravityConnector } from "../connectors/antigravity.mjs";
 import { validateExternalOpenUrl } from "../server/platform/index.mjs";
+import { assembleConnectors } from "../server/connectors.mjs";
+import { createUsageAnalyzer, localDayKey, dayRange } from "../server/usage-analyzer.mjs";
 
 test("mapAntigravityLine：覆盖用户输入、思考、工具调用、工具返回、回复收尾与隐私开关", () => {
   // 1. 用户输入触发 running=1
@@ -121,4 +123,60 @@ test("validateExternalOpenUrl：仅允许官网、B站与项目 GitHub 白名单
   assert.equal(validateExternalOpenUrl("https://evil.example/phish"), null);
   assert.equal(validateExternalOpenUrl("https://github.com/other/repo"), null);
   assert.equal(validateExternalOpenUrl("file:///etc/passwd"), null);
+});
+
+test("双通道解耦：gemini-desktop 与 antigravity 各自独立装配且不双计账本", () => {
+  const dir = mkdtempSync(join(tmpdir(), "td-dual-gem-"));
+  const today = localDayKey();
+  const tsToday = dayRange(today).startMs + 3600_000;
+  try {
+    const conns = assembleConnectors({
+      root: dir,
+      zstdAvailable: true,
+      connectorsOff: false,
+      bindings: {
+        "gemini-desktop": { enabled: true },
+        antigravity: { enabled: true, captureText: true, path: dir },
+      },
+    });
+    const gemConns = conns.filter((c) => c.source === "gemini-desktop");
+    const agConns = conns.filter((c) => c.source === "antigravity");
+
+    assert.deepEqual(gemConns.map((c) => c.kind).sort(), ["activity", "chat-store", "process"]);
+    assert.deepEqual(agConns.map((c) => c.kind).sort(), ["activity", "antigravity", "process"]);
+
+    const gemAct = gemConns.find((c) => c.kind === "activity");
+    assert.equal(gemAct.holdSamples, 1, "Gemini 聊天模式应单采样快速触发");
+    assert.equal(gemAct.baseDeltaEnter, 3.5);
+    assert.ok(!gemAct.match.test("/Applications/Gemini.app/Contents/Helpers/agy"), "Gemini 主进程活动不应匹配 agy");
+
+    const agDir = join(dir, "conv-dual", ".system_generated", "logs");
+    mkdirSync(agDir, { recursive: true });
+    writeFileSync(join(agDir, "transcript.jsonl"), JSON.stringify({
+      type: "PLANNER_RESPONSE",
+      created_at: new Date(tsToday).toISOString(),
+      input_tokens: 4000,
+      cache_read_tokens: 16000,
+      output_tokens: 500,
+    }) + "\n");
+
+    const analyzer = createUsageAnalyzer({
+      root: dir,
+      agents: { bindings: { "gemini-desktop": { enabled: true }, antigravity: { enabled: true } } },
+      paths: { antigravity: dir, "gemini-desktop": dir },
+      connectorsOff: false,
+    });
+    const res = analyzer.analyze({
+      date: today,
+      scope: "bound",
+      liveUsage: {
+        "gemini-desktop": { input: 4000, cacheRead: 16000, output: 500, turns: 1, model: "gemini-antigravity" },
+      },
+    });
+    assert.equal(res.bySource.antigravity.total, 20500);
+    assert.equal(res.bySource["gemini-desktop"], undefined, "旧归属在 gemini-desktop 下的 gemini-antigravity 应自动去重");
+    assert.equal(res.totalTokens, 20500);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

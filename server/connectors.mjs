@@ -20,6 +20,7 @@ import { KimiWireConnector } from "../connectors/kimi-wire.mjs";
 import { FolderProbeConnector } from "../connectors/folder-probe.mjs";
 import { ClaudeCodeConnector } from "../connectors/claude-code.mjs";
 import { AntigravityConnector } from "../connectors/antigravity.mjs";
+import { GeminiChatStoreConnector } from "../connectors/gemini-chat-store.mjs";
 import { ClineConnector } from "../connectors/cline.mjs";
 import { OllamaConnector } from "../connectors/ollama.mjs";
 import { summarizeDshLine, clearDshContext } from "../connectors/dsh-session.mjs";
@@ -179,22 +180,50 @@ function assembleDeepSeek(out, { zstdAvailable, bindings } = {}) {
   }));
 }
 
-// Gemini 桌面端 & Gemini Antigravity：
-// 1) AntigravityConnector 实时尾随 ~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl，
-//    即使 Gemini.app / agy 仅占 1%–4% CPU 或未授 AX 读屏权限，也能精准感知回合、思考、工具调用与回复完成；
-// 2) ProcessWatchConnector + ProcessActivityConnector 兼顾普通 Gemini 聊天模式（阈值降为 5%）。
+// 通道 1：Gemini 桌面端（普通对话模式）——独立运行进程守护 + 灵敏 CPU 活动度采样 + ChatInfo2.store 实时元信息监听，
+// 既保证流式回复时的毫秒级响应，又能在 Gemini.app 清理 Caches 前把每轮普通聊天估算 Token 永久写入账本，
+// 且与 Antigravity 结构化通道完全解耦。
 function assembleGemini(out, { bindings } = {}) {
   const custom = String(bindings?.["gemini-desktop"]?.path || "").trim();
-  const brainDir = custom || join(HOME, ".gemini", "antigravity", "brain");
-  out.push(new AntigravityConnector({
+  const chatStoreDir = custom || (IS_WIN
+    ? join(process.env.LOCALAPPDATA || join(HOME, "AppData", "Local"), "Google", "Gemini")
+    : join(HOME, "Library", "Caches", "com.google.GeminiMacOS", "Gemini"));
+  out.push(new GeminiChatStoreConnector({
     source: "gemini-desktop",
-    dir: brainDir,
-    captureText: bindings?.["gemini-desktop"]?.captureText === true,
+    dir: chatStoreDir,
+    pollMs: 2500,
   }));
-  out.push(new ProcessWatchConnector({ source: "gemini-desktop", processName: ["Gemini", "Antigravity", "agy"] }));
+  out.push(new ProcessWatchConnector({ source: "gemini-desktop", processName: "Gemini" }));
   out.push(new ProcessActivityConnector({
     source: "gemini-desktop",
-    match: IS_WIN ? /(?:Gemini|Antigravity)\.exe/i : /(?:\/Gemini\.app\/|\/Antigravity\.app\/|\/agy\b)/i,
+    // 精确匹配 Gemini 主进程（排除 /Helpers/agy），避免与 Antigravity 活动互相干扰
+    match: IS_WIN ? /Gemini\.exe/i : /\/Gemini\.app\/Contents\/MacOS\/Gemini\b/i,
+    intervalMs: 1200,
+    cpuThreshold: 4,
+    baseDeltaEnter: 3.5,
+    baseDeltaExit: 1.5,
+    holdSamples: 1,
+    exitSamples: 3,
+    minEmitMs: 1500,
+  }));
+}
+
+// 通道 2：Gemini Antigravity（Agent 模式）——独立实时尾随 ~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl，
+// 600ms 快速增量读取，精准感知回合、思考、工具调用与精确 Token 用量。
+function assembleAntigravity(out, { bindings } = {}) {
+  const custom = String(bindings?.antigravity?.path || "").trim();
+  const brainDir = custom || join(HOME, ".gemini", "antigravity", "brain");
+  out.push(new AntigravityConnector({
+    source: "antigravity",
+    dir: brainDir,
+    captureText: bindings?.antigravity?.captureText === true,
+    drainMs: 600,
+    rescanMs: 3000,
+  }));
+  out.push(new ProcessWatchConnector({ source: "antigravity", processName: ["Antigravity", "agy"] }));
+  out.push(new ProcessActivityConnector({
+    source: "antigravity",
+    match: IS_WIN ? /Antigravity\.exe/i : /(?:\/Antigravity\.app\/|\/agy\b)/i,
     cpuThreshold: 5,
   }));
 }
@@ -262,6 +291,7 @@ const ASSEMBLERS = [
   ["kimi-desktop", assembleKimi],
   ["deepseek-harness", assembleDeepSeek],
   ["gemini-desktop", assembleGemini],
+  ["antigravity", assembleAntigravity],
   ["chatgpt-desktop", assembleChatGPT],
   ["claude-desktop", assembleClaudeDesktop],
   ["anthropic", assembleAnthropic],

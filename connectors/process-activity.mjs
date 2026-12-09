@@ -25,11 +25,23 @@ export class ProcessActivityConnector extends Connector {
    * @param {number} [opts.holdSamples] 连续几个采样超门槛才判定开始工作，默认 2
    * @param {number} [opts.exitSamples] 连续几个采样跌破滞后门槛才判定收工，默认 3
    */
-  constructor({ source, match, intervalMs = 2000, cpuThreshold = 14, minEmitMs = 2500, holdSamples = 2, exitSamples = 3 }) {
+  constructor({
+    source,
+    match,
+    intervalMs = 2000,
+    cpuThreshold = 14,
+    baseDeltaEnter = 8,
+    baseDeltaExit = 4,
+    minEmitMs = 2500,
+    holdSamples = 2,
+    exitSamples = 3,
+  }) {
     super(source, "activity");
     this.match = match;
     this.intervalMs = intervalMs;
     this.cpuThreshold = cpuThreshold;
+    this.baseDeltaEnter = baseDeltaEnter;
+    this.baseDeltaExit = baseDeltaExit;
     this.minEmitMs = minEmitMs;
     this.holdSamples = holdSamples;
     this.exitSamples = exitSamples;
@@ -72,8 +84,8 @@ export class ProcessActivityConnector extends Connector {
     // 空闲基线：只在非工作状态缓慢跟随，用来识别「这台机器上这个 App 的常态 CPU」
     if (!this._hot) this._base = this._base * 0.9 + cpu * 0.1;
     // 带滞后：进入要高门槛（且连续 N 次），退出要明显回落
-    const enter = Math.max(this.cpuThreshold, this._base + 8);
-    const exit = Math.max(this.cpuThreshold * 0.5, this._base + 4);
+    const enter = Math.max(this.cpuThreshold, this._base + this.baseDeltaEnter);
+    const exit = Math.max(this.cpuThreshold * 0.5, this._base + this.baseDeltaExit);
 
     if (!this._hot) {
       this._above = cpu >= enter ? this._above + 1 : 0;

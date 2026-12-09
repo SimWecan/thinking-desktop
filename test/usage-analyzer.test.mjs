@@ -22,6 +22,7 @@ import {
   dayRange,
   localDayKey,
   parseAntigravityFile,
+  parseGeminiChatStore,
   parseDshFile,
   parseKimiWireFile,
   parseKimiContextUsageFallback,
@@ -367,6 +368,183 @@ test("实时连接器与 store：Antigravity/Kimi 发射 token 且不被 status 
     assert.equal(kTok.payload.output, 250);
   } finally {
     store.flushOnExit();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Gemini 普通聊天（ChatInfo2.store）：元数据逆向估算、旧会话批量同步防误计与 Antigravity 双通道隔离", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const root = mkdtempSync(join(tmpdir(), "td-gemini-chat-"));
+  const today = localDayKey();
+  const todayRange = dayRange(today);
+  const yesterday = localDayKey(todayRange.startMs - 43_200_000);
+  const yesterdayRange = dayRange(yesterday);
+  const APPLE_EPOCH = 978_307_200;
+  const toApple = (ms) => (ms / 1000) - APPLE_EPOCH;
+
+  try {
+    const storeDir = join(root, "gemini-cache", "user1");
+    const agDir = join(root, "ag-brain", "conv-ag", ".system_generated", "logs");
+    mkdirSync(storeDir, { recursive: true });
+    mkdirSync(agDir, { recursive: true });
+
+    const dbPath = join(storeDir, "ChatInfo2.store");
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      PRAGMA journal_mode=WAL;
+      CREATE TABLE ZCHATINFOSTOREDMODEL (
+        Z_PK INTEGER PRIMARY KEY,
+        ZLASTUPDATEDTIME TIMESTAMP,
+        ZCHATUUID VARCHAR,
+        ZROBINCONVERSATIONID VARCHAR,
+        ZENCRYPTEDPROTOBYTES BLOB
+      );
+      CREATE TABLE ZCHATMESSAGESTOREDMODEL (
+        Z_PK INTEGER PRIMARY KEY,
+        ZBYTESIZE INTEGER,
+        ZHASTASKARTIFACTS INTEGER,
+        ZISUSERTURN INTEGER,
+        ZMESSAGEINDEX INTEGER,
+        ZCREATEDTIME TIMESTAMP,
+        ZCHATUUID VARCHAR,
+        ZMESSAGEUUID VARCHAR,
+        ZENCRYPTEDPROTOBYTES BLOB
+      );
+    `);
+
+    const insChat = db.prepare("INSERT INTO ZCHATINFOSTOREDMODEL (ZLASTUPDATEDTIME, ZCHATUUID, ZROBINCONVERSATIONID) VALUES (?, ?, ?)");
+    const insMsg = db.prepare("INSERT INTO ZCHATMESSAGESTOREDMODEL (ZBYTESIZE, ZHASTASKARTIFACTS, ZISUSERTURN, ZMESSAGEINDEX, ZCREATEDTIME, ZCHATUUID, ZMESSAGEUUID) VALUES (?, ?, ?, ?, ?, ?, ?)");
+
+    const tToday = todayRange.startMs + 3600_000;
+    const tYesterday = yesterdayRange.startMs + 3600_000;
+
+    // 1. 今日普通聊天（2 轮对话）
+    insChat.run(toApple(tToday + 60_000), "c_today", "c_robin_today");
+    insMsg.run(800, 0, 1, 0, toApple(tToday), "c_today", "m1");
+    insMsg.run(12840, 0, 0, 1, toApple(tToday + 5_000), "c_today", "m2");
+    insMsg.run(320, 0, 1, 2, toApple(tToday + 30_000), "c_today", "m3");
+    insMsg.run(8640, 1, 0, 2, toApple(tToday + 42_000), "c_today", "m4");
+
+    // 2. 昨日旧会话：今日点开导致本地 SQLite 在 20ms 内批量写入 6 行，但服务器 ZLASTUPDATEDTIME 仍是昨日 → 应归属昨日而非今日！
+    insChat.run(toApple(tYesterday), "c_old", "c_robin_old");
+    for (let i = 0; i < 3; i++) {
+      insMsg.run(400, 0, 1, i * 2, toApple(tToday + 100_000 + i * 5), "c_old", `old-u-${i}`);
+      insMsg.run(5000, 0, 0, i * 2 + 1, toApple(tToday + 100_002 + i * 5), "c_old", `old-m-${i}`);
+    }
+
+    // 3. 今日打开旧会话后又续聊 1 轮：前 4 条在 10ms 内批量灌入（只做上下文种子），60s 后产生的新 1 轮才计入今日！
+    insChat.run(toApple(tToday + 260_000), "c_resumed", "c_robin_resumed");
+    insMsg.run(500, 0, 1, 0, toApple(tToday + 200_000), "c_resumed", "r0");
+    insMsg.run(4440, 0, 0, 1, toApple(tToday + 200_002), "c_resumed", "r1");
+    insMsg.run(500, 0, 1, 2, toApple(tToday + 200_004), "c_resumed", "r2");
+    insMsg.run(4440, 0, 0, 3, toApple(tToday + 200_006), "c_resumed", "r3");
+    insMsg.run(300, 0, 1, 4, toApple(tToday + 250_000), "c_resumed", "r4");
+    insMsg.run(6540, 0, 0, 5, toApple(tToday + 260_000), "c_resumed", "r5");
+
+    // 单独解析验证
+    const todayRes = parseGeminiChatStore(dbPath, todayRange);
+    assert.equal(todayRes.exactTurns, 0);
+    assert.equal(todayRes.estimatedTurns, 3, "今日应统计 c_today 2 轮 + c_resumed 新增 1 轮 = 3 轮，排除批量灌入的旧消息");
+    assert.equal(todayRes.model, "gemini-chat");
+    assert.equal(todayRes.filesScanned, 1);
+    assert.ok(todayRes.output > 5000 && todayRes.cacheRead > 5000);
+
+    const yestRes = parseGeminiChatStore(dbPath, yesterdayRange);
+    assert.equal(yestRes.estimatedTurns, 3, "昨日旧会话批量缓存应正确归属回昨日");
+
+    // 双通道集成验证：Antigravity (exact) + Gemini 普通聊天 (estimated) 并存且互不干扰
+    writeFileSync(join(agDir, "transcript.jsonl"), JSON.stringify({
+      type: "PLANNER_RESPONSE",
+      created_at: new Date(tToday).toISOString(),
+      input_tokens: 4000,
+      cache_read_tokens: 16000,
+      output_tokens: 800,
+    }) + "\n");
+
+    const analyzer = createUsageAnalyzer({
+      root,
+      agents: {
+        bindings: {
+          "gemini-desktop": { enabled: true },
+          antigravity: { enabled: true },
+        },
+      },
+      paths: {
+        antigravity: join(root, "ag-brain"),
+        "gemini-chat-store": join(root, "gemini-cache"),
+        "deepseek-harness": join(root, "none"),
+        "kimi-wire": join(root, "none"),
+        "kimi-agent": join(root, "none"),
+        "codex-sessions": join(root, "none"),
+        anthropic: join(root, "none"),
+        cline: [],
+      },
+    });
+
+    const first = analyzer.analyze({ date: today, scope: "bound" });
+    assert.equal(first.bySource.antigravity.total, 20800);
+    assert.equal(first.bySource.antigravity.method, "exact");
+    assert.equal(first.bySource["gemini-desktop"].turns, 3);
+    assert.equal(first.bySource["gemini-desktop"].method, "estimated");
+
+    // WAL 实时追加一轮新聊天，应自动击穿文件缓存并更新统计
+    insMsg.run(400, 0, 1, 6, toApple(tToday + 300_000), "c_today", "m5");
+    insMsg.run(10000, 0, 0, 6, toApple(tToday + 310_000), "c_today", "m6");
+    const second = analyzer.analyze({ date: today, scope: "bound", refresh: true });
+    assert.equal(second.bySource["gemini-desktop"].turns, 4, "WAL 写入后应立刻失效缓存并统计到第 4 轮");
+    assert.ok(second.bySource["gemini-desktop"].total > first.bySource["gemini-desktop"].total);
+
+    // 模拟 Gemini.app 中途清理 Caches 后又重建了一个仅含 1 轮的新库：已持久化的较大实时账本不得被缩水覆盖
+    const persisted = analyzer.analyze({
+      date: today,
+      scope: "bound",
+      refresh: true,
+      liveUsage: {
+        "gemini-desktop": {
+          input: 90000,
+          cacheRead: 300000,
+          output: 40000,
+          turns: 15,
+          model: "gemini-chat",
+          method: "estimated",
+          estimatedTurns: 15,
+        },
+      },
+    });
+    assert.equal(persisted.bySource["gemini-desktop"].total, 430000, "Caches 重建变小时应保留当日已持久化的较大账本");
+    assert.equal(persisted.bySource["gemini-desktop"].method, "estimated");
+
+    // 实时连接器 GeminiChatStoreConnector：首次启动静默建基线，新增实时轮次发射 thought + estimated token，批量同步旧会话不误报
+    const { GeminiChatStoreConnector } = await import("../connectors/gemini-chat-store.mjs");
+    const conn = new GeminiChatStoreConnector({ dir: join(root, "gemini-cache"), pollMs: 60_000 });
+    const liveEvents = [];
+    conn.onEvent = (ev) => liveEvents.push(ev);
+    conn._startedAt = Date.now() - 1000;
+    conn.poll({ bootstrap: true });
+    assert.equal(liveEvents.length, 0, "首次建基线不回放历史事件");
+
+    const nowMs = Date.now();
+    insChat.run(toApple(nowMs + 5000), "c_live", "c_robin_live");
+    insMsg.run(600, 0, 1, 0, toApple(nowMs), "c_live", "live-u1");
+    insMsg.run(16000, 0, 0, 1, toApple(nowMs + 3000), "c_live", "live-m1");
+    conn.poll({ bootstrap: false });
+    assert.ok(liveEvents.some((e) => e.type === "thought" && e.source === "gemini-desktop"), "实时新提问应发射 thought");
+    const liveTok = liveEvents.find((e) => e.type === "token" && e.source === "gemini-desktop");
+    assert.ok(liveTok && liveTok.payload.model === "gemini-chat" && liveTok.payload.method === "estimated", "实时回复应发射 estimated token 事件");
+    assert.ok(liveTok.payload.output > 3000);
+
+    // 批量同步一个历史旧会话（6 条消息在 20ms 内写入）→ 不应发射任何事件
+    const beforeBurst = liveEvents.length;
+    insChat.run(toApple(tYesterday), "c_burst_old", "c_robin_burst");
+    for (let i = 0; i < 3; i++) {
+      insMsg.run(300, 0, 1, i * 2, toApple(nowMs + 10_000 + i * 3), "c_burst_old", `bu-${i}`);
+      insMsg.run(4000, 0, 0, i * 2 + 1, toApple(nowMs + 10_001 + i * 3), "c_burst_old", `bm-${i}`);
+    }
+    conn.poll({ bootstrap: false });
+    assert.equal(liveEvents.length, beforeBurst, "点开旧会话触发的批量同步绝不发射实时事件或重复计费");
+
+    db.close();
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -14,6 +14,7 @@ import { createStore } from "../server/core/store.mjs";
 import { createRouter } from "../server/core/http.mjs";
 import { AgentRegistry } from "../server/agents.mjs";
 import { register as registerSystem } from "../server/routes/system.mjs";
+import { register as registerUi } from "../server/routes/ui.mjs";
 
 test("圆环几何：越界值被夹取", () => {
   const c = normalizeUiConfig({ ring: { x: 99, y: -9, scale: 0 } });
@@ -117,4 +118,41 @@ test("壁纸展示开关：normalizeUiConfig、进程检测与 /wallpaper 路由
     store.flushOnExit();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("使用指南版本抑制：guideDismissedVersion 归一化与 /ui 持久化", async () => {
+  assert.equal(normalizeUiConfig({}).guideDismissedVersion, "");
+  assert.equal(normalizeUiConfig({ guideDismissedVersion: "v261209" }).guideDismissedVersion, "261209");
+  assert.equal(normalizeUiConfig({ guideDismissedVersion: "  261210 <script> " }).guideDismissedVersion, "261210script");
+
+  let uiCfg = normalizeUiConfig({});
+  const ui = { get: () => uiCfg, set: (next) => { uiCfg = next; } };
+  const router = createRouter({ maxBody: 1024 * 1024 });
+  registerUi(router, { ui });
+
+  const callUi = async (method, bodyObj = null) => {
+    let status = 200, out = "";
+    const req = Readable.from(bodyObj != null ? [Buffer.from(JSON.stringify(bodyObj))] : []);
+    req.method = method;
+    req.url = "/ui";
+    req.headers = {};
+    const res = {
+      writeHead(s) { status = s; return res; },
+      end(chunk) { if (chunk) out += String(chunk); },
+    };
+    await router.dispatch(req, res);
+    return { status, data: JSON.parse(out) };
+  };
+
+  const g0 = await callUi("GET");
+  assert.equal(g0.data.guideDismissedVersion, "");
+
+  const p1 = await callUi("POST", { guideDismissedVersion: "v261209" });
+  assert.equal(p1.status, 200);
+  assert.equal(p1.data.guideDismissedVersion, "261209");
+  assert.equal(ui.get().guideDismissedVersion, "261209");
+
+  // 清除抑制（用户取消勾选「下次更新前不再弹出」）
+  const p2 = await callUi("POST", { guideDismissedVersion: "" });
+  assert.equal(p2.data.guideDismissedVersion, "");
 });

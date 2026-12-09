@@ -379,6 +379,9 @@ export function createStore({ root, fs: fsp }) {
             output: Number(v.output) || 0,
             turns: Number(v.turns) || 0,
             model: v.model || null,
+            ...(v.method ? { method: v.method } : {}),
+            ...(v.exactTurns != null ? { exactTurns: Number(v.exactTurns) || 0 } : {}),
+            ...(v.estimatedTurns != null ? { estimatedTurns: Number(v.estimatedTurns) || 0 } : {}),
           });
         }
       }
@@ -500,6 +503,13 @@ export function createStore({ root, fs: fsp }) {
         u.output += Math.max(0, Number(p.output) || 0);
         u.turns += 1;
         if (p.model) u.model = p.model;
+        if (p.method === "estimated") {
+          u.estimatedTurns = (Number(u.estimatedTurns) || 0) + 1;
+          u.method = (Number(u.exactTurns) || 0) > 0 ? "hybrid" : "estimated";
+        } else if (p.method === "exact" || u.method === "estimated" || u.method === "hybrid") {
+          u.exactTurns = (Number(u.exactTurns) || 0) + 1;
+          u.method = (Number(u.estimatedTurns) || 0) > 0 ? "hybrid" : "exact";
+        }
         usageBySource.set(event.source, u);
       }
     }
@@ -740,6 +750,9 @@ export function createStore({ root, fs: fsp }) {
             output: Number(v.output) || 0,
             turns: Number(v.turns) || 0,
             model: v.model || null,
+            ...(v.method ? { method: v.method } : {}),
+            ...(v.exactTurns != null ? { exactTurns: Number(v.exactTurns) || 0 } : {}),
+            ...(v.estimatedTurns != null ? { estimatedTurns: Number(v.estimatedTurns) || 0 } : {}),
           });
         }
       }

@@ -4,7 +4,7 @@
 
 > **隐私优先（`v261209` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
 
-> 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html> · 联系开发者：<https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0>
+> 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html> · AI 一键安装配置指南：[AI_SETUP.md](./AI_SETUP.md) · 联系开发者：<https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0>
 
 当任何一个 AI 助手正在推理、调用工具、输出内容时，壁纸随之流动、发光、加速；
 全部空闲时，画面进入慢速待命的呼吸状态。灵感与架构参考 [dsh-hud-haloflux](https://github.com/ACyCar1o/dsh-hud-haloflux)（DSH × HALOFLUX），但本仓库为独立原创实现。
@@ -75,10 +75,14 @@ curl -X POST -H "x-td-token: $TOKEN" http://127.0.0.1:7799/ingest -d '{"source":
 
 双击 `Thinking Desktop.app` 打开控制台（`/console`，四标签页布局）：
 
-- **概览 · 预览**：中 / 英双语切换，按真实屏幕分辨率缩放的桌面预览（拖拽定位、滚轮缩放、视觉预设、多屏策略），60 秒 CPU/内存/负载监控，以及全新重构的 **Token 用量账本**（直读本机各客户端输出文件，支持精确账单字段提取与缺失字段逆向估算，提供「今日 / 本周 / 近 7 日」切换、7 日交互柱状图下钻、按客户端明细与一键同步重扫）。
-- **通道 · 客户端**：实时通道状态（主动插件在线时自动标注被动 CPU 探测「自动去重」）、未绑定插件来源一键接入、客户端绑定四列表格（含正文采集开关、8MB 商标动图导入、隐藏目录浏览、HSV 专业调色盘）。
+- **概览 · 预览**：中 / 英双语切换，按真实屏幕分辨率缩放的桌面预览（拖拽定位、滚轮缩放、视觉预设、多屏策略），60 秒 CPU/内存/负载监控，以及 **Token 用量账本**（直读本机各客户端输出文件，支持 Antigravity / DeepSeek Harness / Kimi / Codex / Claude Code / Cline 精确账单提取与 Gemini 普通聊天 `ChatInfo2.store` 零正文元数据逆向估算，提供「今日 / 本周 / 近 7 日」切换、7 日交互柱状图下钻、按客户端明细与一键同步重扫）。
+- **通道 · 客户端**：**Gemini 普通聊天（`gemini-desktop`）与 Antigravity Agent（`antigravity`）双通道完全解耦**（普通聊天走灵敏主进程活动度 + `ChatInfo2.store` 实时元信息监听防 `Caches` 清理丢账；Antigravity 走 600ms 实时 `transcript.jsonl` 精确解析），实时通道状态（主动插件在线时自动标注被动 CPU 探测「自动去重」）、未绑定插件来源一键接入、客户端绑定四列表格（含正文采集开关、8MB 商标动图导入、隐藏目录浏览、HSV 专业调色盘）。
 - **思考流回溯**：按日期、来源与关键词搜索/导出本地历史思考流（JSONL）。
-- **系统 · 集成**：直连 `software.terrafin.top` 检查并 SHA-256 校验更新、Thinking Desktop Tools 一键写入主流 AI 配置与扩展令牌配对、**Token 单价与结算币种配置**（支持 `$` USD / `¥` 人民币即时切换、参考汇率及按已接入 AI 分别自定义输入/缓存/输出单价）、AX 读屏授权自检与「联系开发者」直达入口；顶栏与概览页另支持一键**开启 / 关闭壁纸展示（省电模式）**，关闭后释放桌面壁纸宿主与预览画布的 GPU/内存资源，仅保留思考流文本回溯与 Token 账本持续运行。
+- **系统 · 集成**：内置**使用指南**入口（首次打开软件自动弹出 4 步配置引导，勾选「下次更新前不再弹出」后可随时在此重新查看）、直连 `software.terrafin.top` 检查并 SHA-256 校验更新、Thinking Desktop Tools 一键写入主流 AI 配置与扩展令牌配对、**Token 单价与结算币种配置**（支持 `$` USD / `¥` 人民币即时切换、参考汇率及按已接入 AI 分别自定义输入/缓存/输出单价）、AX 读屏授权自检与「联系开发者」直达入口；顶栏与概览页另支持一键**开启 / 关闭壁纸展示（省电模式）**，关闭后释放桌面壁纸宿主与预览画布的 GPU/内存资源，仅保留思考流文本回溯与 Token 账本持续运行。
+
+## 一句话交给 AI 安装与配置
+
+如果你使用 Antigravity / Claude Code / Codex / Kimi / DeepSeek 等 AI 桌面端，可以直接前往 [官网下载页](https://software.terrafin.top/thinkingwallpaperdownload.html) 复制「一句话安装与配置指令」发给你的 AI，或让 AI 直接阅读本仓库的 [**AI 一键配置指南（AI_SETUP.md）**](./AI_SETUP.md)：AI 会自动完成下载、SHA-256 校验、探测并安全启用本机 AI 客户端、同步近 7 日 Token 账本并打开控制台，做到开箱即用。
 
 ## 配置（可选）
 

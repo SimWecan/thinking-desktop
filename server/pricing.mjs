@@ -31,7 +31,7 @@ export const DEFAULT_PRICING = [
   { match: /claude|anthropic/i, input: 3.0, cacheRead: 0.30, output: 15.0, currency: "USD" },
   { match: /kimi|moonshot|k[23]d/i, input: 0.60, cacheRead: 0.15, output: 2.50, currency: "USD" },
   { match: /gemini.*flash/i, input: 0.30, cacheRead: 0.075, output: 2.50, currency: "USD" },
-  { match: /gemini/i, input: 1.25, cacheRead: 0.31, output: 5.0, currency: "USD" },
+  { match: /gemini|antigravity/i, input: 1.25, cacheRead: 0.31, output: 5.0, currency: "USD" },
   { match: /gpt-5|gpt|codex|o[134]/i, input: 2.50, cacheRead: 1.25, output: 10.0, currency: "USD" },
 ];
 const FALLBACK_RATE = { input: 1.0, cacheRead: 0.25, output: 4.0, currency: "USD" };

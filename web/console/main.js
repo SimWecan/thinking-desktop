@@ -165,6 +165,10 @@ async function poll() {
     if ($("cpu")) $("cpu").textContent = (Number(h.cpuPct) || 0).toFixed(1);
     if ($("rss")) $("rss").textContent = h.rssMb;
     const verNorm = String(v || "").trim().replace(/^v/i, "");
+    if (verNorm && !currentAppVersion) {
+      currentAppVersion = verNorm;
+      renderGuideStatus();
+    }
     $("ver").textContent = verNorm ? "v" + verNorm : "—";
     $("conns").textContent = h.connectors.length;
     if (h.load != null) $("load").textContent = Number(h.load).toFixed(2);
@@ -367,7 +371,8 @@ function usageMetaForSource(source) {
     if (found) return { name: found.name || source, color: safeColor(found.color || "#93c5fd") };
   }
   const FALLBACK = {
-    "gemini-desktop": { name: "Gemini / Antigravity", color: "#7C6BF2" },
+    "gemini-desktop": { name: "Gemini", color: "#7C6BF2" },
+    antigravity: { name: "Antigravity", color: "#4F8EF7" },
     "deepseek-harness": { name: "DeepSeek Harness", color: "#3B82F6" },
     "kimi-desktop": { name: "Kimi Desktop", color: "#E5E7EB" },
     codex: { name: "Codex", color: "#8B5CF6" },
@@ -1072,8 +1077,111 @@ $("pricingSave")?.addEventListener("click", () => savePricingConfig(false));
 $("pricingReset")?.addEventListener("click", () => savePricingConfig(true));
 loadPricingConfig();
 
+// ==================== 使用指南弹窗（版本门控自动弹出 + 系统·集成重开） ====================
+const GUIDE_STORAGE_KEY = "td.console.guideDismissedVersion";
+let currentAppVersion = "";
+let guideDismissedVersion = (() => {
+  try { return String(localStorage.getItem(GUIDE_STORAGE_KEY) || "").trim().replace(/^v/i, ""); } catch { return ""; }
+})();
+
+function renderGuideStatus() {
+  const el = $("guideStatusNote");
+  const verEl = $("guideVer");
+  if (verEl) verEl.textContent = currentAppVersion ? "v" + currentAppVersion : "v—";
+  if (!el) return;
+  if (currentAppVersion && guideDismissedVersion === currentAppVersion) {
+    el.textContent = t("guideStatusMuted", { v: currentAppVersion });
+  } else {
+    el.textContent = t("guideStatusAuto");
+  }
+}
+
+function openGuide() {
+  const pop = $("guidePop");
+  if (!pop) return;
+  const chk = $("guideNoShow");
+  if (chk) chk.checked = !!(currentAppVersion && guideDismissedVersion === currentAppVersion);
+  renderGuideStatus();
+  pop.classList.add("show");
+}
+
+async function persistGuideDismissed(nextVer) {
+  const clean = String(nextVer || "").trim().replace(/^v/i, "");
+  guideDismissedVersion = clean;
+  try { localStorage.setItem(GUIDE_STORAGE_KEY, clean); } catch {}
+  renderGuideStatus();
+  try {
+    const body = JSON.stringify({ guideDismissedVersion: clean });
+    let r = await fetch("/ui", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    if (r.status === 403) {
+      await fetch("/console", { cache: "no-store" });
+      r = await fetch("/ui", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    }
+    if (r.ok) {
+      const d = await r.json();
+      guideDismissedVersion = String(d?.guideDismissedVersion || "").trim().replace(/^v/i, "");
+      try { localStorage.setItem(GUIDE_STORAGE_KEY, guideDismissedVersion); } catch {}
+      renderGuideStatus();
+    }
+  } catch {}
+}
+
+function closeGuide() {
+  const pop = $("guidePop");
+  if (!pop || !pop.classList.contains("show")) return;
+  const wantMute = !!$("guideNoShow")?.checked;
+  const nextDismissed = (wantMute && currentAppVersion) ? currentAppVersion : "";
+  pop.classList.remove("show");
+  if (nextDismissed !== guideDismissedVersion) {
+    persistGuideDismissed(nextDismissed);
+  }
+}
+
+$("openGuideBtn")?.addEventListener("click", () => openGuide());
+$("guideClose")?.addEventListener("click", () => closeGuide());
+$("guideX")?.addEventListener("click", () => closeGuide());
+$("guidePop")?.addEventListener("click", (e) => {
+  if (e.target === $("guidePop")) closeGuide();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("guidePop")?.classList.contains("show")) closeGuide();
+});
+document.querySelectorAll("[data-guide-jump]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const target = btn.dataset.guideJump;
+    closeGuide();
+    if (target === "pricing") {
+      switchTab("system");
+      setTimeout(() => $("pricingCard")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    } else if (target) {
+      switchTab(target);
+    }
+  });
+});
+
+async function initOnboardingGuide() {
+  try {
+    const [verRaw, uiCfg] = await Promise.all([
+      fetch("/version", { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).catch(() => ""),
+      fetch("/ui", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    const ver = String(verRaw || "").trim().replace(/^v/i, "");
+    if (ver) currentAppVersion = ver;
+    if (uiCfg && typeof uiCfg.guideDismissedVersion === "string") {
+      guideDismissedVersion = uiCfg.guideDismissedVersion.trim().replace(/^v/i, "");
+      try { localStorage.setItem(GUIDE_STORAGE_KEY, guideDismissedVersion); } catch {}
+    }
+    renderGuideStatus();
+    const skipAuto = new URLSearchParams(location.search).get("noguide") === "1";
+    if (!skipAuto && currentAppVersion && guideDismissedVersion !== currentAppVersion) {
+      openGuide();
+    }
+  } catch {}
+}
+
 applyLang();
 poll(); pollLogs();
+initOnboardingGuide();
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   poll(); pollLogs();

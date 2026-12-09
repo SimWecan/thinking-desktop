@@ -13,10 +13,10 @@ OUT="$ROOT/dist/Thinking-Desktop-$VERSION-win.zip"
 echo "==> 版本 $VERSION · 组装 Windows 源码包"
 # 白名单：排除 macOS 专用 bin/axread 与用户运行配置
 for d in server web config win docs scripts test connectors tools; do
-  [ -d "$ROOT/$d" ] && rsync -a --exclude '.DS_Store' --exclude '._*' \
+  [ -d "$ROOT/$d" ] && rsync -a --exclude '.DS_Store' --exclude '._*' --exclude 'superpowers' \
     --exclude 'agents.json' --exclude 'ui.json' --exclude 'icons.json' --exclude 'pricing.json' "$ROOT/$d" "$STAGE/"
 done
-for f in package.json README.md RELEASE.md LICENSE; do
+for f in package.json README.md AI_SETUP.md RELEASE.md LICENSE; do
   [ -f "$ROOT/$f" ] && cp "$ROOT/$f" "$STAGE/"
 done
 rm -f "$STAGE/scripts/build-pkg.sh" "$STAGE/scripts/build-macos-portable.sh"   # macOS 专用

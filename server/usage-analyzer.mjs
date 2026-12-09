@@ -26,9 +26,23 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { join, extname } from "node:path";
 import { homedir, platform } from "node:os";
 import { summarizeUsage, loadCustomPricing } from "./pricing.mjs";
+
+const _require = createRequire(import.meta.url);
+let _DatabaseSync = null;
+try {
+  _DatabaseSync = _require("node:sqlite").DatabaseSync || null;
+} catch {
+  _DatabaseSync = null;
+}
+
+const APPLE_EPOCH_OFFSET_SEC = 978_307_200; // 2001-01-01T00:00:00Z
+const GEMINI_USER_OVERHEAD_BYTES = 160;
+const GEMINI_MODEL_OVERHEAD_BYTES = 240;
+const GEMINI_BYTES_PER_TOKEN = 4.2;
 
 const MAX_JSONL_BYTES = 48 * 1024 * 1024;
 const MAX_ZSTD_OUT_BYTES = 64 * 1024 * 1024;
@@ -247,13 +261,17 @@ function createContextTracker(baseOverhead = SYSTEM_PROMPT_OVERHEAD_TOKENS) {
   let pendingDelta = 0;
   let seenTurns = 0;
   return {
+    addInputTokens(tok) {
+      const n = Math.max(0, Math.round(Number(tok) || 0));
+      if (n > 0) pendingDelta += n;
+    },
     addInputText(text) {
       const tok = estimateTokensFromText(text);
       if (tok > 0) pendingDelta += tok;
     },
-    /** 记录一轮模型输出，返回逆向推算的 { input, cacheRead, output } */
-    recordAssistantTurn(outputText, countThisTurn = true) {
-      const output = Math.max(1, estimateTokensFromText(outputText));
+    /** 按已知估算输出 token 数记录一轮模型输出，返回逆向推算的 { input, cacheRead, output } */
+    recordAssistantTurnTokens(outputTok, countThisTurn = true) {
+      const output = Math.max(1, Math.round(Number(outputTok) || 0));
       // 首轮无历史缓存，后续轮次约 80% 历史上下文命中 KV Cache，新增输入（用户消息/工具返回）记为新 input
       const cacheRatio = seenTurns === 0 ? 0 : 0.80;
       const cacheRead = Math.round(priorCtx * cacheRatio);
@@ -263,6 +281,10 @@ function createContextTracker(baseOverhead = SYSTEM_PROMPT_OVERHEAD_TOKENS) {
       pendingDelta = 0;
       seenTurns++;
       return countThisTurn ? { input, cacheRead, output } : null;
+    },
+    /** 记录一轮模型输出，返回逆向推算的 { input, cacheRead, output } */
+    recordAssistantTurn(outputText, countThisTurn = true) {
+      return this.recordAssistantTurnTokens(estimateTokensFromText(outputText), countThisTurn);
     },
     /** 遇到精确账单行时同步上下文长度，防止后续回退估算偏离过大 */
     syncFromExact(u) {
@@ -420,6 +442,174 @@ function discoverAntigravityFiles(dir) {
     if (name.startsWith(".")) continue;
     const p = join(dir, name, ".system_generated", "logs", "transcript.jsonl");
     if (existsSync(p)) files.push(p);
+  }
+  return files;
+}
+
+// ==================== 1b. Gemini 普通聊天（ChatInfo2.store 元数据逆向估算） ====================
+function appleTsToMs(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (n > 1e12) return Math.round(n);
+  if (n > 1_500_000_000) return Math.round(n * 1000);
+  return Math.round((n + APPLE_EPOCH_OFFSET_SEC) * 1000);
+}
+
+/** 根据 Gemini 加密 Protobuf 字节大小估算单条消息的近似 Token 数（不解密任何正文） */
+export function estimateGeminiTurnTokens(byteSize, isUser = false, hasArtifacts = false) {
+  const raw = Math.max(0, Number(byteSize) || 0);
+  if (raw <= 0) return 0;
+  const overhead = isUser ? GEMINI_USER_OVERHEAD_BYTES : GEMINI_MODEL_OVERHEAD_BYTES;
+  const payloadBytes = Math.max(0, raw - overhead);
+  const baseTok = Math.round(payloadBytes / GEMINI_BYTES_PER_TOKEN);
+  const artifactBonus = (!isUser && hasArtifacts) ? 250 : 0;
+  return Math.max(isUser ? 8 : 16, baseTok + artifactBonus);
+}
+
+/**
+ * 解析 macOS Gemini 桌面客户端普通聊天本地数据库（ChatInfo2.store）：
+ *   - 严格只读模式打开，仅读取未加密的结构元数据列（ZCHATUUID / ZMESSAGEINDEX / ZISUSERTURN / ZBYTESIZE / ZCREATEDTIME / ZLASTUPDATEDTIME），
+ *     绝不读取或解密 ZENCRYPTEDPROTOBYTES 正文。
+ *   - 自动识别「点开旧会话触发的本地毫秒级批量同步缓存」（例如 ZCREATEDTIME 晚于 ZLASTUPDATEDTIME 或 <2s 内批量灌入多轮），
+ *     将其归属回原会话的 ZLASTUPDATEDTIME 或仅作为上下文种子，杜绝历史聊天被误算进今日账本。
+ */
+export function parseGeminiChatStore(dbPath, range) {
+  const b = emptyBucket();
+  if (!_DatabaseSync || !dbPath || !existsSync(dbPath)) return b;
+
+  let db;
+  try {
+    db = new _DatabaseSync(dbPath, { open: true, readOnly: true });
+  } catch {
+    return b;
+  }
+
+  let msgs = [];
+  const chatUpdatedMap = new Map();
+  try {
+    try {
+      const chatRows = db.prepare(`
+        SELECT ZCHATUUID AS chatId, ZROBINCONVERSATIONID AS robinId, ZLASTUPDATEDTIME AS updatedAt
+        FROM ZCHATINFOSTOREDMODEL
+      `).all();
+      for (const c of chatRows) {
+        const ms = appleTsToMs(c.updatedAt);
+        if (ms <= 0) continue;
+        if (c.chatId) chatUpdatedMap.set(String(c.chatId), ms);
+        if (c.robinId) chatUpdatedMap.set(String(c.robinId), ms);
+      }
+    } catch { /* 可选表不存在时降级仅用消息时间 */ }
+
+    msgs = db.prepare(`
+      SELECT
+        ZCHATUUID AS chatId,
+        ZMESSAGEINDEX AS msgIndex,
+        ZISUSERTURN AS isUser,
+        ZBYTESIZE AS byteSize,
+        ZHASTASKARTIFACTS AS hasArtifacts,
+        ZCREATEDTIME AS createdAt
+      FROM ZCHATMESSAGESTOREDMODEL
+      ORDER BY ZCHATUUID ASC, ZMESSAGEINDEX ASC, ZISUSERTURN DESC, ZCREATEDTIME ASC
+    `).all();
+  } catch {
+    return b;
+  } finally {
+    try { db.close(); } catch {}
+  }
+
+  if (!msgs.length) return b;
+
+  // 按会话分组
+  const byChat = new Map();
+  for (const m of msgs) {
+    const cid = String(m.chatId || "");
+    if (!cid) continue;
+    let list = byChat.get(cid);
+    if (!list) {
+      list = [];
+      byChat.set(cid, list);
+    }
+    list.push({
+      isUser: Number(m.isUser) === 1,
+      byteSize: Number(m.byteSize) || 0,
+      hasArtifacts: Number(m.hasArtifacts) === 1,
+      rawTs: appleTsToMs(m.createdAt),
+    });
+  }
+
+  let touched = false;
+  for (const [cid, list] of byChat.entries()) {
+    const chatUpdatedMs = chatUpdatedMap.get(cid) || 0;
+
+    // 识别 <2s 内批量灌入的本地缓存同步段（至少 4 条消息且含 >=2 轮模型回复）
+    const isBurst = new Array(list.length).fill(false);
+    let i = 0;
+    while (i < list.length) {
+      let j = i + 1;
+      let modelCnt = list[i].isUser ? 0 : 1;
+      while (j < list.length && Math.abs(list[j].rawTs - list[i].rawTs) <= 2_000) {
+        if (!list[j].isUser) modelCnt++;
+        j++;
+      }
+      if ((j - i) >= 4 && modelCnt >= 2) {
+        for (let k = i; k < j; k++) isBurst[k] = true;
+      }
+      i = j;
+    }
+
+    const tracker = createContextTracker(2000);
+    for (let idx = 0; idx < list.length; idx++) {
+      const m = list[idx];
+      const tok = estimateGeminiTurnTokens(m.byteSize, m.isUser, m.hasArtifacts);
+      if (tok <= 0) continue;
+
+      if (m.isUser) {
+        tracker.addInputTokens(tok);
+        continue;
+      }
+
+      // 判定该轮模型回复的有效时间戳与是否为“历史缓存种子”
+      let effTs = m.rawTs;
+      let hydratedContextOnly = false;
+      if (chatUpdatedMs > 0 && m.rawTs > chatUpdatedMs + 120_000) {
+        // 缓存写入时间晚于会话服务器最后更新时间 > 2 分钟：说明打开了历史旧会话，归属回原更新日
+        effTs = chatUpdatedMs;
+      } else if (isBurst[idx]) {
+        // 打开旧会话并立即续聊导致 chatUpdatedMs 被刷到今日：批量灌入的前置旧消息只作为上下文种子，不计入今日轮次
+        hydratedContextOnly = true;
+      }
+
+      const inRange = !hydratedContextOnly && effTs >= range.startMs && effTs < range.endMs;
+      const est = tracker.recordAssistantTurnTokens(tok, inRange);
+      if (est) {
+        addEstimated(b, est, "gemini-chat");
+        touched = true;
+      }
+    }
+  }
+
+  if (touched) b.filesScanned = 1;
+  return b;
+}
+
+function discoverGeminiChatStores(targetPath) {
+  if (!targetPath || !existsSync(targetPath)) return [];
+  let st;
+  try { st = statSync(targetPath); } catch { return []; }
+  if (st.isFile()) {
+    const ext = extname(targetPath).toLowerCase();
+    return (ext === ".store" || ext === ".sqlite" || ext === ".db") ? [targetPath] : [];
+  }
+  if (!st.isDirectory()) return [];
+  const files = [];
+  const direct = join(targetPath, "ChatInfo2.store");
+  if (existsSync(direct)) files.push(direct);
+  let entries = [];
+  try { entries = readdirSync(targetPath); } catch { return files; }
+  for (const name of entries) {
+    if (name.startsWith(".")) continue;
+    const sub = join(targetPath, name, "ChatInfo2.store");
+    if (existsSync(sub)) files.push(sub);
   }
   return files;
 }
@@ -826,9 +1016,24 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
   const scanCache = new Map(); // `${date}|${scope}` -> { at, bySource, durationMs }
   const SCAN_TTL_MS = 15_000;
 
+  function statWithWal(filePath) {
+    const st = statSync(filePath);
+    let mtimeMs = st.mtimeMs;
+    let size = st.size;
+    const ext = extname(filePath).toLowerCase();
+    if (ext === ".store" || ext === ".sqlite" || ext === ".db") {
+      try {
+        const wal = statSync(`${filePath}-wal`);
+        if (wal.mtimeMs > mtimeMs) mtimeMs = wal.mtimeMs;
+        size += wal.size;
+      } catch {}
+    }
+    return { mtimeMs, size };
+  }
+
   function cachedParse(date, filePath, parserFn) {
     let st;
-    try { st = statSync(filePath); } catch { return null; }
+    try { st = statWithWal(filePath); } catch { return null; }
     const key = `${date}|${filePath}`;
     const hit = fileCache.get(key);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
@@ -843,8 +1048,15 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
 
   function resolveClientPaths(bindings = {}) {
     if (paths) return paths;
+    const defaultChatStoreDir = IS_WIN
+      ? join(process.env.LOCALAPPDATA || join(HOME, "AppData", "Local"), "Google", "Gemini")
+      : join(HOME, "Library", "Caches", "com.google.GeminiMacOS", "Gemini");
+    const customGeminiPath = String(bindings?.["gemini-desktop"]?.path || "").trim();
+    const customIsStore = customGeminiPath && discoverGeminiChatStores(customGeminiPath).length > 0;
     return {
-      "gemini-desktop": String(bindings?.["gemini-desktop"]?.path || "").trim() || join(HOME, ".gemini", "antigravity", "brain"),
+      antigravity: String(bindings?.antigravity?.path || "").trim() || join(HOME, ".gemini", "antigravity", "brain"),
+      "gemini-desktop": customGeminiPath || join(HOME, ".gemini", "antigravity", "brain"),
+      "gemini-chat-store": customIsStore ? customGeminiPath : defaultChatStoreDir,
       "deepseek-harness": String(bindings?.["deepseek-harness"]?.path || "").trim() || join(HOME, ".dsh", "sessions"),
       "kimi-wire": String(bindings?.["kimi-desktop"]?.path || "").trim() || join(
         APP_SUPPORT, "kimi-desktop", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions",
@@ -878,18 +1090,43 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
 
     const record = (source, bucket) => {
       if (!bucket || (bucket.input + bucket.cacheRead + bucket.output) <= 0) return;
-      bucket.method = deriveMethod(bucket);
-      out[source] = bucket;
+      if (out[source]) {
+        mergeBucket(out[source], bucket);
+        out[source].method = deriveMethod(out[source]);
+      } else {
+        bucket.method = deriveMethod(bucket);
+        out[source] = bucket;
+      }
     };
 
-    // 1. Gemini Antigravity
-    if (want("gemini-desktop") && p["gemini-desktop"] && existsSync(p["gemini-desktop"])) {
+    // 1a. Gemini Antigravity：若已独立启用 antigravity 通道（或显式提供 paths.antigravity），归入 antigravity；
+    //     若仍使用旧版单通道仅启用 gemini-desktop，则向后兼容归入 gemini-desktop，绝不双计。
+    const useDedicatedAg = bindings?.antigravity?.enabled === true
+      || !!(paths && paths.antigravity)
+      || (scope === "all" && !paths && bindings?.["gemini-desktop"]?.enabled !== true);
+    const agSource = useDedicatedAg ? "antigravity" : "gemini-desktop";
+    const agDir = (useDedicatedAg ? (p.antigravity || p["gemini-desktop"]) : p["gemini-desktop"]);
+    if (want(agSource) && agDir && existsSync(agDir)) {
       const agg = emptyBucket();
-      for (const f of discoverAntigravityFiles(p["gemini-desktop"])) {
+      for (const f of discoverAntigravityFiles(agDir)) {
         let st;
         try { st = statSync(f); } catch { continue; }
         if (st.mtimeMs < range.startMs) continue;
         mergeBucket(agg, cachedParse(range.date, f, (fp) => parseAntigravityFile(fp, range)));
+      }
+      record(agSource, agg);
+    }
+
+    // 1b. Gemini 普通聊天（macOS ChatInfo2.store 加密元信息逆向估算，归入 gemini-desktop，与 antigravity 独立）
+    const chatStoreTarget = p["gemini-chat-store"]
+      || (paths && p["gemini-desktop"] && discoverGeminiChatStores(p["gemini-desktop"]).length > 0 ? p["gemini-desktop"] : null);
+    if (want("gemini-desktop") && chatStoreTarget && existsSync(chatStoreTarget)) {
+      const agg = emptyBucket();
+      for (const f of discoverGeminiChatStores(chatStoreTarget)) {
+        let st;
+        try { st = statWithWal(f); } catch { continue; }
+        if (st.mtimeMs < range.startMs) continue;
+        mergeBucket(agg, cachedParse(range.date, f, (fp) => parseGeminiChatStore(fp, range)));
       }
       record("gemini-desktop", agg);
     }
@@ -1017,17 +1254,27 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
     }
 
     const merged = {};
+    const hasDedicatedAg = !!scanned.bySource.antigravity;
     const allSources = new Set([...Object.keys(scanned.bySource), ...Object.keys(liveUsage || {})]);
     for (const src of allSources) {
       const f = scanned.bySource[src];
       const l = liveUsage?.[src];
+      // 若已启用独立 antigravity 通道且扫描到当日文件，跳过历史遗留归在 gemini-desktop 下的 gemini-antigravity 条目防双计
+      if (src === "gemini-desktop" && !f && hasDedicatedAg && l?.model === "gemini-antigravity") {
+        continue;
+      }
       const fTot = f ? (f.input + f.cacheRead + f.output) : 0;
       const lTot = l ? ((Number(l.input) || 0) + (Number(l.cacheRead) || 0) + (Number(l.output) || 0)) : 0;
       if (fTot <= 0 && lTot <= 0) continue;
 
-      if (f && fTot > 0) {
+      const isEphemeralCacheShrunk = src === "gemini-desktop"
+        && f?.model === "gemini-chat"
+        && l?.model === "gemini-chat"
+        && lTot > fTot;
+      if (f && fTot > 0 && !isEphemeralCacheShrunk) {
         // 文件分析按目标日期 [00:00, 24:00) 精确切分每一条记录，作为有落盘文件客户端的权威口径，
-        // 避免历史跨天会话续聊误入实时 store 导致当日数据虚高。
+        // 避免历史跨天会话续聊误入实时 store 导致当日数据虚高；
+        // 但 Gemini 普通聊天 ChatInfo2.store 位于易被清理的 Caches 目录，若当日已持久化的实时账本大于重建后的缓存，保留较大值。
         merged[src] = { ...f, origin: lTot > 0 ? "merged" : "file" };
       } else if (l) {
         merged[src] = {
