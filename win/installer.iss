@@ -8,7 +8,7 @@
 ; 然后 ISCC 编译： iscc win\installer.iss
 
 #define MyAppName "Thinking Desktop"
-#define MyAppVersion "261208"
+#define MyAppVersion "261209"
 #define MyAppPublisher "SimWecan"
 #define MyAppURL "https://github.com/SimWecan/thinking-desktop"
 

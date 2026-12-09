@@ -84,7 +84,8 @@ export function createStore({ root, fs: fsp }) {
   const srcBuckets = new Map();    // source -> Map(sec -> count)：每个 agent 的 60s 曲线
   const tokenBySource = new Map(); // source -> 最近一次上下文计量
   const usageBySource = new Map(); // source -> 今日累计 { input, cacheRead, output, turns, model }
-  const customPricing = loadCustomPricing(root);
+  let customPricing = loadCustomPricing(root);
+  const reloadPricing = () => { customPricing = loadCustomPricing(root); return customPricing; };
   const toolCounts = new Map();    // 工具调用分布（key 小写合并，value 保留首次写法）
   let totalEvents = 0;
   let lastEventAt = 0;
@@ -643,6 +644,7 @@ export function createStore({ root, fs: fsp }) {
     loadStats,
     saveStats,
     rolloverDay,
+    reloadPricing,
     /** 恢复真实事件流：回放暂停期间缓冲的事件（须先清 testPausedAt 再调用） */
     flushPaused() {
       const q = pausedQueue.splice(0);

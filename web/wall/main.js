@@ -294,10 +294,10 @@ let loopTick = 0, lastDebugAt = 0, lastDebugKey = "";
 setInterval(async () => {
   loopTick++;
   if (PANEL_ONLY && !panelHostVisible) return;
-  // 动态静默：空闲时间进入过渡窗口后，每秒把 calm 系数推给光环——
-  // 环带转速随之逐渐减缓、粒子/光束强度渐弱；到 1 时转入完全静默（standby 冻结）
-  const calm = currentCalm();
-  const idle = calm >= 1;
+  // 动态静默：若用户在控制台关闭壁纸展示（wallpaperEnabled === false），浏览器预览页同样强制进入零 rAF 待机省电
+  const wallOff = UI.wallpaperEnabled === false && !PARAMS.has("force");
+  const calm = wallOff ? 1 : currentCalm();
+  const idle = wallOff ? true : calm >= 1;
   if (idle !== lastIdle) {
     lastIdle = idle;
     reportEvent(idle ? "standby-on" : "wake", {

@@ -11,15 +11,91 @@ function switchTab(name) {
   if (name === "overview") { setTimeout(fitPreview, 20); if (typeof pollUsage === "function") pollUsage(); }
   if (name === "clients") renderBinds();
   if (name === "history") loadHistory();
-  if (name === "system") pollAx();
+  if (name === "system") { pollAx(); if (typeof loadPricingConfig === "function") loadPricingConfig(); }
 }
 document.querySelectorAll(".tab-btn").forEach((b) => {
   b.onclick = () => switchTab(b.dataset.tab);
 });
 
 let upSince = null, restarting = false;
+let wallpaperEnabled = true, wallpaperBusy = false;
+
+function renderWallpaperToggle() {
+  const btn = $("toggleWallpaper");
+  const txt = $("toggleWallpaperTxt");
+  const inlineBtn = $("toggleWallpaperInline");
+  const offCard = $("wallOffCard");
+  const stage = $("prevStage");
+  const meta = $("prevMeta");
+  const secRow = $("prevSecTitle")?.parentElement;
+  const restartWp = $("restartWallpaper");
+  const prevIframe = $("prevHalo");
+
+  if (btn) {
+    btn.classList.toggle("on", wallpaperEnabled);
+    btn.classList.toggle("off", !wallpaperEnabled);
+    btn.disabled = wallpaperBusy;
+  }
+  if (txt) txt.textContent = wallpaperBusy ? t("wpSwitching") : (wallpaperEnabled ? t("wpBtnOn") : t("wpBtnOff"));
+  if (inlineBtn) {
+    inlineBtn.style.display = wallpaperEnabled ? "" : "none";
+    inlineBtn.disabled = wallpaperBusy;
+  }
+  if (secRow) secRow.style.display = wallpaperEnabled ? "" : "none";
+  if (offCard) offCard.classList.toggle("show", !wallpaperEnabled);
+  if ($("enableWallBtn")) $("enableWallBtn").disabled = wallpaperBusy;
+  if (stage) stage.style.display = wallpaperEnabled ? "" : "none";
+  if (meta) meta.style.display = wallpaperEnabled ? "" : "none";
+  if (restartWp) {
+    restartWp.disabled = !wallpaperEnabled;
+    restartWp.style.opacity = wallpaperEnabled ? "" : ".45";
+  }
+
+  // 关闭壁纸时彻底卸载控制台内嵌的 25fps 预览画布，进一步释放 GPU/CPU 与内存
+  if (prevIframe) {
+    const curSrc = prevIframe.getAttribute("src") || "";
+    if (!wallpaperEnabled) {
+      if (curSrc !== "about:blank") prevIframe.setAttribute("src", "about:blank");
+    } else {
+      if (!curSrc || curSrc === "about:blank") {
+        prevIframe.setAttribute("src", "/haloflux/?preview=1");
+        setTimeout(() => { if (typeof fitPreview === "function") fitPreview(); }, 40);
+      }
+    }
+  }
+}
+
+async function setWallpaperEnabled(nextEnabled) {
+  if (wallpaperBusy) return;
+  wallpaperBusy = true;
+  renderWallpaperToggle();
+  const msg = $("restartMsg");
+  try {
+    const body = JSON.stringify({ enabled: !!nextEnabled });
+    let r = await fetch("/wallpaper", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    if (r.status === 403) {
+      await fetch("/console", { cache: "no-store" });
+      r = await fetch("/wallpaper", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    }
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+    wallpaperEnabled = d.enabled !== false;
+    if (msg) msg.textContent = wallpaperEnabled ? t("wpTurnedOn") : t("wpTurnedOff");
+    pollAx();
+  } catch (e) {
+    if (msg) msg.textContent = t("wpSwitchFailed", { e: e.message });
+  } finally {
+    wallpaperBusy = false;
+    renderWallpaperToggle();
+    if (wallpaperEnabled && typeof fitPreview === "function") setTimeout(fitPreview, 50);
+  }
+}
 
 async function pollAx() {
+  if (!wallpaperEnabled) {
+    if ($("axState")) $("axState").textContent = t("axWallDisabled");
+    return;
+  }
   try {
     const r = await fetch("/ax", { cache: "no-store" });
     const d = await r.json();
@@ -93,6 +169,10 @@ async function poll() {
     $("conns").textContent = h.connectors.length;
     if (h.load != null) $("load").textContent = Number(h.load).toFixed(2);
     if (h.cores != null) $("cores").textContent = h.cores;
+    if (h.wallpaper && typeof h.wallpaper.enabled === "boolean" && !wallpaperBusy && h.wallpaper.enabled !== wallpaperEnabled) {
+      wallpaperEnabled = h.wallpaper.enabled;
+      renderWallpaperToggle();
+    }
     pushCpuSample(h.cpuPct || 0);
     if (activeTab === "overview" && typeof pollUsage === "function") pollUsage();
     $("chBody").innerHTML = h.connectors.map((c) => {
@@ -155,6 +235,9 @@ async function restart(target, btn) {
   }
 }
 
+$("toggleWallpaper")?.addEventListener("click", () => setWallpaperEnabled(!wallpaperEnabled));
+$("toggleWallpaperInline")?.addEventListener("click", () => setWallpaperEnabled(false));
+$("enableWallBtn")?.addEventListener("click", () => setWallpaperEnabled(true));
 $("restartServer").onclick = (e) => restart("server", e.target);
 $("restartWallpaper").onclick = (e) => restart("wallpaper", e.target);
 $("restartBoth").onclick = (e) => restart("both", e.target);
@@ -200,6 +283,11 @@ fetch("/ui", { cache: "no-store" }).then((r) => r.json()).then((ui) => {
   if (ui && ui.ringText && $("ringTextMode")) $("ringTextMode").value = ui.ringText;
   if (ui && ui.visualPreset && $("visualPreset")) $("visualPreset").value = ui.visualPreset;
   if (ui && ui.displayMode && $("displayMode")) $("displayMode").value = ui.displayMode;
+  if (ui && typeof ui.wallpaperEnabled === "boolean") {
+    wallpaperEnabled = ui.wallpaperEnabled;
+    renderWallpaperToggle();
+    if (!wallpaperEnabled) pollAx();
+  }
 }).catch(() => {});
 
 renderBinds();
@@ -256,11 +344,21 @@ function fmtTok(n) {
   return String(Math.round(v));
 }
 
-function fmtUsd(n) {
+function fmtMoney(n, sym = "$") {
+  const s = sym || "$";
   const v = Number(n) || 0;
-  if (v === 0) return "$0.00";
-  if (v < 0.01) return `<$0.01`;
-  return `$${v.toFixed(2)}`;
+  if (v === 0) return `${s}0.00`;
+  if (v < 0.01) return `<${s}0.01`;
+  return `${s}${v.toFixed(2)}`;
+}
+
+function costOf(obj) {
+  if (!obj) return 0;
+  return obj.estCost != null ? Number(obj.estCost) : (Number(obj.estCostUsd) || 0);
+}
+
+function symOf(obj, fallback = "$") {
+  return obj?.currencySymbol || fallback || "$";
 }
 
 function usageMetaForSource(source) {
@@ -297,6 +395,8 @@ function renderUsagePanel() {
   });
 
   const hit = Math.round((active.cacheHitRate || 0) * 100);
+  const curCode = active.currency || today.currency || week.currency || "USD";
+  const curSym = symOf(active, symOf(today, curCode === "CNY" ? "¥" : "$"));
   if ($("uTotalLbl")) {
     $("uTotalLbl").textContent = pickedDay
       ? `${pickedDay.date.slice(5)} ${t("uKpiTotalDay")}`
@@ -304,17 +404,20 @@ function renderUsagePanel() {
       : usagePeriod === "7d" ? t("uKpiTotal7d")
       : t("uKpiTotal");
   }
+  if ($("uCostLbl")) {
+    $("uCostLbl").textContent = t("uKpiCost", { cur: `${curSym} ${curCode}` });
+  }
   if ($("uTotal")) $("uTotal").textContent = active.totalTokens ? fmtTok(active.totalTokens) : "0";
   if ($("uInCache")) $("uInCache").textContent = active.totalTokens ? `${fmtTok(active.totalInput)} / ${hit}%` : "—";
   if ($("uOut")) $("uOut").textContent = active.totalTokens ? fmtTok(active.totalOutput) : "0";
-  if ($("uCost")) $("uCost").textContent = active.totalTokens ? `~${fmtUsd(active.estCostUsd)}` : "$0.00";
+  if ($("uCost")) $("uCost").textContent = active.totalTokens ? `~${fmtMoney(costOf(active), curSym)}` : fmtMoney(0, curSym);
 
   if (!today.totalTokens && !week.totalTokens && !sum7.totalTokens) {
     el.textContent = usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound");
   } else {
     el.textContent = LANG === "en"
-      ? `Today: ${fmtTok(today.totalTokens)} (~${fmtUsd(today.estCostUsd)}) · This week (${week.startDate?.slice(5) || "—"}~${week.endDate?.slice(5) || "—"}): ${fmtTok(week.totalTokens)} (~${fmtUsd(week.estCostUsd)}) · 7d: ${fmtTok(sum7.totalTokens)} (~${fmtUsd(sum7.estCostUsd)})`
-      : `今日：${fmtTok(today.totalTokens)}（约 ${fmtUsd(today.estCostUsd)}）· 本周（${week.startDate?.slice(5) || "—"}~${week.endDate?.slice(5) || "—"}）：${fmtTok(week.totalTokens)}（约 ${fmtUsd(week.estCostUsd)}）· 近 7 日：${fmtTok(sum7.totalTokens)}（约 ${fmtUsd(sum7.estCostUsd)}）`;
+      ? `Today: ${fmtTok(today.totalTokens)} (~${fmtMoney(costOf(today), curSym)}) · This week (${week.startDate?.slice(5) || "—"}~${week.endDate?.slice(5) || "—"}): ${fmtTok(week.totalTokens)} (~${fmtMoney(costOf(week), curSym)}) · 7d: ${fmtTok(sum7.totalTokens)} (~${fmtMoney(costOf(sum7), curSym)})`
+      : `今日：${fmtTok(today.totalTokens)}（约 ${fmtMoney(costOf(today), curSym)}）· 本周（${week.startDate?.slice(5) || "—"}~${week.endDate?.slice(5) || "—"}）：${fmtTok(week.totalTokens)}（约 ${fmtMoney(costOf(week), curSym)}）· 近 7 日：${fmtTok(sum7.totalTokens)}（约 ${fmtMoney(costOf(sum7), curSym)}）`;
   }
 
   // 7 日柱状图（蓝色高亮本周，白色高亮今日，点击单日可下钻）
@@ -330,7 +433,7 @@ function renderUsagePanel() {
       const isToday = d.date === todayDate;
       const isSelected = pickedDay ? d.date === pickedDay.date : (usagePeriod === "today" && isToday);
       const cls = ["u-day", inWeek ? "in-week" : "", isToday ? "today" : "", isSelected ? "on" : ""].filter(Boolean).join(" ");
-      const tip = `${d.date} · ${fmtTok(tok)} tokens · ~${fmtUsd(d.estCostUsd)}`;
+      const tip = `${d.date} · ${fmtTok(tok)} tokens · ~${fmtMoney(costOf(d), symOf(d, curSym))}`;
       return `
       <div class="${cls}" data-date="${escHtml(d.date)}" title="${escHtml(tip)}">
         <span class="u-day-val">${tok ? escHtml(fmtTok(tok)) : "0"}</span>
@@ -376,6 +479,17 @@ function renderUsagePanel() {
         const pTotal = (r.input || 0) + (r.cacheRead || 0);
         const rHit = pTotal > 0 ? Math.round(((r.cacheRead || 0) / pTotal) * 100) : 0;
         const m = r.method || "live";
+        const rSym = symOf(r, curSym);
+        const rate = r.appliedRate;
+        const rateTip = rate
+          ? t("uRateTip", {
+              sym: rate.currencySymbol || (rate.currency === "CNY" ? "¥" : "$"),
+              in: rate.input,
+              cache: rate.cacheRead,
+              out: rate.output,
+              tag: rate.isCustom ? t("pTagCustom") : t("pTagDefault"),
+            })
+          : "";
         return `
         <div class="u-row">
           <div class="u-row-top">
@@ -385,7 +499,7 @@ function renderUsagePanel() {
             <span class="u-tag ${methodCls(m)}">${escHtml(methodLabel(m))}</span>
             <span class="u-right">
               <span class="u-total">${escHtml(fmtTok(r.total))}</span>
-              <span class="u-cost">~${escHtml(fmtUsd(r.estCostUsd))}</span>
+              <span class="u-cost" title="${escHtml(rateTip)}">~${escHtml(fmtMoney(costOf(r), rSym))}</span>
             </span>
           </div>
           <div class="u-bar"><i style="width:${pct}%;background:${meta.color}"></i></div>
@@ -733,6 +847,230 @@ $("dismissWaitBtn")?.addEventListener("click", async () => {
   } catch {}
 });
 pollToolsConfig();
+
+// ---------- 系统·集成：Token 单价与结算币种配置 ----------
+let pricingCache = null;
+let pricingDraftCur = "USD";
+let pricingDraftFx = 7.25;
+let pricingDraftRates = {};
+
+function roundRate(n) {
+  return Math.round((Number(n) || 0) * 10000) / 10000;
+}
+
+function captureDirtyPricingDrafts() {
+  document.querySelectorAll("#pricingRows .p-row").forEach((row) => {
+    if (row.dataset.dirty !== "1" || !row.dataset.source) return;
+    pricingDraftRates[row.dataset.source] = {
+      currency: row.querySelector(".p-cur")?.value === "CNY" ? "CNY" : "USD",
+      input: Math.max(0, Number(row.querySelector(".p-in")?.value) || 0),
+      cacheRead: Math.max(0, Number(row.querySelector(".p-cache")?.value) || 0),
+      output: Math.max(0, Number(row.querySelector(".p-out")?.value) || 0),
+    };
+  });
+}
+
+function renderPricingPanel() {
+  const wrap = $("pricingRows");
+  if (!wrap || !pricingCache) return;
+  captureDirtyPricingDrafts();
+  const fx = Number($("pricingFx")?.value) || pricingCache.usdToCny || 7.25;
+  pricingDraftFx = (Number.isFinite(fx) && fx >= 1 && fx <= 100) ? fx : 7.25;
+
+  document.querySelectorAll("#pricingCurrencyGroup button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.cur === pricingDraftCur);
+  });
+  if ($("pricingFx") && document.activeElement !== $("pricingFx")) {
+    $("pricingFx").value = String(pricingDraftFx);
+  }
+
+  const clients = Array.isArray(pricingCache.clients) ? pricingCache.clients : [];
+  if (!clients.length) {
+    wrap.innerHTML = `<div class="note" style="padding:10px;margin:0">${escHtml(t("pEmptyClients"))}</div>`;
+    return;
+  }
+
+  wrap.innerHTML = "";
+  for (const c of clients) {
+    const draft = pricingDraftRates[c.source];
+    const eff = draft
+      ? { ...draft, isCustom: true }
+      : (c.effectiveRate || c.defaultRate || { input: 1, cacheRead: 0.25, output: 4, currency: "USD", isCustom: false });
+    const isCustom = !!eff.isCustom;
+    // 未自定义时，若全局切换为人民币，自动按参考汇率预览折算后的默认单价，方便直观修改
+    let rowCur = eff.currency || "USD";
+    let inVal = eff.input;
+    let cacheVal = eff.cacheRead;
+    let outVal = eff.output;
+    if (!isCustom && pricingDraftCur === "CNY" && rowCur === "USD") {
+      rowCur = "CNY";
+      inVal = roundRate(eff.input * pricingDraftFx);
+      cacheVal = roundRate(eff.cacheRead * pricingDraftFx);
+      outVal = roundRate(eff.output * pricingDraftFx);
+    }
+
+    const row = document.createElement("div");
+    row.className = "p-row";
+    row.dataset.source = c.source;
+    row.dataset.custom = isCustom ? "1" : "0";
+    row.dataset.dirty = draft ? "1" : "0";
+    row.innerHTML = `
+      <div class="p-ai">
+        <span class="u-dot" style="background:${safeColor(c.color || "#93c5fd")}"></span>
+        <b title="${escHtml(c.source)}">${escHtml(c.name || c.source)}</b>
+        <span class="p-badge ${isCustom ? "custom" : ""}">${escHtml(isCustom ? t("pTagCustom") : t("pTagDefault"))}</span>
+      </div>
+      <select class="p-cur" aria-label="Currency">
+        <option value="USD"${rowCur === "USD" ? " selected" : ""}>$ USD</option>
+        <option value="CNY"${rowCur === "CNY" ? " selected" : ""}>¥ CNY</option>
+      </select>
+      <input class="p-in" type="number" min="0" max="100000" step="0.01" value="${escHtml(inVal)}">
+      <input class="p-cache" type="number" min="0" max="100000" step="0.01" value="${escHtml(cacheVal)}">
+      <input class="p-out" type="number" min="0" max="100000" step="0.01" value="${escHtml(outVal)}">
+    `;
+    const markDirty = () => {
+      row.dataset.dirty = "1";
+      const badge = row.querySelector(".p-badge");
+      if (badge) { badge.className = "p-badge custom"; badge.textContent = t("pTagCustom"); }
+    };
+    row.querySelector(".p-cur")?.addEventListener("change", markDirty);
+    row.querySelector(".p-in")?.addEventListener("input", markDirty);
+    row.querySelector(".p-cache")?.addEventListener("input", markDirty);
+    row.querySelector(".p-out")?.addEventListener("input", markDirty);
+    wrap.appendChild(row);
+  }
+}
+
+async function loadPricingConfig() {
+  try {
+    const r = await fetch("/stats/pricing", { cache: "no-store" });
+    if (!r.ok) return;
+    pricingCache = await r.json();
+    pricingDraftCur = pricingCache.currency === "CNY" ? "CNY" : "USD";
+    pricingDraftFx = Number(pricingCache.usdToCny) || 7.25;
+    pricingDraftRates = {};
+    if ($("pricingFx")) $("pricingFx").value = String(pricingDraftFx);
+    renderPricingPanel();
+  } catch {}
+}
+
+async function savePricingConfig(reset = false) {
+  const btn = $("pricingSave");
+  const msg = $("pricingMsg");
+  if (btn) { btn.disabled = true; btn.textContent = t("pricingSaving"); }
+  try {
+    const fxVal = Number($("pricingFx")?.value) || 7.25;
+    const fx = (Number.isFinite(fxVal) && fxVal >= 1 && fxVal <= 100) ? fxVal : 7.25;
+    const payload = { currency: pricingDraftCur, usdToCny: fx };
+    if (reset) {
+      payload.reset = true;
+    } else {
+      const rates = { ...(pricingCache?.rates || {}) };
+      document.querySelectorAll("#pricingRows .p-row").forEach((row) => {
+        const src = row.dataset.source;
+        if (!src) return;
+        const shouldSave = row.dataset.dirty === "1" || row.dataset.custom === "1";
+        if (!shouldSave) return;
+        const cur = row.querySelector(".p-cur")?.value === "CNY" ? "CNY" : "USD";
+        const input = Math.max(0, Number(row.querySelector(".p-in")?.value) || 0);
+        const cacheRead = Math.max(0, Number(row.querySelector(".p-cache")?.value) || 0);
+        const output = Math.max(0, Number(row.querySelector(".p-out")?.value) || 0);
+        rates[src] = { input, cacheRead, output, currency: cur };
+      });
+      payload.rates = rates;
+    }
+
+    let r = await fetch("/stats/pricing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (r.status === 403) {
+      await fetch("/console", { cache: "no-store" });
+      r = await fetch("/stats/pricing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    }
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+    pricingCache = d;
+    pricingDraftCur = d.currency === "CNY" ? "CNY" : "USD";
+    pricingDraftFx = Number(d.usdToCny) || 7.25;
+    pricingDraftRates = {};
+    renderPricingPanel();
+    if (msg) {
+      msg.style.color = "#6ee7b7";
+      msg.textContent = reset ? t("pricingResetDone") : t("pricingSaved", { sym: d.currencySymbol || "$" });
+      setTimeout(() => { if (msg) { msg.style.color = ""; msg.textContent = t("pricingNote"); } }, 3800);
+    }
+    // 立即按新单价与币种重算概览页 Token 账本
+    pollUsage(true);
+  } catch (e) {
+    if (msg) {
+      msg.style.color = "#fca5a5";
+      msg.textContent = t("pricingFailed", { e: e.message });
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = t("pricingSave"); }
+  }
+}
+
+async function syncPricingCurrencyImmediate() {
+  const fxVal = Number($("pricingFx")?.value) || pricingDraftFx || 7.25;
+  pricingDraftFx = (Number.isFinite(fxVal) && fxVal >= 1 && fxVal <= 100) ? fxVal : 7.25;
+  renderPricingPanel();
+  lastUsageAt = 0;
+  try {
+    const body = JSON.stringify({ currency: pricingDraftCur, usdToCny: pricingDraftFx });
+    let r = await fetch("/stats/pricing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    if (r.status === 403) {
+      await fetch("/console", { cache: "no-store" });
+      r = await fetch("/stats/pricing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+    }
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+    // 保留未保存的行草稿，仅同步最新服务端 currency/usdToCny/clients
+    pricingCache = d;
+    renderPricingPanel();
+    const qs = new URLSearchParams({ days: "7", scope: usageScope });
+    lastUsageData = await (await fetch("/stats/history?" + qs.toString(), { cache: "no-store" })).json();
+    lastUsageAt = Date.now();
+    renderUsagePanel();
+    const msg = $("pricingMsg");
+    if (msg) {
+      msg.style.color = "#6ee7b7";
+      msg.textContent = t("pricingCurSynced", { sym: d.currencySymbol || "$", cur: d.currency || "USD" });
+      setTimeout(() => { if (msg) { msg.style.color = ""; msg.textContent = t("pricingNote"); } }, 2800);
+    }
+  } catch (e) {
+    const msg = $("pricingMsg");
+    if (msg) {
+      msg.style.color = "#fca5a5";
+      msg.textContent = t("pricingFailed", { e: e.message });
+    }
+  }
+}
+
+document.querySelectorAll("#pricingCurrencyGroup button").forEach((b) => {
+  b.addEventListener("click", () => {
+    pricingDraftCur = b.dataset.cur === "CNY" ? "CNY" : "USD";
+    syncPricingCurrencyImmediate();
+  });
+});
+$("pricingFx")?.addEventListener("change", () => syncPricingCurrencyImmediate());
+$("pricingSave")?.addEventListener("click", () => savePricingConfig(false));
+$("pricingReset")?.addEventListener("click", () => savePricingConfig(true));
+loadPricingConfig();
 
 applyLang();
 poll(); pollLogs();

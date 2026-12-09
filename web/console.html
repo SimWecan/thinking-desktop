@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thinking Desktop — 控制台</title>
-<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261208">
-<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261208">
+<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261209">
+<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261209">
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
   :root {
@@ -28,9 +28,23 @@
   header .tt { font-size: 12px; letter-spacing: 4px; font-weight: 600; }
   header .tt .thin { color: var(--dim); font-weight: 400; }
   .head-ops {
-    display: flex; align-items: center; gap: 6px; margin-left: 8px;
+    display: flex; align-items: center; gap: 6px; margin-left: 8px; flex-wrap: wrap;
   }
   .head-ops .btn { padding: 4px 10px; font-size: 10px; letter-spacing: 1.5px; }
+  .wp-toggle { display: inline-flex; align-items: center; gap: 6px; }
+  .wp-toggle .wp-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: #34d399; box-shadow: 0 0 6px rgba(52,211,153,.7); }
+  .wp-toggle.off { color: var(--dim); border-color: var(--line); }
+  .wp-toggle.off .wp-dot { background: var(--faint); box-shadow: none; }
+  .sec-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: var(--sec-margin); }
+  .sec-row .sec { margin: 0; }
+  .wall-off-card {
+    display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 14px; border: 1px dashed var(--line-2); background: rgba(255,255,255,.018);
+  }
+  .wall-off-card.show { display: flex; }
+  .wall-off-card .wo-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+  .wall-off-card .wo-txt b { font-size: 11px; font-weight: 500; color: var(--paper); letter-spacing: .5px; }
+  .wall-off-card .wo-txt span { font-size: 10px; color: var(--dim); }
   header .lang {
     margin-left: auto; display: flex; align-items: stretch;
     border: 1px solid var(--line-2); background: rgba(255,255,255,.02);
@@ -187,6 +201,45 @@
   }
   .usage-foot { color: var(--faint); font-size: 10px; letter-spacing: .5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 
+  /* ---------- 系统·集成：Token 单价配置 ---------- */
+  .pricing-card {
+    border: 1px solid var(--line); background: var(--panel); padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .pricing-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .pricing-fx {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 10px; color: var(--dim);
+  }
+  .pricing-fx input {
+    width: 62px; background: #0c0d11; color: var(--paper); border: 1px solid var(--line);
+    padding: 3px 6px; font: inherit; font-size: 11px; text-align: right; font-variant-numeric: tabular-nums;
+  }
+  .pricing-table { border: 1px solid var(--line); background: rgba(255,255,255,.012); }
+  .p-head, .p-row {
+    display: grid; grid-template-columns: minmax(120px, 1.3fr) 64px repeat(3, minmax(76px, .85fr));
+    align-items: center; gap: 8px; padding: 6px 9px;
+  }
+  .p-head {
+    background: rgba(255,255,255,.03); border-bottom: 1px solid var(--line);
+    color: var(--faint); font-size: 9px; letter-spacing: 1.5px;
+  }
+  .p-row { border-bottom: 1px solid var(--line); font-size: 11px; }
+  .p-row:last-child { border-bottom: 0; }
+  .p-ai { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .p-ai b { font-weight: 500; color: var(--paper); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p-badge {
+    font-size: 9px; padding: 0 4px; border: 1px solid var(--line); color: var(--faint); border-radius: 3px; flex: none;
+  }
+  .p-badge.custom { border-color: rgba(125,211,252,.45); color: #7dd3fc; background: rgba(56,189,248,.08); }
+  .p-row select, .p-row input[type=number] {
+    width: 100%; min-width: 0; background: #0c0d11; color: var(--paper); border: 1px solid var(--line);
+    padding: 4px 6px; font: inherit; font-size: 11px; font-variant-numeric: tabular-nums;
+  }
+  .p-row input[type=number] { text-align: right; }
+  .p-row select { cursor: pointer; color: var(--dim); text-align: center; }
+
   /* ---------- 通道与绑定 ---------- */
   table.ch { width: 100%; border-collapse: collapse; font-size: 11px; }
   table.ch td, table.ch th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
@@ -311,11 +364,12 @@
 <body>
 
 <header>
-  <img class="logo" src="/icon/thinking-desktop.svg?v=261208" alt="">
+  <img class="logo" src="/icon/thinking-desktop.svg?v=261209" alt="">
   <div class="tt">THINKING DESKTOP <span class="thin" data-i18n="consoleSuffix">· 控制台</span></div>
   <span class="ver" id="ver">—</span>
   <span class="ver" id="verUpdate" style="display:none;cursor:pointer;color:#7dd3fc;border-color:rgba(125,211,252,.4)"></span>
   <div class="head-ops">
+    <button class="btn wp-toggle on" id="toggleWallpaper" title="开启或关闭桌面壁纸以释放 GPU 与内存"><span class="wp-dot"></span><span id="toggleWallpaperTxt" data-i18n="wpBtnOn">壁纸：开</span></button>
     <button class="btn" id="restartServer" data-i18n="restartServer">重启服务</button>
     <button class="btn" id="restartWallpaper" data-i18n="restartWallpaper">重启壁纸</button>
     <button class="btn ghost" id="restartBoth" data-i18n="restartBoth">全部重启</button>
@@ -346,7 +400,17 @@
       </div>
       <!-- Tab 1: 概览与桌面预览 -->
       <div class="tab-pane on" id="pane-overview">
-        <h2 class="sec" data-i18n="previewTitle">桌面预览 · 拖拽圆环移动，滚轮缩放，双击定位</h2>
+        <div class="sec-row">
+          <h2 class="sec" id="prevSecTitle" data-i18n="previewTitle">桌面预览 · 拖拽圆环移动，滚轮缩放，双击定位</h2>
+          <button class="btn ghost" id="toggleWallpaperInline" style="padding:2px 9px;font-size:10px" data-i18n="wpDisableBtn">关闭壁纸省电</button>
+        </div>
+        <div class="wall-off-card" id="wallOffCard">
+          <div class="wo-txt">
+            <b data-i18n="wpOffTitle">壁纸展示已关闭 · 省电模式</b>
+            <span data-i18n="wpOffDesc">已停止桌面壁纸宿主与预览画布渲染，释放 GPU 与常驻内存；思考流文本回溯、实时日志与 Token 用量账本持续运行。</span>
+          </div>
+          <button class="btn" id="enableWallBtn" style="padding:4px 12px;font-size:10px" data-i18n="wpEnableBtn">开启壁纸</button>
+        </div>
         <div class="prev-stage" id="prevStage" tabindex="0"
              data-i18n-aria="previewAria"
              aria-label="桌面预览：拖拽或双击移动圆环，滚轮缩放，方向键微调，0 重置">
@@ -356,7 +420,7 @@
           <div class="ring-handle" id="ringHandle"></div>
           <span class="prev-badge" data-i18n="previewBadge">实时预览 · 25fps</span>
         </div>
-        <div class="prev-meta">
+        <div class="prev-meta" id="prevMeta">
           <span><span data-i18n="ring">圆环</span> <b id="ringMeta">—</b></span>
           <button class="btn ghost" id="ringReset" style="padding:2px 10px;font-size:10px" data-i18n="resetPos">重置位置</button>
           <span id="ringSaved" style="color:var(--faint)"></span>
@@ -414,7 +478,7 @@
             <div class="u-kpi"><b id="uTotal">—</b><span id="uTotalLbl" data-i18n="uKpiTotal">今日总消耗</span></div>
             <div class="u-kpi"><b id="uInCache">—</b><span data-i18n="uKpiInCache">输入 / 缓存命中</span></div>
             <div class="u-kpi"><b id="uOut">—</b><span data-i18n="uKpiOut">输出 Token</span></div>
-            <div class="u-kpi"><b id="uCost">—</b><span data-i18n="uKpiCost">估算费用 (USD)</span></div>
+            <div class="u-kpi"><b id="uCost">—</b><span id="uCostLbl" data-i18n="uKpiCost">估算费用 (USD)</span></div>
           </div>
           <div class="usage-bars" id="usageBars" aria-label="7-day token chart"></div>
           <div id="usageBreakdown" class="usage-list"></div>
@@ -474,6 +538,37 @@
         <pre id="toolsSnippet" style="display:none;margin-top:8px;padding:10px 12px;border:1px solid var(--line);background:var(--panel);font-size:11px;line-height:1.5;max-height:180px;overflow:auto;color:var(--dim);white-space:pre-wrap;word-break:break-all"></pre>
         <div id="toolsTargets" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:10px"></div>
         <div class="note" data-i18n="toolsNote">将 Thinking Desktop 作为标准 MCP Server（thinking-desktop-tools）或生命周期 Hook 接入 Antigravity / Claude Code / Cursor / Codex / Cline，支持主动上报进度、跨客户端回溯与桌面提醒。</div>
+
+        <h2 class="sec" data-i18n="pricingTitle">TOKEN 单价与结算币种（每百万 Tokens）</h2>
+        <div class="pricing-card" id="pricingCard">
+          <div class="pricing-bar">
+            <span style="font-size:10px;color:var(--faint);letter-spacing:1px" data-i18n="pricingCurrencyLbl">结算与展示币种</span>
+            <div class="usage-periods" id="pricingCurrencyGroup" role="group">
+              <button type="button" data-cur="USD" class="on">$ USD</button>
+              <button type="button" data-cur="CNY" data-i18n="pricingCurCny">¥ 人民币</button>
+            </div>
+            <label class="pricing-fx">
+              <span>1 $ =</span>
+              <input type="number" id="pricingFx" min="1" max="100" step="0.01" value="7.25">
+              <span>¥</span>
+            </label>
+            <div style="margin-left:auto;display:flex;gap:6px;align-items:center">
+              <button class="btn ghost" id="pricingReset" style="padding:3px 10px;font-size:10px" data-i18n="pricingReset">恢复默认</button>
+              <button class="btn" id="pricingSave" style="padding:3px 10px;font-size:10px" data-i18n="pricingSave">保存并重算</button>
+            </div>
+          </div>
+          <div class="pricing-table">
+            <div class="p-head">
+              <span data-i18n="pColAi">已接入 AI</span>
+              <span data-i18n="pColCur">币种</span>
+              <span style="text-align:right" data-i18n="pColIn">输入 / 1M</span>
+              <span style="text-align:right" data-i18n="pColCache">缓存 / 1M</span>
+              <span style="text-align:right" data-i18n="pColOut">输出 / 1M</span>
+            </div>
+            <div id="pricingRows"><div class="note" style="padding:10px" data-i18n="loading">加载中…</div></div>
+          </div>
+          <div class="note" id="pricingMsg" style="margin:0" data-i18n="pricingNote">单价单位为每百万（1M）Tokens；可为不同 AI 分别设置 $ 或 ¥ 单价，软件在逆向解析 Tokens 消耗后按所选结算币种统一换算汇总。</div>
+        </div>
 
         <h2 class="sec" data-i18n="sysIntegration">系统集成</h2>
         <div class="ops">
@@ -543,11 +638,11 @@
   </div>
 </div>
 
-<script src="/lib/ring-geom.js?v=261208"></script>
-<script src="/lib/color.js?v=261208"></script>
-<script src="/console/i18n.js?v=261208"></script>
-<script src="/console/preview.js?v=261208"></script>
-<script src="/console/clients.js?v=261208"></script>
-<script src="/console/main.js?v=261208"></script>
+<script src="/lib/ring-geom.js?v=261209"></script>
+<script src="/lib/color.js?v=261209"></script>
+<script src="/console/i18n.js?v=261209"></script>
+<script src="/console/preview.js?v=261209"></script>
+<script src="/console/clients.js?v=261209"></script>
+<script src="/console/main.js?v=261209"></script>
 </body>
 </html>

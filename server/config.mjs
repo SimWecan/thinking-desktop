@@ -26,6 +26,7 @@ export const UI_DEFAULTS = Object.freeze({
   historyDays: 7,
   visualPreset: "halo",
   displayMode: "all",
+  wallpaperEnabled: true,
   ring: { x: 0.5, y: 0.5, scale: 0.30 },   // 圆环中心（归一化）与半径缩放：控制台可拖拽/缩放
 });
 
@@ -51,6 +52,7 @@ export function normalizeUiConfig(raw) {
     historyDays: Math.round(clamp(r.historyDays, 0, 90, UI_DEFAULTS.historyDays)),
     visualPreset: ["halo", "pulse", "matrix", "ambient"].includes(r.visualPreset) ? r.visualPreset : UI_DEFAULTS.visualPreset,
     displayMode: ["all", "primary", "follow-active"].includes(r.displayMode) ? r.displayMode : UI_DEFAULTS.displayMode,
+    wallpaperEnabled: r.wallpaperEnabled !== false,
     ring: {
       x: clamp(r.ring?.x, -0.5, 1.5, UI_DEFAULTS.ring.x),
       y: clamp(r.ring?.y, -0.5, 1.5, UI_DEFAULTS.ring.y),

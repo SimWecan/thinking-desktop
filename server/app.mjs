@@ -16,6 +16,7 @@ import { AgentRegistry } from "./agents.mjs";
 import { loadUiConfig } from "./config.mjs";
 import { assembleConnectors, detectZstd, resolveZstdBin } from "./connectors.mjs";
 import { createUsageAnalyzer } from "./usage-analyzer.mjs";
+import { setWallpaperRunning } from "./platform/index.mjs";
 import { buildIcons } from "./icons.mjs";
 import { setIdleBackoff } from "../connectors/ps-sample.mjs";
 
@@ -142,12 +143,17 @@ export function start({ root, port }) {
   } else {
     store.loadStats();
     startConnectors();
+    // 启动时若用户已关闭壁纸（省电模式），确保旧残留的壁纸宿主保持关闭
+    if (uiConfig.wallpaperEnabled === false) {
+      setWallpaperRunning(false, { root });
+      console.log("[wallpaper] 已按配置保持壁纸关闭（省电模式：仅运行文本采集与 Token 账本）");
+    }
   }
 
   const router = createRouter({ maxBody: security.MAX_BODY });
   const ctx = {
     root, fs, cookie: security.COOKIE, ingestToken: security.INGEST_TOKEN, version,
-    store, hub, agents, ui, connectors, zstdAvailable, usageAnalyzer, refreshConnectors: startConnectors,
+    store, hub, agents, ui, connectors, zstdAvailable, connectorsOff, usageAnalyzer, refreshConnectors: startConnectors,
     cpuPercent: makeCpuPercent(),
   };
   for (const r of ROUTES) r.register(router, ctx);

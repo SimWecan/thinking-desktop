@@ -3,6 +3,9 @@
  */
 
 import { spawn, spawnSync, execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 const WIN_PS_CMD =
   'Get-Process | ForEach-Object { $p = ""; try { $p = $_.Path } catch {}; if (-not $p) { $p = $_.ProcessName }; $c = if ($null -ne $_.CPU) { [math]::Round($_.CPU, 3) } else { 0 }; "$($_.Id) $c $p" }';
@@ -149,4 +152,74 @@ export function restartTarget(target = "both") {
     p.unref();
   }
   return { ok: true, target, restarting: labels.length };
+}
+
+/** 从共享进程列表中判断原生壁纸宿主进程是否正在运行 */
+export function isWallpaperRunningInList(list, plat = process.platform) {
+  if (!Array.isArray(list)) return false;
+  const re = plat === "win32"
+    ? /ThinkingDesktopWallpaper(?:\.exe)?$/i
+    : /thinking-desktop-wallpaper$/i;
+  return list.some((p) => re.test(String(p?.comm || "").split(/[/\\]/).pop() || ""));
+}
+
+/**
+ * 真正启动 / 停止原生壁纸宿主进程（释放 WKWebView/WebView2 GPU 与常驻内存）：
+ * - macOS：通过 launchctl disable + bootout 停掉 KeepAlive 守护并退出 App，防止 10s 自动拉起及重启恢复；
+ *          开启时 enable + bootstrap/kickstart（或回退 open -a）。
+ * - Windows：关闭时 taskkill 结束 ThinkingDesktopWallpaper.exe；开启时尝试启动已编译宿主。
+ */
+export function setWallpaperRunning(enabled, { root = "" } = {}) {
+  const on = !!enabled;
+  if (process.platform === "darwin") {
+    const uid = process.getuid();
+    const domain = `gui/${uid}`;
+    const label = "com.simwecan.thinking-desktop-wallpaper";
+    const service = `${domain}/${label}`;
+    const plist = join(homedir(), "Library", "LaunchAgents", `${label}.plist`);
+    const appPath = root ? join(root, "Thinking Desktop Wallpaper.app") : "";
+
+    if (!on) {
+      try { spawnSync("/bin/launchctl", ["disable", service], { timeout: 3000, stdio: "ignore" }); } catch {}
+      try { spawnSync("/bin/launchctl", ["bootout", service], { timeout: 3000, stdio: "ignore" }); } catch {}
+      // 兜底：若用户曾手动双击 .app 启动（不在 launchd 托管内），一并优雅退出释放 GPU 与内存
+      try { spawnSync("/usr/bin/pkill", ["-TERM", "-f", "thinking-desktop-wallpaper"], { timeout: 2000, stdio: "ignore" }); } catch {}
+      return { ok: true, enabled: false, action: "stopped", platform: "darwin" };
+    }
+
+    try { spawnSync("/bin/launchctl", ["enable", service], { timeout: 3000, stdio: "ignore" }); } catch {}
+    if (existsSync(plist)) {
+      const boot = spawnSync("/bin/launchctl", ["bootstrap", domain, plist], { timeout: 3000, stdio: "ignore" });
+      if (boot.status !== 0) {
+        try { spawnSync("/bin/launchctl", ["kickstart", "-k", service], { timeout: 3000, stdio: "ignore" }); } catch {}
+      }
+      return { ok: true, enabled: true, action: "started-launchd", platform: "darwin" };
+    }
+    if (appPath && existsSync(appPath)) {
+      try {
+        const p = spawn("/usr/bin/open", ["-a", appPath], { detached: true, stdio: "ignore" });
+        p.unref();
+      } catch {}
+      return { ok: true, enabled: true, action: "started-app", platform: "darwin" };
+    }
+    return { ok: true, enabled: true, action: "enabled-no-host", platform: "darwin" };
+  }
+
+  if (process.platform === "win32") {
+    if (!on) {
+      try { spawnSync("taskkill", ["/IM", "ThinkingDesktopWallpaper.exe", "/F"], { timeout: 3000, stdio: "ignore", windowsHide: true }); } catch {}
+      return { ok: true, enabled: false, action: "stopped", platform: "win32" };
+    }
+    const exe = root ? join(root, "win", "ThinkingDesktopWallpaper", "bin", "Release", "net8.0-windows", "ThinkingDesktopWallpaper.exe") : "";
+    if (exe && existsSync(exe)) {
+      try {
+        const p = spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true });
+        p.unref();
+      } catch {}
+      return { ok: true, enabled: true, action: "started-exe", platform: "win32" };
+    }
+    return { ok: true, enabled: true, action: "enabled-no-host", platform: "win32" };
+  }
+
+  return { ok: true, enabled: on, action: "config-only", platform: process.platform };
 }

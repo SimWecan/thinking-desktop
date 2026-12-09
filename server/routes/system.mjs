@@ -3,21 +3,54 @@ import { execFile } from "node:child_process";
 import os from "node:os";
 import { existsSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
-import { psStats } from "../../connectors/ps-sample.mjs";
+import { psStats, getProcessesAsync } from "../../connectors/ps-sample.mjs";
 import { collectPresence } from "../agents.mjs";
-import { restartTarget, openExternalUrl } from "../platform/index.mjs";
+import { normalizeUiConfig } from "../config.mjs";
+import { restartTarget, openExternalUrl, setWallpaperRunning, isWallpaperRunningInList } from "../platform/index.mjs";
 
 export function register(router, ctx) {
-  const { store, connectors, zstdAvailable, root } = ctx;
+  const { store, connectors, zstdAvailable, root, connectorsOff } = ctx;
 
-  // 重启服务 / 壁纸宿主：macOS 由 launchd kickstart 执行，其他平台返回 unsupported
+  // 重启服务 / 壁纸宿主：macOS 由 launchd kickstart 执行；若壁纸处于关闭省电态，"both" 仅重启服务
   router.add("POST", "/restart", async ({ res, readJson }) => {
     const m = await readJson() || {};
-    const target = String(m.target || "both");
+    let target = String(m.target || "both");
+    const wallOn = ctx.ui?.get?.()?.wallpaperEnabled !== false;
+    if (!wallOn && target === "both") target = "server";
+    if (!wallOn && target === "wallpaper") {
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, target, restarting: 0, skipped: "wallpaper-disabled" }));
+      return;
+    }
     const result = restartTarget(target);
     console.log(`[restart] 收到重启请求: ${target}（restarting=${result.restarting}）`);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify(result));
+  });
+
+  // 壁纸展示开关：开启/关闭原生壁纸宿主并持久化到 config/ui.json，关闭后释放 GPU/内存，文本回溯与 Token 账本继续运行
+  router.add("GET", "/wallpaper", async ({ res }) => {
+    const enabled = ctx.ui?.get?.()?.wallpaperEnabled !== false;
+    const list = connectorsOff ? [] : await getProcessesAsync();
+    const running = isWallpaperRunningInList(list);
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ ok: true, enabled, running, platform: process.platform }));
+  });
+
+  router.add("POST", "/wallpaper", async ({ res, readJson }) => {
+    const body = (await readJson()) || {};
+    const cur = ctx.ui?.get?.() || {};
+    const nextEnabled = body.toggle === true
+      ? cur.wallpaperEnabled === false
+      : body.enabled !== false;
+    const nextUi = normalizeUiConfig({ ...cur, wallpaperEnabled: nextEnabled });
+    ctx.ui?.set?.(nextUi);
+    if (!nextEnabled) store.clientsDebug.delete("wall");
+    const ctl = connectorsOff
+      ? { ok: true, enabled: nextEnabled, action: "mock-isolated", platform: process.platform }
+      : setWallpaperRunning(nextEnabled, { root });
+    console.log(`[wallpaper] 壁纸展示已${nextEnabled ? "开启" : "关闭（省电模式）"}（action=${ctl.action}）`);
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ ok: true, enabled: nextEnabled, action: ctl.action, platform: ctl.platform }));
   });
 
   // 控制台 WKWebView 外链兜底：由服务端通过系统默认浏览器打开白名单 URL（避免 target="_blank" 在旧版宿主中无响应）
@@ -99,6 +132,10 @@ export function register(router, ctx) {
       cores: os.cpus().length,
       zstd: zstdAvailable,
       ps: psStats(),   // 进程采样合并效果：spawns 越少越好
+      wallpaper: {
+        enabled: ctx.ui?.get?.()?.wallpaperEnabled !== false,
+        reporting: !!w?.at && Date.now() - w.at < 15000,
+      },
       // 渲染侧性能（来自壁纸页遥测）：帧率、每帧渲染耗时、看板渲染耗时
       perf: {
         fps: g.fps ?? null,

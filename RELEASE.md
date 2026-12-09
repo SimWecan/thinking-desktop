@@ -1,3 +1,15 @@
+# v261209 · 2026-12-09（多币种分 AI Token 单价配置 + 壁纸展示开关省电模式）
+
+- **多币种（`$` / `¥`）与分 AI Token 自定义单价**：
+  - `server/pricing.mjs` 升级 `config/pricing.json` 为结构化多币种配置（向后兼容历史扁平格式），支持全局结算与展示币种（`$ USD` / `¥ 人民币`）、参考汇率（`usdToCny`，默认 `7.25`）以及按已接入 AI 分别配置输入 / 缓存命中 / 输出单价（每百万 Tokens）与原生计价币种，支持美元与人民币定价模型混用并自动折算汇总。
+  - 新增 `GET /stats/pricing` 与 `POST /stats/pricing`（支持实时保存、恢复默认，保存后自动刷新内存定价与缓存，无需重启服务）。
+  - 控制台「系统 · 集成」新增「**TOKEN 单价与结算币种**」面板，自动列出本机全部已接入 AI；点击 `$ USD` / `¥ 人民币` 或调整汇率即刻生效并联动刷新「概览 · 预览」页全部金额、币种标志与悬停单价提示。
+- **壁纸展示一键开启 / 关闭（省电模式）**：
+  - 新增持久化配置 `config/ui.json → wallpaperEnabled`、`GET/POST /wallpaper` 与跨平台进程控制 `setWallpaperRunning()`：macOS 通过 `launchctl disable + bootout` 停止壁纸 KeepAlive 守护并退出宿主进程，Windows 终止 `ThinkingDesktopWallpaper.exe`，彻底释放 GPU 与常驻渲染内存，重启服务或开机亦保持关闭态。
+  - 控制台顶栏常驻「**壁纸：开 / 关（省电）**」切换键，概览页支持快捷关闭；关闭后自动卸载内嵌 25fps `#prevHalo` 预览画布（`about:blank`）并折叠为单行省电提示卡片，让运行状态与 Token 账本置顶呈现；思考流文本回溯、实时日志与 Token 账本持续正常工作。
+  - `/wall` 浏览器预览页在 `wallpaperEnabled === false` 时同步进入零 `rAF` 待机冻结态。
+- **测试**：新增多币种定价联调与壁纸开关省电回归用例，全量单元测试 **125/125 通过**。
+
 # v261208 · 2026-12-08（Token 用量输出文件逆向分析引擎 + 本周/7日柱状图账本 + DeepSeek Harness 实时响应修复）
 
 - **控制台 Token 用量消耗逻辑重构（`server/usage-analyzer.mjs`）**：

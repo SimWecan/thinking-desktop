@@ -9,6 +9,7 @@ config/agents.json
 data/
 config/icons.json
 config/ui.json
+config/pricing.json
 dist/
 GIF/
 Promotional video/

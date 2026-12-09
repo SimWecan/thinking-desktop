@@ -1,7 +1,16 @@
 /** routes/stats.mjs — 今日统计导出/导入 + 客户端输出文件逆向 Token 用量分析（今日/本周/近7日）+ 历史账本 */
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { summarizeUsage, loadCustomPricing } from "../pricing.mjs";
+import {
+  summarizeUsage,
+  loadCustomPricing,
+  loadPricingConfig,
+  savePricingConfig,
+  defaultRateFor,
+  rateFor,
+  currencySymbol,
+  normalizePricingConfig,
+} from "../pricing.mjs";
 import { recentDateKeys, weekStartDayKey, aggregateDaySummaries } from "../usage-analyzer.mjs";
 
 function loadDayStatsFile(root, date) {
@@ -70,7 +79,64 @@ function syncStatsLedger(root, dayResults = []) {
 }
 
 export function register(router, ctx) {
-  const { store, root, usageAnalyzer } = ctx;
+  const { store, root, usageAnalyzer, agents } = ctx;
+
+  function buildPricingPayload() {
+    const cfg = loadPricingConfig(root);
+    const seen = new Set();
+    const clients = [];
+    const agentList = agents?.agents ? agents.agents(store.sourceStats, Date.now(), {}, store.isBusy) : [];
+
+    // 优先列出所有已启用/已连接的 AI 客户端
+    for (const a of agentList) {
+      if (!a?.source) continue;
+      if (!a.enabled && !a.connected && !cfg.rates[a.source]) continue;
+      seen.add(a.source);
+      const def = defaultRateFor("", a.source);
+      const eff = rateFor("", a.source, cfg);
+      clients.push({
+        source: a.source,
+        name: a.name || a.source,
+        color: a.color || "#93c5fd",
+        enabled: !!a.enabled,
+        connected: !!a.connected,
+        custom: !!a.custom,
+        defaultRate: def,
+        effectiveRate: eff,
+      });
+    }
+
+    // 补充今日已出现用量或已有自定义定价但未在预设表中的来源（如 MCP / 浏览器扩展来源）
+    const todaySnap = store.statsSnapshot();
+    const extraSources = new Set([
+      ...Object.keys(cfg.rates || {}),
+      ...Object.keys(todaySnap.usage || {}),
+    ]);
+    for (const src of extraSources) {
+      if (seen.has(src)) continue;
+      seen.add(src);
+      const def = defaultRateFor("", src);
+      const eff = rateFor("", src, cfg);
+      clients.push({
+        source: src,
+        name: src,
+        color: "#93c5fd",
+        enabled: true,
+        connected: false,
+        custom: true,
+        defaultRate: def,
+        effectiveRate: eff,
+      });
+    }
+
+    return {
+      currency: cfg.currency,
+      currencySymbol: currencySymbol(cfg.currency),
+      usdToCny: cfg.usdToCny,
+      rates: cfg.rates,
+      clients,
+    };
+  }
 
   function loadAllStatsMap() {
     const today = store.statsSnapshot();
@@ -169,6 +235,38 @@ export function register(router, ctx) {
     const win = computeWindow({ days, scope, refresh: true, sync });
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify({ ok: true, ...win.today, ...win }));
+  });
+
+  router.add("GET", "/stats/pricing", ({ res }) => {
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(buildPricingPayload()));
+  });
+
+  router.add("POST", "/stats/pricing", async ({ res, readJson }) => {
+    const body = (await readJson()) || {};
+    const current = loadPricingConfig(root);
+    let nextInput;
+    if (body.reset === true) {
+      nextInput = {
+        currency: body.currency ?? current.currency,
+        usdToCny: body.usdToCny ?? current.usdToCny,
+        rates: {},
+      };
+    } else {
+      const nextRates = body.rates && typeof body.rates === "object"
+        ? body.rates
+        : current.rates;
+      nextInput = {
+        currency: body.currency ?? current.currency,
+        usdToCny: body.usdToCny ?? current.usdToCny,
+        rates: nextRates,
+      };
+    }
+    const saved = savePricingConfig(root, normalizePricingConfig(nextInput));
+    store.reloadPricing?.();
+    usageAnalyzer?.clearCache?.();
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ ok: true, saved, ...buildPricingPayload() }));
   });
 
   router.add("GET", "/stats/history", ({ res, query }) => {

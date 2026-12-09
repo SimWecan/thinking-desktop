@@ -2,7 +2,7 @@
 
 把本机所有大模型桌面端软件的「思考过程」具像化为一张实时桌面壁纸。
 
-> **隐私优先（`v261208` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
+> **隐私优先（`v261209` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
 
 > 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html> · 联系开发者：<https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0>
 
@@ -78,7 +78,7 @@ curl -X POST -H "x-td-token: $TOKEN" http://127.0.0.1:7799/ingest -d '{"source":
 - **概览 · 预览**：中 / 英双语切换，按真实屏幕分辨率缩放的桌面预览（拖拽定位、滚轮缩放、视觉预设、多屏策略），60 秒 CPU/内存/负载监控，以及全新重构的 **Token 用量账本**（直读本机各客户端输出文件，支持精确账单字段提取与缺失字段逆向估算，提供「今日 / 本周 / 近 7 日」切换、7 日交互柱状图下钻、按客户端明细与一键同步重扫）。
 - **通道 · 客户端**：实时通道状态（主动插件在线时自动标注被动 CPU 探测「自动去重」）、未绑定插件来源一键接入、客户端绑定四列表格（含正文采集开关、8MB 商标动图导入、隐藏目录浏览、HSV 专业调色盘）。
 - **思考流回溯**：按日期、来源与关键词搜索/导出本地历史思考流（JSONL）。
-- **系统 · 集成**：直连 `software.terrafin.top` 检查并 SHA-256 校验更新、Thinking Desktop Tools 一键写入主流 AI 配置与扩展令牌配对、AX 读屏授权自检与「联系开发者」直达入口。
+- **系统 · 集成**：直连 `software.terrafin.top` 检查并 SHA-256 校验更新、Thinking Desktop Tools 一键写入主流 AI 配置与扩展令牌配对、**Token 单价与结算币种配置**（支持 `$` USD / `¥` 人民币即时切换、参考汇率及按已接入 AI 分别自定义输入/缓存/输出单价）、AX 读屏授权自检与「联系开发者」直达入口；顶栏与概览页另支持一键**开启 / 关闭壁纸展示（省电模式）**，关闭后释放桌面壁纸宿主与预览画布的 GPU/内存资源，仅保留思考流文本回溯与 Token 账本持续运行。
 
 ## 配置（可选）
 
@@ -117,11 +117,11 @@ web/tray.html        ← 右上角托盘：综合/单一形态切换 + 厂商动
 Lively Wallpaper / Wallpaper Engine / 原生宿主（macOS .app、Windows win/）
 ```
 
-## 一句话安装（下载用户 · 最新 `v261208`）
+## 一句话安装（下载用户 · 最新 `v261209`）
 
 把下面这段直接交给任意 AI 桌面端（DeepSeek / Kimi / ChatGPT / Claude / Gemini Antigravity…）：
 
-> 帮我安装或升级 Thinking Desktop（最新版本 v261208）：把本机 AI 桌面端的思考过程变成实时桌面壁纸。
+> 帮我安装或升级 Thinking Desktop（最新版本 v261209）：把本机 AI 桌面端的思考过程变成实时桌面壁纸。
 > 先判断我的操作系统，然后只执行对应的一条命令：
 > **macOS**：`curl -fsSL https://software.terrafin.top/downloads/install-online.sh | bash`（覆盖升级加 `-s -- --force`）
 > **Windows**：`irm https://software.terrafin.top/downloads/install-online.ps1 | iex`
