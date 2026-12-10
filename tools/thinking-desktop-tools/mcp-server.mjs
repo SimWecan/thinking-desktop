@@ -20,9 +20,9 @@ const REPO_ROOT = dirname(dirname(TOOL_DIR));
 
 function loadVersion() {
   try {
-    return JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version || "261209";
+    return JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version || "261210";
   } catch {
-    return "261209";
+    return "261210";
   }
 }
 

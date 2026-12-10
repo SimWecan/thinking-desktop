@@ -20,6 +20,10 @@ export const VENDOR_PRESETS = {
   "claude-desktop":   { name: "Claude",         short: "Cl", color: "#D97757", anim: "asterisk" },
   "codex":            { name: "Codex",          short: "Cx", color: "#8B5CF6", anim: "term", icon: "chatgpt-desktop" },   // 紫 · 终端脉冲
   "anthropic":        { name: "Claude Code",    short: "Cc", color: "#D97757", anim: "asterisk" },
+  "mimo-desktop":     { name: "MiMo",           short: "Mi", color: "#FF6900", anim: "pulse" },   // 小米橙 · 脉冲流光
+  "glm-desktop":      { name: "智谱清言 / GLM",   short: "GL", color: "#3B82F6", anim: "sonar" },   // 智谱蓝 · 清言波纹
+  "grok-desktop":     { name: "Grok",           short: "Gk", color: "#E5E7EB", anim: "knot" },    // 银白 · 极简轨道
+  "doubao-desktop":   { name: "豆包",            short: "Db", color: "#22D3EE", anim: "ping" },    // 豆包青 · 涟漪脉动
   "cursor":           { name: "Cursor",         short: "Cu", color: "#38BDF8", anim: "term" },
   "cline":            { name: "Cline",          short: "Cn", color: "#10B981", anim: "ping" },
   "ollama":           { name: "Ollama",         short: "Ol", color: "#F59E0B", anim: "pulse" },
@@ -49,6 +53,7 @@ const MAC_DETECT = {
   ],
   "claude-desktop": [
     () => join(APP_SUPPORT, "Claude"),
+    () => join(APP_SUPPORT, "Claude-3p"),
     () => "/Applications/Claude.app",
   ],
   "codex": [
@@ -56,6 +61,33 @@ const MAC_DETECT = {
   ],
   "anthropic": [
     () => join(HOME, ".claude", "projects"),
+    () => join(HOME, ".config", "claude", "projects"),
+  ],
+  "mimo-desktop": [
+    () => "/Applications/MiMo Desktop.app",
+    () => "/Applications/Xiaomi MiMo Desktop.app",
+    () => join(APP_SUPPORT, "MiMo Desktop"),
+    () => join(APP_SUPPORT, "mimocode"),
+    () => join(HOME, ".mimocode"),
+  ],
+  "glm-desktop": [
+    () => "/Applications/智谱清言.app",
+    () => "/Applications/ChatGLM.app",
+    () => join(APP_SUPPORT, "智谱清言"),
+    () => join(APP_SUPPORT, "ChatGLM"),
+  ],
+  "grok-desktop": [
+    () => "/Applications/Grok.app",
+    () => "/Applications/Grok Bot.app",
+    () => "/Applications/Grok Build.app",
+    () => "/Applications/GrokBuild.app",
+    () => join(HOME, ".grok", "sessions"),
+    () => join(HOME, ".grok", "bin", "grok"),
+  ],
+  "doubao-desktop": [
+    () => "/Applications/Doubao.app",
+    () => "/Applications/豆包.app",
+    () => join(APP_SUPPORT, "Doubao"),
   ],
   "cursor": [
     () => join(APP_SUPPORT, "Cursor"),
@@ -83,9 +115,40 @@ const WINDOWS_DETECT = {
   ],
   "kimi-desktop": [() => join(process.env.LOCALAPPDATA || "", "Kimi", "Kimi.exe")],
   "deepseek-harness": [() => join(HOME, ".dsh")],
-  "claude-desktop": [() => join(process.env.LOCALAPPDATA || "", "Claude", "Claude.exe")],
+  "claude-desktop": [
+    () => join(process.env.LOCALAPPDATA || "", "Claude", "Claude.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "AnthropicClaude", "claude.exe"),
+    () => join(process.env.APPDATA || "", "Claude"),
+  ],
   "codex": [() => join(HOME, ".codex")],
-  "anthropic": [() => join(HOME, ".claude", "projects")],
+  "anthropic": [
+    () => join(HOME, ".claude", "projects"),
+    () => join(HOME, ".config", "claude", "projects"),
+  ],
+  "mimo-desktop": [
+    () => join(process.env.LOCALAPPDATA || "", "Programs", "MiMo Desktop", "MiMo Desktop.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "MiMo Desktop", "MiMo Desktop.exe"),
+    () => join(process.env.APPDATA || "", "mimocode"),
+    () => join(HOME, ".mimocode"),
+  ],
+  "glm-desktop": [
+    () => join(process.env.LOCALAPPDATA || "", "Programs", "ChatGLM", "ChatGLM.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "ChatGLM", "ChatGLM.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "Programs", "智谱清言", "智谱清言.exe"),
+    () => join(process.env.APPDATA || "", "ChatGLM"),
+  ],
+  "grok-desktop": [
+    () => join(process.env.LOCALAPPDATA || "", "Programs", "Grok", "Grok.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "Grok", "Grok.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "Programs", "Grok Build", "Grok Build.exe"),
+    () => join(HOME, ".grok", "sessions"),
+  ],
+  "doubao-desktop": [
+    () => join(process.env.LOCALAPPDATA || "", "Doubao", "Doubao.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "Programs", "Doubao", "Doubao.exe"),
+    () => join(process.env.LOCALAPPDATA || "", "DoubaoWork", "DoubaoWork.exe"),
+    () => join(process.env.APPDATA || "", "Doubao"),
+  ],
   "cursor": [() => join(process.env.LOCALAPPDATA || "", "Programs", "cursor", "Cursor.exe")],
   "cline": [() => join(process.env.APPDATA || "", "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks")],
   "ollama": [() => join(HOME, ".ollama")],
@@ -167,7 +230,8 @@ export class AgentRegistry {
     let n = 2;
     while (this.bindings[id]) id = `custom-${slug || "x"}-${n++}`;
     this.bindings[id] = {
-      enabled: false,
+      enabled: true,
+      captureText: false,
       custom: true,
       name: label,
       color: color || "#8B5CF6",

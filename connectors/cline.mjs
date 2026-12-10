@@ -1,8 +1,9 @@
 /**
  * Cline / Roo Code IDE 扩展连接器：增量轮询 `tasks/<taskId>/ui_messages.json`。
  *
- * 仅在用户显式启用 cline 且设置 captureText: true 时启用。
- * 首次扫描只登记现有消息条数，不回放历史；后续只发射新追加的推理/文本/工具/token 事件。
+ * 隐私边界：
+ * - `captureText: false` 时仅发射工具调用、精确 Token 用量（api_req_started）、报错与非正文思考信号，不透出正文。
+ * - 首次扫描只登记现有消息条数，不回放历史；后续只发射新追加事件。
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -12,18 +13,21 @@ import { Connector } from "./base.mjs";
 /**
  * 纯函数：将单条 Cline ui_messages.json 项映射为统一事件数组。
  * @param {any} msg
+ * @param {{ captureText?: boolean }} [opts]
  * @returns {Array<{type: string, payload: object}>}
  */
-export function mapClineMessage(msg) {
+export function mapClineMessage(msg, { captureText = true } = {}) {
   if (!msg || typeof msg !== "object") return [];
   const out = [];
   const text = typeof msg.text === "string" ? msg.text.trim() : "";
 
   if (msg.type === "say") {
     if (msg.say === "reasoning" && text.length >= 2) {
-      out.push({ type: "text", payload: { text: text.slice(0, 6000), kind: "think" } });
+      if (captureText) out.push({ type: "text", payload: { text: text.slice(0, 6000), kind: "think" } });
+      else out.push({ type: "thought", payload: { note: "cline reasoning" } });
     } else if (msg.say === "text" && text.length >= 2) {
-      out.push({ type: "text", payload: { text: text.slice(0, 6000), kind: "output" } });
+      if (captureText) out.push({ type: "text", payload: { text: text.slice(0, 6000), kind: "output" } });
+      else out.push({ type: "thought", payload: { note: "cline response" } });
     } else if (msg.say === "api_req_started" && text.startsWith("{")) {
       try {
         const info = JSON.parse(text);
@@ -58,9 +62,10 @@ export function mapClineMessage(msg) {
 }
 
 export class ClineConnector extends Connector {
-  constructor({ dirs, source = "cline", intervalMs = 2000, activeWindowMs = 30 * 60_000 }) {
+  constructor({ dirs, source = "cline", captureText = true, intervalMs = 2000, activeWindowMs = 30 * 60_000 }) {
     super(source, "ide");
     this.dirs = (Array.isArray(dirs) ? dirs : [dirs]).filter(Boolean);
+    this.captureText = !!captureText;
     this.intervalMs = intervalMs;
     this.activeWindowMs = activeWindowMs;
     /** @type {Map<string, {mtimeMs:number, size:number, count:number}>} */
@@ -113,7 +118,7 @@ export class ClineConnector extends Connector {
         if (arr.length === prevCount) continue;
         const fresh = arr.slice(prevCount);
         for (const msg of fresh) {
-          for (const ev of mapClineMessage(msg)) {
+          for (const ev of mapClineMessage(msg, { captureText: this.captureText })) {
             this.emit({ ...ev, session: `cline-${taskId}` });
           }
         }

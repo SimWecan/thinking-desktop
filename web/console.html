@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thinking Desktop — 控制台</title>
-<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261209">
-<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261209">
+<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261210">
+<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261210">
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
   :root {
@@ -398,6 +398,77 @@
   .guide-chk input { accent-color: #7dd3fc; width: 14px; height: 14px; cursor: pointer; margin: 0; }
   .guide-foot-ops { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
+  /* ---------- Token 账本热力图弹窗 ---------- */
+  .usage-open-btn {
+    color: #7dd3fc; border-color: rgba(125,211,252,.42); background: rgba(56,189,248,.07);
+    padding: 2px 9px; font-size: 10px; letter-spacing: .5px;
+  }
+  .usage-open-btn:hover { background: rgba(56,189,248,.16); border-color: rgba(125,211,252,.72); color: var(--paper); }
+  .ledger-box { width: min(860px, 100%); max-height: 90vh; }
+  .ledger-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .ledger-summary { color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .hm-card {
+    border: 1px solid var(--line); background: rgba(255,255,255,.014);
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .hm-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .hm-nav { display: inline-flex; align-items: center; gap: 6px; }
+  .hm-nav .mini { padding: 2px 8px; font-size: 11px; }
+  .hm-month-lbl { font-size: 12px; font-weight: 600; color: var(--paper); letter-spacing: 1px; font-variant-numeric: tabular-nums; min-width: 76px; text-align: center; }
+  .hm-legend {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 9px; color: var(--faint);
+  }
+  .hm-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; border: 1px solid rgba(255,255,255,.08); }
+  .hm-wdays {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+    font-size: 9px; color: var(--faint); text-align: center; letter-spacing: 1px;
+  }
+  .hm-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .hm-pad { min-height: 44px; }
+  .hm-cell {
+    min-height: 44px; padding: 4px 6px; border-radius: 3px;
+    border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.02);
+    display: flex; flex-direction: column; justify-content: space-between; align-items: stretch;
+    cursor: pointer; transition: border-color .15s, transform .12s, background .15s;
+    font: inherit; color: var(--dim); text-align: left;
+  }
+  .hm-cell:hover:not(.future) { border-color: rgba(125,211,252,.65); transform: translateY(-1px); }
+  .hm-cell.lv0 { background: rgba(255,255,255,.02); }
+  .hm-cell.lv1 { background: rgba(56,189,248,.13); border-color: rgba(56,189,248,.22); }
+  .hm-cell.lv2 { background: rgba(56,189,248,.26); border-color: rgba(56,189,248,.36); }
+  .hm-cell.lv3 { background: rgba(56,189,248,.42); border-color: rgba(125,211,252,.52); color: var(--paper); }
+  .hm-cell.lv4 { background: rgba(125,211,252,.64); border-color: rgba(224,242,254,.75); color: #05070c; }
+  .hm-legend i.lv0 { background: rgba(255,255,255,.03); }
+  .hm-legend i.lv1 { background: rgba(56,189,248,.18); }
+  .hm-legend i.lv2 { background: rgba(56,189,248,.34); }
+  .hm-legend i.lv3 { background: rgba(56,189,248,.52); }
+  .hm-legend i.lv4 { background: rgba(125,211,252,.78); }
+  .hm-cell.in-period { box-shadow: inset 0 0 0 1px rgba(125,211,252,.35); }
+  .hm-cell.today { border-color: rgba(255,255,255,.78); }
+  .hm-cell.on { border-color: #ffffff; box-shadow: 0 0 0 1px #ffffff, 0 0 12px rgba(125,211,252,.45); }
+  .hm-cell.future { opacity: .32; cursor: default; background: rgba(255,255,255,.01); }
+  .hm-cell-top { display: flex; align-items: center; justify-content: space-between; gap: 3px; font-size: 10px; font-variant-numeric: tabular-nums; }
+  .hm-cell-day { font-weight: 500; }
+  .hm-cell-dots { display: inline-flex; gap: 2px; align-items: center; }
+  .hm-cell-dots i { width: 4px; height: 4px; border-radius: 50%; display: inline-block; }
+  .hm-cell-val { font-size: 9px; font-variant-numeric: tabular-nums; text-align: right; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hm-cell.lv4 .hm-cell-val, .hm-cell.lv4 .hm-cell-day { color: #05070c; font-weight: 600; }
+  .port-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .port-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 3px;
+    border: 1px solid var(--line); background: rgba(255,255,255,.02); color: var(--dim);
+    font: inherit; font-size: 10px; cursor: pointer; font-variant-numeric: tabular-nums;
+    transition: border-color .15s, background .15s, color .15s;
+  }
+  .port-pill:hover { border-color: var(--line-2); color: var(--paper); }
+  .port-pill.on { border-color: rgba(125,211,252,.7); background: rgba(56,189,248,.14); color: var(--paper); }
+  .port-pill .p-share { color: var(--faint); font-size: 9px; }
+  .port-pill.on .p-share { color: #bae6fd; }
+
   /* ---------- 右列：实时日志 ---------- */
   .right { display: flex; flex-direction: column; min-height: 0; background: rgba(6,7,10,.55); }
   .logbar {
@@ -433,7 +504,7 @@
 <body>
 
 <header>
-  <img class="logo" src="/icon/thinking-desktop.svg?v=261209" alt="">
+  <img class="logo" src="/icon/thinking-desktop.svg?v=261210" alt="">
   <div class="tt">THINKING DESKTOP <span class="thin" data-i18n="consoleSuffix">· 控制台</span></div>
   <span class="ver" id="ver">—</span>
   <span class="ver" id="verUpdate" style="display:none;cursor:pointer;color:#7dd3fc;border-color:rgba(125,211,252,.4)"></span>
@@ -535,12 +606,14 @@
                 <button type="button" data-period="today" class="on" data-i18n="uPeriodToday">今日</button>
                 <button type="button" data-period="week" data-i18n="uPeriodWeek">本周</button>
                 <button type="button" data-period="7d" data-i18n="uPeriod7d">近 7 日</button>
+                <button type="button" data-period="month" data-i18n="uPeriodMonth">本月</button>
               </div>
               <select id="usageScope" aria-label="Usage scan scope">
                 <option value="bound" data-i18n="usageScopeBound">已绑定客户端</option>
                 <option value="all" data-i18n="usageScopeAll">本机全部客户端</option>
               </select>
               <button class="btn ghost" id="usageRescan" style="padding:2px 9px;font-size:10px" data-i18n="usageRescan">同步重扫</button>
+              <button class="btn usage-open-btn" id="usageOpenModal" type="button" data-i18n="uOpenLedger">热力图账本</button>
             </div>
           </div>
           <div class="usage-kpis" id="usageKpis">
@@ -764,6 +837,74 @@
   </div>
 </div>
 
+<div class="guide-pop" id="ledgerPop" role="dialog" aria-modal="true" aria-labelledby="ledgerHeading">
+  <div class="guide-box ledger-box">
+    <div class="guide-head">
+      <div class="guide-title-wrap">
+        <div class="guide-kicker">
+          <span data-i18n="ledgerKicker">TOKEN LEDGER · 热力图账本</span>
+          <span class="g-ver" id="ledgerRangeBadge">—</span>
+        </div>
+        <h3 id="ledgerHeading" data-i18n="ledgerTitle">Token 用量热力图与端口明细</h3>
+      </div>
+      <button type="button" class="guide-x" id="ledgerX" aria-label="Close">×</button>
+    </div>
+    <div class="guide-body">
+      <div class="ledger-toolbar">
+        <div class="usage-periods" id="ledgerPeriods" role="tablist">
+          <button type="button" data-period="today" data-i18n="uPeriodToday">今日</button>
+          <button type="button" data-period="week" data-i18n="uPeriodWeek">本周</button>
+          <button type="button" data-period="7d" data-i18n="uPeriod7d">近 7 日</button>
+          <button type="button" data-period="month" data-i18n="uPeriodMonth">本月</button>
+        </div>
+        <div class="usage-ops">
+          <select id="ledgerScope" aria-label="Ledger scan scope">
+            <option value="bound" data-i18n="usageScopeBound">已绑定客户端</option>
+            <option value="all" data-i18n="usageScopeAll">本机全部客户端</option>
+          </select>
+          <button class="btn ghost" id="ledgerRescan" type="button" style="padding:2px 9px;font-size:10px" data-i18n="usageRescan">同步重扫</button>
+        </div>
+      </div>
+      <div class="ledger-summary" id="ledgerSummary">—</div>
+
+      <div class="hm-card">
+        <div class="hm-head">
+          <div class="hm-nav">
+            <button type="button" class="mini" id="ledgerPrevMonth" aria-label="Previous month">‹</button>
+            <span class="hm-month-lbl" id="ledgerMonthLbl">—</span>
+            <button type="button" class="mini" id="ledgerNextMonth" aria-label="Next month">›</button>
+            <button type="button" class="mini" id="ledgerTodayMonth" data-i18n="ledgerThisMonth">回到本月</button>
+          </div>
+          <div class="hm-legend" aria-label="Heatmap intensity legend">
+            <span data-i18n="hmLess">少</span>
+            <i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i>
+            <span data-i18n="hmMore">多</span>
+          </div>
+        </div>
+        <div class="hm-wdays" id="ledgerWdays"></div>
+        <div class="hm-grid" id="ledgerHeatmap" aria-label="Monthly token usage heatmap"></div>
+      </div>
+
+      <div class="usage-kpis">
+        <div class="u-kpi"><b id="lmTotal">—</b><span id="lmTotalLbl" data-i18n="uKpiTotal">今日总消耗</span></div>
+        <div class="u-kpi"><b id="lmInCache">—</b><span data-i18n="uKpiInCache">输入 / 缓存命中</span></div>
+        <div class="u-kpi"><b id="lmOut">—</b><span data-i18n="uKpiOut">输出 Token</span></div>
+        <div class="u-kpi"><b id="lmCost">—</b><span id="lmCostLbl" data-i18n="uKpiCost">估算费用 (USD)</span></div>
+      </div>
+
+      <div class="port-pills" id="ledgerSourceTabs" role="tablist" aria-label="Client port filter"></div>
+      <div class="usage-list" id="ledgerBreakdown"></div>
+    </div>
+    <div class="guide-foot">
+      <span class="note" id="ledgerMeta" style="margin:0" data-i18n="ledgerHint">点击热力图日期查看单日各端口明细；点击上方端口可筛选对应端口用量与费用</span>
+      <div class="guide-foot-ops">
+        <button type="button" class="btn ghost" id="ledgerGoPricing" data-i18n="guideGoPricing">设置单价与币种 →</button>
+        <button type="button" class="btn" id="ledgerClose" data-i18n="ledgerCloseBtn">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="down" id="down">
   <div class="box">
     <b data-i18n="svcDownTitle">服务未运行</b>
@@ -771,11 +912,11 @@
   </div>
 </div>
 
-<script src="/lib/ring-geom.js?v=261209"></script>
-<script src="/lib/color.js?v=261209"></script>
-<script src="/console/i18n.js?v=261209"></script>
-<script src="/console/preview.js?v=261209"></script>
-<script src="/console/clients.js?v=261209"></script>
-<script src="/console/main.js?v=261209"></script>
+<script src="/lib/ring-geom.js?v=261210"></script>
+<script src="/lib/color.js?v=261210"></script>
+<script src="/console/i18n.js?v=261210"></script>
+<script src="/console/preview.js?v=261210"></script>
+<script src="/console/clients.js?v=261210"></script>
+<script src="/console/main.js?v=261210"></script>
 </body>
 </html>

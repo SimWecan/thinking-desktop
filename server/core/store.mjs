@@ -501,15 +501,19 @@ export function createStore({ root, fs: fsp }) {
         u.input += Math.max(0, Number(p.input) || 0);
         u.cacheRead += Math.max(0, Number(p.cacheRead) || 0);
         u.output += Math.max(0, Number(p.output) || 0);
-        u.turns += 1;
-        if (p.model) u.model = p.model;
-        if (p.method === "estimated") {
-          u.estimatedTurns = (Number(u.estimatedTurns) || 0) + 1;
-          u.method = (Number(u.exactTurns) || 0) > 0 ? "hybrid" : "estimated";
-        } else if (p.method === "exact" || u.method === "estimated" || u.method === "hybrid") {
-          u.exactTurns = (Number(u.exactTurns) || 0) + 1;
-          u.method = (Number(u.estimatedTurns) || 0) > 0 ? "hybrid" : "exact";
+        if (!p.deltaOnly) {
+          u.turns += 1;
+          if (p.method === "estimated") {
+            u.estimatedTurns = (Number(u.estimatedTurns) || 0) + 1;
+            u.method = (Number(u.exactTurns) || 0) > 0 ? "hybrid" : "estimated";
+          } else if (p.method === "exact" || u.method === "estimated" || u.method === "hybrid") {
+            u.exactTurns = (Number(u.exactTurns) || 0) + 1;
+            u.method = (Number(u.estimatedTurns) || 0) > 0 ? "hybrid" : "exact";
+          }
+        } else if (p.method === "estimated" && !u.method) {
+          u.method = "estimated";
         }
+        if (p.model) u.model = p.model;
         usageBySource.set(event.source, u);
       }
     }

@@ -1,15 +1,18 @@
 /**
- * Claude Code 会话连接器：增量尾随 `~/.claude/projects/<project>/*.jsonl`。
+ * Claude Code 会话连接器：增量尾随 `~/.claude/projects/<project>/*.jsonl` 与 `~/.config/claude/projects/<project>/*.jsonl`
+ * （含 2.1+ 子代理与工作流嵌套日志 `<session-id>/subagents/.../*.jsonl`）。
  *
- * 仅在用户显式启用 anthropic 且设置 captureText: true 时启用。
- * 只从文件末尾开始读取，不回放历史；按最后一个换行符推进偏移，防止半行截断。
+ * 隐私边界：
+ * - `captureText: false` 时仅发射工具调用、工具返回、精确 Token 用量与非正文思考信号（thought），绝不泄露正文。
+ * - `captureText: true` 时同时上报 thinking / text 片段。
+ * - 只从文件末尾开始读取，不回放历史；按最后一个换行符推进偏移，防止半行截断。
  */
 
 import { existsSync, openSync, readSync, closeSync, readdirSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { Connector } from "./base.mjs";
 
-export function mapClaudeCodeLine(line) {
+export function mapClaudeCodeLine(line, { captureText = true } = {}) {
   if (!line || !line.trim()) return [];
   let obj;
   try { obj = JSON.parse(line); } catch { return []; }
@@ -18,17 +21,27 @@ export function mapClaudeCodeLine(line) {
   if (!Array.isArray(blocks)) return out;
 
   if (obj.type === "assistant") {
+    let sawContentSignal = false;
     for (const b of blocks) {
       if (!b || typeof b !== "object") continue;
       if (b.type === "thinking" && b.thinking) {
         const text = String(b.thinking).trim();
-        if (text.length >= 2) out.push({ type: "text", payload: { text: text.slice(0, 6000), kind: "think" } });
+        if (text.length >= 2) {
+          if (captureText) out.push({ type: "text", payload: { text: text.slice(0, 6000), kind: "think" } });
+          else sawContentSignal = true;
+        }
       } else if (b.type === "text" && b.text) {
         const text = String(b.text).trim();
-        if (text.length >= 2) out.push({ type: "text", payload: { text: text.slice(0, 6000), kind: "output" } });
+        if (text.length >= 2) {
+          if (captureText) out.push({ type: "text", payload: { text: text.slice(0, 6000), kind: "output" } });
+          else sawContentSignal = true;
+        }
       } else if (b.type === "tool_use") {
         out.push({ type: "tool_call", payload: { name: String(b.name || "tool").slice(0, 40) } });
       }
+    }
+    if (!captureText && sawContentSignal && !out.some((e) => e.type === "tool_call")) {
+      out.push({ type: "thought", payload: { note: "claude thinking" } });
     }
     const u = obj.message?.usage;
     if (u && typeof u === "object") {
@@ -44,6 +57,7 @@ export function mapClaudeCodeLine(line) {
             input,
             cacheRead,
             output,
+            ...(obj.requestId ? { requestId: String(obj.requestId) } : {}),
           },
         });
       }
@@ -61,13 +75,17 @@ export function mapClaudeCodeLine(line) {
 const MAX_CHUNK = 2 * 1024 * 1024;
 
 export class ClaudeCodeConnector extends Connector {
-  constructor({ dir, source = "anthropic", rescanMs = 20000, drainMs = 1500, activeWindowMs = 15 * 60_000 }) {
+  constructor({ dir, dirs, source = "anthropic", captureText = true, rescanMs = 20000, drainMs = 1500, activeWindowMs = 15 * 60_000 }) {
     super(source, "session");
-    this.dir = dir;
+    const list = Array.isArray(dirs) ? dirs : (dir ? [dir] : []);
+    this.dirs = [...new Set(list.filter(Boolean))];
+    this.dir = this.dirs[0] || "";
+    this.captureText = !!captureText;
     this.rescanMs = rescanMs;
     this.drainMs = drainMs;
     this.activeWindowMs = activeWindowMs;
     this._files = new Map();
+    this._seenReqIds = new Set();
     this._timer = null;
     this._drainTimer = null;
     this._draining = false;
@@ -76,8 +94,8 @@ export class ClaudeCodeConnector extends Connector {
 
   start() {
     this._startedAt = Date.now();
-    if (!existsSync(this.dir)) {
-      console.warn(`[${this.source}] dir not found, waiting: ${this.dir}`);
+    if (!this.dirs.some((d) => existsSync(d))) {
+      console.warn(`[${this.source}] dir not found, waiting: ${this.dirs.join(", ")}`);
     }
     this._scan(true);
     this._timer = setInterval(() => this._scan(false), this.rescanMs);
@@ -93,13 +111,14 @@ export class ClaudeCodeConnector extends Connector {
     this._timer = null;
     this._drainTimer = null;
     this._files.clear();
+    this._seenReqIds.clear();
   }
 
   _scan(initial = false) {
     const now = Date.now();
     const found = new Set();
     const walk = (d, depth) => {
-      if (depth > 2) return;
+      if (depth > 5) return;
       let entries;
       try { entries = readdirSync(d); } catch { return; }
       for (const n of entries) {
@@ -115,7 +134,9 @@ export class ClaudeCodeConnector extends Connector {
         }
       }
     };
-    walk(this.dir, 0);
+    for (const rootDir of this.dirs) {
+      if (existsSync(rootDir)) walk(rootDir, 0);
+    }
     for (const f of [...this._files.keys()]) if (!found.has(f)) this._files.delete(f);
   }
 
@@ -149,7 +170,14 @@ export class ClaudeCodeConnector extends Connector {
                 if (Number.isFinite(ts) && ts < state.minTs) continue;
               } catch {}
             }
-            for (const ev of mapClaudeCodeLine(line)) {
+            for (const ev of mapClaudeCodeLine(line, { captureText: this.captureText })) {
+              if (ev.type === "token" && ev.payload?.requestId) {
+                const rid = ev.payload.requestId;
+                if (this._seenReqIds.has(rid)) continue;
+                this._seenReqIds.add(rid);
+                if (this._seenReqIds.size > 2000) this._seenReqIds.clear();
+                delete ev.payload.requestId;
+              }
               this.emit({ ...ev, session: file });
             }
           }

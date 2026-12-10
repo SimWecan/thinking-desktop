@@ -1,16 +1,17 @@
 /**
- * gemini-chat-store.mjs — Gemini 桌面端普通聊天实时元信息监听连接器
+ * gemini-chat-store.mjs — Gemini 桌面端普通聊天实时元信息与任务目录监听连接器
  *
- * 原理与隐私边界：
- *   - macOS Gemini 客户端普通聊天将加密会话缓存写入
- *     ~/Library/Caches/com.google.GeminiMacOS/Gemini/user*\/ChatInfo2.store（SQLite WAL）。
- *   - 该目录属于 Caches，Gemini.app 会在退出或刷新缓存时定期清理！
- *     因此不能只靠事后扫盘，需要通过本连接器在运行期间实时捕捉每一轮新完成的对话，
- *     立刻以 token 事件写入 Thinking Desktop 持久化账本（data/stats-YYYY-MM-DD.json），
- *     即使后续缓存被清理也不丢账。
- *   - 严格只读模式打开，仅查询未加密的结构列（ZCHATUUID / ZMESSAGEUUID / ZMESSAGEINDEX /
- *     ZISUSERTURN / ZBYTESIZE / ZHASTASKARTIFACTS / ZCREATEDTIME / ZLASTUPDATEDTIME），
- *     绝不读取或解密 ZENCRYPTEDPROTOBYTES 正文。
+ * 原理与隐私边界（严格遵守非逆向原则：绝不解密任何加密字段、绝不拦截私密接口）：
+ *   1) 主信号（Tier 1a）：只读打开 macOS Gemini 客户端缓存库
+ *      ~/Library/Caches/com.google.GeminiMacOS/Gemini/user*\/ChatInfo2.store（SQLite WAL），
+ *      仅读取未加密的结构元数据列（ZCHATUUID / ZMESSAGEUUID / ZMESSAGEINDEX / ZISUSERTURN /
+ *      ZBYTESIZE / ZHASTASKARTIFACTS / ZCREATEDTIME），绝不读取或解密 ZENCRYPTEDPROTOBYTES。
+ *      - 支持流式增长增量追踪（同一 ZMESSAGEUUID 从占位小字节涨到完整回复时补发 deltaOnly 输出增量，不再丢失 95% 输出）；
+ *      - 仅对真正的毫秒级批量缓存同步（>=4 条且含 >=2 轮回复在 <=2s 内灌入）做历史过滤，续聊旧会话的新轮次绝不误丢；
+ *      - 捕捉到新轮次立即写入 Thinking Desktop 持久化账本，即使后续 Gemini 清理 Caches 也不丢账。
+ *   2) 辅助信号（Tier 1b）：监听 ~/.gemini/tasks/c_* 会话目录的 mtime 变更（仅 fs.statSync 时间戳，不读内容）。
+ *      当 ChatInfo2.store 未落盘或已被清理时，任务会话目录 mtime 推进可 100% 确认发生了真实 Gemini 普通聊天，
+ *      与 Antigravity（使用 ~/.gemini/antigravity/brain）完全隔离、互不串台。
  */
 
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -42,6 +43,10 @@ function defaultGeminiCacheDir() {
   return platform() === "win32"
     ? join(process.env.LOCALAPPDATA || join(home, "AppData", "Local"), "Google", "Gemini")
     : join(home, "Library", "Caches", "com.google.GeminiMacOS", "Gemini");
+}
+
+function defaultGeminiTasksDir() {
+  return join(homedir(), ".gemini", "tasks");
 }
 
 function discoverStores(targetPath) {
@@ -86,6 +91,9 @@ function createChatTracker() {
     addUser(tok) {
       if (tok > 0) pendingDelta += tok;
     },
+    addOutputDelta(tok) {
+      if (tok > 0) priorCtx = Math.min(260_000, priorCtx + Math.round(tok));
+    },
     recordModel(tok) {
       const output = Math.max(1, Math.round(tok));
       const cacheRatio = seenTurns === 0 ? 0 : 0.80;
@@ -101,21 +109,30 @@ function createChatTracker() {
 }
 
 export class GeminiChatStoreConnector {
-  constructor({ source = "gemini-desktop", dir = defaultGeminiCacheDir(), pollMs = 2500 } = {}) {
+  constructor({
+    source = "gemini-desktop",
+    dir = defaultGeminiCacheDir(),
+    tasksDir = defaultGeminiTasksDir(),
+    pollMs = 1500,
+  } = {}) {
     this.source = source;
     this.kind = "chat-store";
     this.dir = dir;
-    this.pollMs = Math.max(500, Number(pollMs) || 2500);
+    this.tasksDir = tasksDir;
+    this.pollMs = Math.max(500, Number(pollMs) || 1500);
     this.onEvent = null;
     this._timer = null;
     this._startedAt = 0;
     this._fingerprints = new Map(); // dbPath -> `${mtimeMs}:${size}`
-    this._seenKeys = new Set();     // `${chatId}:${msgKey}`
+    this._seenBytes = new Map();    // `${chatId}:${msgKey}` -> lastByteSize
     this._trackers = new Map();     // chatId -> tracker
+    this._taskMtimes = new Map();   // taskId -> lastMtimeMs
+    this._taskLastEmitAt = new Map(); // taskId -> lastEmitTs
+    this._lastStoreTokenAt = 0;
   }
 
   start() {
-    if (this._timer || !_DatabaseSync) return;
+    if (this._timer) return;
     this._startedAt = Date.now();
     this.poll({ bootstrap: true });
     this._timer = setInterval(() => this.poll({ bootstrap: false }), this.pollMs);
@@ -130,16 +147,18 @@ export class GeminiChatStoreConnector {
   }
 
   poll({ bootstrap = false } = {}) {
-    if (!_DatabaseSync) return;
-    const stores = discoverStores(this.dir);
-    for (const dbPath of stores) {
-      let st;
-      try { st = statWithWal(dbPath); } catch { continue; }
-      const fp = `${st.mtimeMs}:${st.size}`;
-      if (this._fingerprints.get(dbPath) === fp) continue;
-      this._fingerprints.set(dbPath, fp);
-      this._scanDb(dbPath, bootstrap);
+    if (_DatabaseSync) {
+      const stores = discoverStores(this.dir);
+      for (const dbPath of stores) {
+        let st;
+        try { st = statWithWal(dbPath); } catch { continue; }
+        const fp = `${st.mtimeMs}:${st.size}`;
+        if (this._fingerprints.get(dbPath) === fp) continue;
+        this._fingerprints.set(dbPath, fp);
+        this._scanDb(dbPath, bootstrap);
+      }
     }
+    this._scanTasksDir(bootstrap);
   }
 
   _scanDb(dbPath, isBootstrap = false) {
@@ -180,25 +199,71 @@ export class GeminiChatStoreConnector {
       try { db.close(); } catch {}
     }
 
-    // 收集本次新增行，按会话分组判断是否为点开旧会话引发的批量缓存灌入
+    // 收集本次新增行或流式字节增长行，按会话分组判断是否为点开旧会话引发的批量缓存灌入
     const freshByChat = new Map();
+    const grownUpdates = [];
     for (const m of msgs) {
       const cid = String(m.chatId || "");
       if (!cid) continue;
       const key = `${cid}:${m.msgId || `${m.msgIndex}:${m.isUser}`}`;
-      if (this._seenKeys.has(key)) continue;
-      this._seenKeys.add(key);
-      if (this._seenKeys.size > 10_000) this._seenKeys.clear();
+      const byteSize = Number(m.byteSize) || 0;
+      const isUser = Number(m.isUser) === 1;
+      const hasArtifacts = Number(m.hasArtifacts) === 1;
+      const rawTs = appleTsToMs(m.createdAt) || Date.now();
+
+      const prevBytes = this._seenBytes.get(key);
+      if (prevBytes !== undefined) {
+        // 流式回复期间同一行 ZBYTESIZE 会从占位小字节逐步涨到完整回复 → 补发输出 Token 增量
+        if (byteSize > prevBytes + 128) {
+          this._seenBytes.set(key, byteSize);
+          grownUpdates.push({ cid, isUser, prevBytes, byteSize, hasArtifacts, rawTs });
+        }
+        continue;
+      }
+
+      this._seenBytes.set(key, byteSize);
+      if (this._seenBytes.size > 10_000) this._seenBytes.clear();
       let list = freshByChat.get(cid);
       if (!list) { list = []; freshByChat.set(cid, list); }
-      list.push({
-        isUser: Number(m.isUser) === 1,
-        byteSize: Number(m.byteSize) || 0,
-        hasArtifacts: Number(m.hasArtifacts) === 1,
-        rawTs: appleTsToMs(m.createdAt) || Date.now(),
-      });
+      list.push({ isUser, byteSize, hasArtifacts, rawTs });
     }
 
+    // 1. 先处理已有消息的流式增长增量（不增加 turns，只补齐剩余输出 Token）
+    if (!isBootstrap) {
+      for (const g of grownUpdates) {
+        let tracker = this._trackers.get(g.cid);
+        if (!tracker) {
+          tracker = createChatTracker();
+          this._trackers.set(g.cid, tracker);
+        }
+        const prevTok = estimateGeminiTurnTokens(g.prevBytes, g.isUser, g.hasArtifacts);
+        const newTok = estimateGeminiTurnTokens(g.byteSize, g.isUser, g.hasArtifacts);
+        const deltaTok = Math.max(0, newTok - prevTok);
+        if (deltaTok <= 0) continue;
+        if (g.isUser) {
+          tracker.addUser(deltaTok);
+        } else {
+          tracker.addOutputDelta(deltaTok);
+          this._lastStoreTokenAt = Date.now();
+          this.onEvent?.({
+            source: this.source,
+            session: g.cid,
+            type: "token",
+            ts: Date.now(),
+            payload: {
+              model: "gemini-chat",
+              input: 0,
+              cacheRead: 0,
+              output: deltaTok,
+              deltaOnly: true,
+              method: "estimated",
+            },
+          });
+        }
+      }
+    }
+
+    // 2. 处理本次新出现的消息行
     for (const [cid, list] of freshByChat.entries()) {
       let tracker = this._trackers.get(cid);
       if (!tracker) {
@@ -209,6 +274,8 @@ export class GeminiChatStoreConnector {
       const spanMs = list.length >= 2 ? Math.abs(list[list.length - 1].rawTs - list[0].rawTs) : 0;
       const modelCnt = list.filter((x) => !x.isUser).length;
       const isHydrationBurst = list.length >= 4 && modelCnt >= 2 && spanMs <= 2_000;
+      // 只有当整个会话批量灌入且早于服务器最后更新时间时才判为旧会话回填，绝不误丢续聊的新轮次
+      const isStaleHydration = isHydrationBurst && chatUpdatedMs > 0 && list[0].rawTs > chatUpdatedMs + 120_000;
 
       for (const m of list) {
         const tok = estimateGeminiTurnTokens(m.byteSize, m.isUser, m.hasArtifacts);
@@ -216,8 +283,8 @@ export class GeminiChatStoreConnector {
 
         const isHistorical = isBootstrap
           || isHydrationBurst
-          || (this._startedAt > 0 && m.rawTs < this._startedAt - 10_000)
-          || (chatUpdatedMs > 0 && m.rawTs > chatUpdatedMs + 120_000);
+          || isStaleHydration
+          || (this._startedAt > 0 && m.rawTs < this._startedAt - 60_000);
 
         if (m.isUser) {
           tracker.addUser(tok);
@@ -235,6 +302,7 @@ export class GeminiChatStoreConnector {
 
         const est = tracker.recordModel(tok);
         if (!isHistorical) {
+          this._lastStoreTokenAt = Date.now();
           this.onEvent?.({
             source: this.source,
             session: cid,
@@ -257,6 +325,81 @@ export class GeminiChatStoreConnector {
           });
         }
       }
+    }
+  }
+
+  /**
+   * Tier 1b：监听 ~/.gemini/tasks/c_* 目录 mtime 变化（仅 statSync 元数据，不读任何文件内容）。
+   * 当 ChatInfo2.store 未落盘或已被 Gemini 清理时，以此捕捉真实的普通聊天任务轮次。
+   */
+  _scanTasksDir(isBootstrap = false) {
+    if (!this.tasksDir || !existsSync(this.tasksDir)) return;
+    let entries;
+    try { entries = readdirSync(this.tasksDir); } catch { return; }
+
+    const now = Date.now();
+    for (const name of entries) {
+      if (!name.startsWith("c_")) continue;
+      const p = join(this.tasksDir, name);
+      let st;
+      try { st = statSync(p); } catch { continue; }
+      if (!st.isDirectory()) continue;
+      let mtimeMs = st.mtimeMs;
+      try {
+        const wsSt = statSync(join(p, "workspace"));
+        if (wsSt.mtimeMs > mtimeMs) mtimeMs = wsSt.mtimeMs;
+      } catch {}
+
+      const prev = this._taskMtimes.get(name);
+      this._taskMtimes.set(name, mtimeMs);
+
+      if (isBootstrap) continue;
+      // 首次见到新创建的 c_* 会话，或已有会话目录 mtime 推进 >= 2s
+      const isNewSession = prev === undefined && mtimeMs >= this._startedAt - 10_000;
+      const isAdvanced = prev !== undefined && mtimeMs > prev + 2_000;
+      if (!isNewSession && !isAdvanced) continue;
+
+      // 若 ChatInfo2.store 刚在 25s 内已产出更高精度的 token 事件，跳过避免双计
+      if (now - this._lastStoreTokenAt < 25_000) continue;
+      // 同一任务会话 12s 内去重，防止单轮多次写工作区重复计数
+      const lastEmit = this._taskLastEmitAt.get(name) || 0;
+      if (now - lastEmit < 12_000) continue;
+      this._taskLastEmitAt.set(name, now);
+
+      let tracker = this._trackers.get(name);
+      if (!tracker) {
+        tracker = createChatTracker();
+        this._trackers.set(name, tracker);
+      }
+      tracker.addUser(180);
+      const est = tracker.recordModel(1400);
+      this.onEvent?.({
+        source: this.source,
+        session: name,
+        type: "thought",
+        ts: now,
+        payload: { note: "Gemini 任务会话活跃" },
+      });
+      this.onEvent?.({
+        source: this.source,
+        session: name,
+        type: "token",
+        ts: now,
+        payload: {
+          model: "gemini-chat-task",
+          input: est.input,
+          cacheRead: est.cacheRead,
+          output: est.output,
+          method: "estimated",
+        },
+      });
+      this.onEvent?.({
+        source: this.source,
+        session: name,
+        type: "status",
+        ts: now,
+        payload: { running: 0 },
+      });
     }
   }
 }

@@ -308,34 +308,78 @@ if (new URLSearchParams(location.search).get("demo") === "fs") {
 
 const USAGE_SCOPE_KEY = "td.console.usageScope";
 const USAGE_PERIOD_KEY = "td.console.usagePeriod";
+const VALID_PERIODS = new Set(["today", "week", "7d", "month"]);
 let usageScope = (() => {
   try { return localStorage.getItem(USAGE_SCOPE_KEY) === "all" ? "all" : "bound"; } catch { return "bound"; }
 })();
 let usagePeriod = (() => {
   try {
     const v = localStorage.getItem(USAGE_PERIOD_KEY);
-    return (v === "today" || v === "week" || v === "7d") ? v : "week";
+    return VALID_PERIODS.has(v) ? v : "week";
   } catch { return "week"; }
 })();
 let selectedUsageDate = null;
 
+// 热力图账本弹窗状态
+let ledgerMonthKey = "";       // 当前热力图浏览月份 YYYY-MM（空表示当前月）
+let ledgerData = null;         // 弹窗当前月份数据（与 lastUsageData 同结构）
+let selectedLedgerDate = null; // 弹窗热力图点击选中的日期 YYYY-MM-DD
+let selectedLedgerSource = ""; // 弹窗端口筛选（空表示全部端口）
+
+function currentLocalMonthKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function shiftMonthKey(ym, delta) {
+  const m = String(ym || currentLocalMonthKey()).match(/^(\d{4})-(\d{2})$/);
+  const y = m ? Number(m[1]) : new Date().getFullYear();
+  const mo = m ? Number(m[2]) : (new Date().getMonth() + 1);
+  const d = new Date(y, mo - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function setUsageScopeValue(nextScope, triggerScan = true) {
+  usageScope = nextScope === "all" ? "all" : "bound";
+  try { localStorage.setItem(USAGE_SCOPE_KEY, usageScope); } catch {}
+  if ($("usageScope")) $("usageScope").value = usageScope;
+  if ($("ledgerScope")) $("ledgerScope").value = usageScope;
+  if (triggerScan) {
+    pollUsage(true);
+    if ($("ledgerPop")?.classList.contains("show") && ledgerMonthKey && ledgerMonthKey !== currentLocalMonthKey()) {
+      loadLedgerMonth(ledgerMonthKey, true);
+    }
+  }
+}
+
+function setUsagePeriodValue(nextPeriod) {
+  usagePeriod = VALID_PERIODS.has(nextPeriod) ? nextPeriod : "today";
+  selectedUsageDate = null;
+  selectedLedgerDate = null;
+  selectedLedgerSource = "";
+  try { localStorage.setItem(USAGE_PERIOD_KEY, usagePeriod); } catch {}
+  document.querySelectorAll("#usagePeriods button, #ledgerPeriods button").forEach((x) => {
+    x.classList.toggle("on", x.dataset.period === usagePeriod);
+  });
+  renderUsagePanel();
+  if ($("ledgerPop")?.classList.contains("show")) renderLedgerModal();
+}
+
 if ($("usageScope")) {
   $("usageScope").value = usageScope;
-  $("usageScope").addEventListener("change", (e) => {
-    usageScope = e.target.value === "all" ? "all" : "bound";
-    try { localStorage.setItem(USAGE_SCOPE_KEY, usageScope); } catch {}
-    pollUsage(true);
-  });
+  $("usageScope").addEventListener("change", (e) => setUsageScopeValue(e.target.value, true));
+}
+if ($("ledgerScope")) {
+  $("ledgerScope").value = usageScope;
+  $("ledgerScope").addEventListener("change", (e) => setUsageScopeValue(e.target.value, true));
 }
 document.querySelectorAll("#usagePeriods button").forEach((b) => {
   b.classList.toggle("on", b.dataset.period === usagePeriod);
-  b.addEventListener("click", () => {
-    usagePeriod = b.dataset.period || "today";
-    selectedUsageDate = null;
-    try { localStorage.setItem(USAGE_PERIOD_KEY, usagePeriod); } catch {}
-    document.querySelectorAll("#usagePeriods button").forEach((x) => x.classList.toggle("on", x.dataset.period === usagePeriod));
-    renderUsagePanel();
-  });
+  b.addEventListener("click", () => setUsagePeriodValue(b.dataset.period));
+});
+document.querySelectorAll("#ledgerPeriods button").forEach((b) => {
+  b.classList.toggle("on", b.dataset.period === usagePeriod);
+  b.addEventListener("click", () => setUsagePeriodValue(b.dataset.period));
 });
 
 let lastUsageAt = 0;
@@ -375,12 +419,77 @@ function usageMetaForSource(source) {
     antigravity: { name: "Antigravity", color: "#4F8EF7" },
     "deepseek-harness": { name: "DeepSeek Harness", color: "#3B82F6" },
     "kimi-desktop": { name: "Kimi Desktop", color: "#E5E7EB" },
+    "chatgpt-desktop": { name: "ChatGPT", color: "#8B5CF6" },
+    "claude-desktop": { name: "Claude", color: "#D97757" },
     codex: { name: "Codex", color: "#8B5CF6" },
-    anthropic: { name: "Claude Code", color: "#F59E0B" },
+    anthropic: { name: "Claude Code", color: "#D97757" },
+    "mimo-desktop": { name: "MiMo", color: "#FF6900" },
+    "glm-desktop": { name: "智谱清言 / GLM", color: "#3B82F6" },
+    "grok-desktop": { name: "Grok", color: "#E5E7EB" },
+    "doubao-desktop": { name: "豆包", color: "#22D3EE" },
+    cursor: { name: "Cursor", color: "#38BDF8" },
     cline: { name: "Cline / Roo", color: "#34D399" },
-    ollama: { name: "Ollama", color: "#94A3B8" },
+    ollama: { name: "Ollama", color: "#F59E0B" },
   };
   return FALLBACK[source] || { name: source, color: "#93c5fd" };
+}
+
+function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", switchBtnId = "uSwitchAllBtn" } = {}) {
+  if (!listEl) return;
+  const allRows = Object.entries(active?.bySource || {})
+    .map(([source, u]) => ({ source, ...u }))
+    .sort((a, b) => (b.total || 0) - (a.total || 0));
+  const rows = filterSource ? allRows.filter((r) => r.source === filterSource) : allRows;
+  if (!rows.length) {
+    const hintBtn = usageScope === "bound" && !filterSource
+      ? ` <button class="mini" id="${escHtml(switchBtnId)}" style="margin-left:6px">${escHtml(t("uTryScanAll"))}</button>`
+      : "";
+    listEl.innerHTML = `<div class="note" style="margin:0;padding:4px 2px">${escHtml(usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound"))}${hintBtn}</div>`;
+    $(switchBtnId)?.addEventListener("click", () => setUsageScopeValue("all", true));
+    return;
+  }
+  const maxTotal = Math.max(1, allRows[0].total || 1);
+  const methodLabel = (m) => m === "exact" ? t("uMethodExact")
+    : m === "estimated" ? t("uMethodEstimated")
+    : m === "hybrid" ? t("uMethodHybrid")
+    : t("uMethodLive");
+  const methodCls = (m) => (m === "exact" || m === "estimated" || m === "hybrid" || m === "live") ? m : "live";
+  listEl.innerHTML = rows.map((r) => {
+    const meta = usageMetaForSource(r.source);
+    const pct = Math.max(3, Math.round(((r.total || 0) / maxTotal) * 100));
+    const pTotal = (r.input || 0) + (r.cacheRead || 0);
+    const rHit = pTotal > 0 ? Math.round(((r.cacheRead || 0) / pTotal) * 100) : 0;
+    const m = r.method || "live";
+    const rSym = symOf(r, curSym);
+    const rate = r.appliedRate;
+    const rateTip = rate
+      ? t("uRateTip", {
+          sym: rate.currencySymbol || (rate.currency === "CNY" ? "¥" : "$"),
+          in: rate.input,
+          cache: rate.cacheRead,
+          out: rate.output,
+          tag: rate.isCustom ? t("pTagCustom") : t("pTagDefault"),
+        })
+      : "";
+    return `
+    <div class="u-row">
+      <div class="u-row-top">
+        <span class="u-dot" style="background:${meta.color}"></span>
+        <span class="u-name">${escHtml(meta.name)}</span>
+        ${r.model ? `<span class="u-model">${escHtml(r.model)}</span>` : ""}
+        <span class="u-tag ${methodCls(m)}">${escHtml(methodLabel(m))}</span>
+        <span class="u-right">
+          <span class="u-total">${escHtml(fmtTok(r.total))}</span>
+          <span class="u-cost" title="${escHtml(rateTip)}">~${escHtml(fmtMoney(costOf(r), rSym))}</span>
+        </span>
+      </div>
+      <div class="u-bar"><i style="width:${pct}%;background:${meta.color}"></i></div>
+      <div class="u-row-sub">
+        <span>${escHtml(t("uRowDetail", { in: fmtTok(r.input), cache: fmtTok(r.cacheRead), hit: rHit, out: fmtTok(r.output) }))}</span>
+        <span>${escHtml(t("uRowTurns", { turns: r.turns || 0, files: r.filesScanned || 0 }))}</span>
+      </div>
+    </div>`;
+  }).join("");
 }
 
 function renderUsagePanel() {
@@ -392,8 +501,14 @@ function renderUsagePanel() {
   const today = data.today || days[days.length - 1] || {};
   const week = data.week || today;
   const sum7 = data.summary7d || week;
+  const monthSum = data.month || sum7;
   const pickedDay = selectedUsageDate ? days.find((d) => d.date === selectedUsageDate) : null;
-  const active = pickedDay || (usagePeriod === "week" ? week : usagePeriod === "7d" ? sum7 : today);
+  const active = pickedDay || (
+    usagePeriod === "month" ? monthSum
+    : usagePeriod === "week" ? week
+    : usagePeriod === "7d" ? sum7
+    : today
+  );
 
   document.querySelectorAll("#usagePeriods button").forEach((x) => {
     x.classList.toggle("on", !pickedDay && x.dataset.period === usagePeriod);
@@ -405,6 +520,7 @@ function renderUsagePanel() {
   if ($("uTotalLbl")) {
     $("uTotalLbl").textContent = pickedDay
       ? `${pickedDay.date.slice(5)} ${t("uKpiTotalDay")}`
+      : usagePeriod === "month" ? t("uKpiTotalMonth")
       : usagePeriod === "week" ? t("uKpiTotalWeek")
       : usagePeriod === "7d" ? t("uKpiTotal7d")
       : t("uKpiTotal");
@@ -417,15 +533,15 @@ function renderUsagePanel() {
   if ($("uOut")) $("uOut").textContent = active.totalTokens ? fmtTok(active.totalOutput) : "0";
   if ($("uCost")) $("uCost").textContent = active.totalTokens ? `~${fmtMoney(costOf(active), curSym)}` : fmtMoney(0, curSym);
 
-  if (!today.totalTokens && !week.totalTokens && !sum7.totalTokens) {
+  if (!today.totalTokens && !week.totalTokens && !sum7.totalTokens && !monthSum.totalTokens) {
     el.textContent = usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound");
   } else {
     el.textContent = LANG === "en"
-      ? `Today: ${fmtTok(today.totalTokens)} (~${fmtMoney(costOf(today), curSym)}) · This week (${week.startDate?.slice(5) || "—"}~${week.endDate?.slice(5) || "—"}): ${fmtTok(week.totalTokens)} (~${fmtMoney(costOf(week), curSym)}) · 7d: ${fmtTok(sum7.totalTokens)} (~${fmtMoney(costOf(sum7), curSym)})`
-      : `今日：${fmtTok(today.totalTokens)}（约 ${fmtMoney(costOf(today), curSym)}）· 本周（${week.startDate?.slice(5) || "—"}~${week.endDate?.slice(5) || "—"}）：${fmtTok(week.totalTokens)}（约 ${fmtMoney(costOf(week), curSym)}）· 近 7 日：${fmtTok(sum7.totalTokens)}（约 ${fmtMoney(costOf(sum7), curSym)}）`;
+      ? `Today: ${fmtTok(today.totalTokens)} (~${fmtMoney(costOf(today), curSym)}) · Week: ${fmtTok(week.totalTokens)} (~${fmtMoney(costOf(week), curSym)}) · 7d: ${fmtTok(sum7.totalTokens)} (~${fmtMoney(costOf(sum7), curSym)}) · Month: ${fmtTok(monthSum.totalTokens)} (~${fmtMoney(costOf(monthSum), curSym)})`
+      : `今日：${fmtTok(today.totalTokens)}（约 ${fmtMoney(costOf(today), curSym)}）· 本周：${fmtTok(week.totalTokens)}（约 ${fmtMoney(costOf(week), curSym)}）· 近 7 日：${fmtTok(sum7.totalTokens)}（约 ${fmtMoney(costOf(sum7), curSym)}）· 本月：${fmtTok(monthSum.totalTokens)}（约 ${fmtMoney(costOf(monthSum), curSym)}）`;
   }
 
-  // 7 日柱状图（蓝色高亮本周，白色高亮今日，点击单日可下钻）
+  // 原有预览框维持近 7 日柱状图（蓝色高亮本周，白色高亮今日，点击单日可下钻）
   const barsEl = $("usageBars");
   if (barsEl && days.length) {
     const maxDayTok = Math.max(1, ...days.map((d) => Number(d.totalTokens) || 0));
@@ -455,67 +571,7 @@ function renderUsagePanel() {
     });
   }
 
-  const listEl = $("usageBreakdown");
-  if (listEl) {
-    const rows = Object.entries(active.bySource || {})
-      .map(([source, u]) => ({ source, ...u }))
-      .sort((a, b) => (b.total || 0) - (a.total || 0));
-    if (!rows.length) {
-      const hintBtn = usageScope === "bound"
-        ? ` <button class="mini" id="uSwitchAllBtn" style="margin-left:6px">${escHtml(t("uTryScanAll"))}</button>`
-        : "";
-      listEl.innerHTML = `<div class="note" style="margin:0;padding:4px 2px">${escHtml(usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound"))}${hintBtn}</div>`;
-      $("uSwitchAllBtn")?.addEventListener("click", () => {
-        usageScope = "all";
-        if ($("usageScope")) $("usageScope").value = "all";
-        try { localStorage.setItem(USAGE_SCOPE_KEY, "all"); } catch {}
-        pollUsage(true);
-      });
-    } else {
-      const maxTotal = Math.max(1, rows[0].total || 1);
-      const methodLabel = (m) => m === "exact" ? t("uMethodExact")
-        : m === "estimated" ? t("uMethodEstimated")
-        : m === "hybrid" ? t("uMethodHybrid")
-        : t("uMethodLive");
-      const methodCls = (m) => (m === "exact" || m === "estimated" || m === "hybrid" || m === "live") ? m : "live";
-      listEl.innerHTML = rows.map((r) => {
-        const meta = usageMetaForSource(r.source);
-        const pct = Math.max(3, Math.round(((r.total || 0) / maxTotal) * 100));
-        const pTotal = (r.input || 0) + (r.cacheRead || 0);
-        const rHit = pTotal > 0 ? Math.round(((r.cacheRead || 0) / pTotal) * 100) : 0;
-        const m = r.method || "live";
-        const rSym = symOf(r, curSym);
-        const rate = r.appliedRate;
-        const rateTip = rate
-          ? t("uRateTip", {
-              sym: rate.currencySymbol || (rate.currency === "CNY" ? "¥" : "$"),
-              in: rate.input,
-              cache: rate.cacheRead,
-              out: rate.output,
-              tag: rate.isCustom ? t("pTagCustom") : t("pTagDefault"),
-            })
-          : "";
-        return `
-        <div class="u-row">
-          <div class="u-row-top">
-            <span class="u-dot" style="background:${meta.color}"></span>
-            <span class="u-name">${escHtml(meta.name)}</span>
-            ${r.model ? `<span class="u-model">${escHtml(r.model)}</span>` : ""}
-            <span class="u-tag ${methodCls(m)}">${escHtml(methodLabel(m))}</span>
-            <span class="u-right">
-              <span class="u-total">${escHtml(fmtTok(r.total))}</span>
-              <span class="u-cost" title="${escHtml(rateTip)}">~${escHtml(fmtMoney(costOf(r), rSym))}</span>
-            </span>
-          </div>
-          <div class="u-bar"><i style="width:${pct}%;background:${meta.color}"></i></div>
-          <div class="u-row-sub">
-            <span>${escHtml(t("uRowDetail", { in: fmtTok(r.input), cache: fmtTok(r.cacheRead), hit: rHit, out: fmtTok(r.output) }))}</span>
-            <span>${escHtml(t("uRowTurns", { turns: r.turns || 0, files: r.filesScanned || 0 }))}</span>
-          </div>
-        </div>`;
-      }).join("");
-    }
-  }
+  renderUsageBreakdownList($("usageBreakdown"), active, curSym, { switchBtnId: "uSwitchAllBtn" });
 
   const metaEl = $("usageMeta");
   if (metaEl) {
@@ -527,6 +583,295 @@ function renderUsagePanel() {
     });
   }
 }
+
+function hmLevel(tokens, maxTok) {
+  const v = Number(tokens) || 0;
+  if (v <= 0 || maxTok <= 0) return 0;
+  const ratio = v / maxTok;
+  if (ratio >= 0.72) return 4;
+  if (ratio >= 0.42) return 3;
+  if (ratio >= 0.16) return 2;
+  return 1;
+}
+
+function renderLedgerModal() {
+  const pop = $("ledgerPop");
+  if (!pop || !pop.classList.contains("show")) return;
+  const data = ledgerData || lastUsageData;
+  if (!data) return;
+
+  const curMonth = currentLocalMonthKey();
+  const activeMonthKey = data.monthKey || ledgerMonthKey || curMonth;
+  const isCurrentMonth = activeMonthKey === curMonth;
+  const days7 = data.days || [];
+  const monthDays = Array.isArray(data.monthDays) ? data.monthDays : [];
+  const today = data.today || days7[days7.length - 1] || {};
+  const week = data.week || today;
+  const sum7 = data.summary7d || week;
+  const monthSum = data.month || sum7;
+
+  const pickedDay = selectedLedgerDate
+    ? (monthDays.find((d) => d.date === selectedLedgerDate) || days7.find((d) => d.date === selectedLedgerDate) || null)
+    : null;
+  const active = pickedDay || (
+    !isCurrentMonth ? monthSum
+    : usagePeriod === "month" ? monthSum
+    : usagePeriod === "week" ? week
+    : usagePeriod === "7d" ? sum7
+    : today
+  );
+
+  if ($("ledgerScope")) $("ledgerScope").value = usageScope;
+  document.querySelectorAll("#ledgerPeriods button").forEach((x) => {
+    x.classList.toggle("on", !pickedDay && isCurrentMonth && x.dataset.period === usagePeriod);
+  });
+  if ($("ledgerMonthLbl")) $("ledgerMonthLbl").textContent = activeMonthKey;
+  if ($("ledgerNextMonth")) $("ledgerNextMonth").disabled = activeMonthKey >= curMonth;
+  if ($("ledgerTodayMonth")) $("ledgerTodayMonth").style.display = isCurrentMonth ? "none" : "";
+
+  const curCode = active.currency || today.currency || monthSum.currency || "USD";
+  const curSym = symOf(active, symOf(today, curCode === "CNY" ? "¥" : "$"));
+
+  if ($("ledgerRangeBadge")) {
+    $("ledgerRangeBadge").textContent = pickedDay
+      ? pickedDay.date
+      : !isCurrentMonth ? activeMonthKey
+      : usagePeriod === "month" ? activeMonthKey
+      : usagePeriod === "week" ? `${week.startDate?.slice(5) || "—"} ~ ${week.endDate?.slice(5) || "—"}`
+      : usagePeriod === "7d" ? `${sum7.startDate?.slice(5) || "—"} ~ ${sum7.endDate?.slice(5) || "—"}`
+      : (today.date || "—");
+  }
+  if ($("ledgerSummary")) {
+    $("ledgerSummary").textContent = LANG === "en"
+      ? `Today: ${fmtTok(today.totalTokens)} (~${fmtMoney(costOf(today), curSym)}) · Week: ${fmtTok(week.totalTokens)} (~${fmtMoney(costOf(week), curSym)}) · 7d: ${fmtTok(sum7.totalTokens)} (~${fmtMoney(costOf(sum7), curSym)}) · ${activeMonthKey}: ${fmtTok(monthSum.totalTokens)} (~${fmtMoney(costOf(monthSum), curSym)})`
+      : `今日：${fmtTok(today.totalTokens)}（约 ${fmtMoney(costOf(today), curSym)}）· 本周：${fmtTok(week.totalTokens)}（约 ${fmtMoney(costOf(week), curSym)}）· 近 7 日：${fmtTok(sum7.totalTokens)}（约 ${fmtMoney(costOf(sum7), curSym)}）· ${activeMonthKey}：${fmtTok(monthSum.totalTokens)}（约 ${fmtMoney(costOf(monthSum), curSym)}）`;
+  }
+
+  // 星期表头（周一 ~ 周日）
+  const wdaysEl = $("ledgerWdays");
+  if (wdaysEl) {
+    const labels = String(t("hmWeekdays")).split(",");
+    wdaysEl.innerHTML = labels.map((l) => `<span>${escHtml(l)}</span>`).join("");
+  }
+
+  // 月度日历热力图
+  const hmEl = $("ledgerHeatmap");
+  if (hmEl) {
+    if (!monthDays.length) {
+      hmEl.innerHTML = `<div class="note" style="grid-column:1/-1;padding:12px;text-align:center">${escHtml(t("ledgerLoadingMonth", { m: activeMonthKey }))}</div>`;
+    } else {
+      const [yNum, mNum] = activeMonthKey.split("-").map(Number);
+      const firstWeekday = (new Date(yNum, mNum - 1, 1).getDay() + 6) % 7; // Mon=0..Sun=6
+      const maxMonthTok = Math.max(1, ...monthDays.map((d) => Number(d.totalTokens) || 0));
+      const todayDate = today.date || "";
+      const weekStart = week.startDate || "";
+      const d7Start = sum7.startDate || "";
+
+      let html = "";
+      for (let i = 0; i < firstWeekday; i++) html += `<div class="hm-pad" aria-hidden="true"></div>`;
+      for (const d of monthDays) {
+        const tok = Number(d.totalTokens) || 0;
+        const isFuture = !!d.future;
+        const lv = isFuture ? 0 : hmLevel(tok, maxMonthTok);
+        const isToday = d.date === todayDate;
+        const isSelected = !!pickedDay && d.date === pickedDay.date;
+        const inPeriod = !pickedDay && !isFuture && isCurrentMonth && (
+          (usagePeriod === "today" && isToday) ||
+          (usagePeriod === "week" && weekStart && d.date >= weekStart && d.date <= todayDate) ||
+          (usagePeriod === "7d" && d7Start && d.date >= d7Start && d.date <= todayDate)
+        );
+        const cls = [
+          "hm-cell",
+          `lv${lv}`,
+          isToday ? "today" : "",
+          inPeriod ? "in-period" : "",
+          isSelected ? "on" : "",
+          isFuture ? "future" : "",
+        ].filter(Boolean).join(" ");
+        const topSources = Object.entries(d.bySource || {})
+          .sort((a, b) => (b[1]?.total || 0) - (a[1]?.total || 0))
+          .slice(0, 3)
+          .map(([src]) => usageMetaForSource(src));
+        const dotsHtml = topSources.map((m) => `<i style="background:${m.color}"></i>`).join("");
+        const tip = tok > 0
+          ? t("ledgerDayTip", { date: d.date, tok: fmtTok(tok), cost: fmtMoney(costOf(d), symOf(d, curSym)) })
+          : t("ledgerNoActivity", { date: d.date });
+        const dayNum = Number(d.date.slice(8, 10)) || d.date.slice(8);
+        html += `
+        <button type="button" class="${cls}" data-date="${escHtml(d.date)}" ${isFuture ? "disabled" : ""} title="${escHtml(tip)}">
+          <div class="hm-cell-top">
+            <span class="hm-cell-day">${escHtml(dayNum)}</span>
+            <span class="hm-cell-dots">${dotsHtml}</span>
+          </div>
+          <span class="hm-cell-val">${tok > 0 ? escHtml(fmtTok(tok)) : (isFuture ? "" : "·")}</span>
+        </button>`;
+      }
+      hmEl.innerHTML = html;
+      hmEl.querySelectorAll(".hm-cell:not(.future)").forEach((node) => {
+        node.addEventListener("click", () => {
+          const dt = node.dataset.date;
+          selectedLedgerDate = (selectedLedgerDate === dt) ? null : dt;
+          selectedLedgerSource = "";
+          renderLedgerModal();
+        });
+      });
+    }
+  }
+
+  // 端口/客户端筛选标签（可点击查看单端口用量与费用）
+  const rows = Object.entries(active.bySource || {})
+    .map(([source, u]) => ({ source, ...u }))
+    .sort((a, b) => (b.total || 0) - (a.total || 0));
+  if (selectedLedgerSource && !rows.some((r) => r.source === selectedLedgerSource)) {
+    selectedLedgerSource = "";
+  }
+  const tabsEl = $("ledgerSourceTabs");
+  if (tabsEl) {
+    if (!rows.length) {
+      tabsEl.innerHTML = "";
+    } else {
+      const sumTot = Math.max(1, Number(active.totalTokens) || rows.reduce((s, r) => s + (r.total || 0), 0));
+      const allPill = `<button type="button" class="port-pill${selectedLedgerSource === "" ? " on" : ""}" data-source="">${escHtml(t("ledgerAllPorts"))} <span class="p-share">(${rows.length})</span></button>`;
+      const portPills = rows.map((r) => {
+        const meta = usageMetaForSource(r.source);
+        const share = Math.round(((r.total || 0) / sumTot) * 100);
+        const rSym = symOf(r, curSym);
+        return `<button type="button" class="port-pill${selectedLedgerSource === r.source ? " on" : ""}" data-source="${escHtml(r.source)}"><span class="u-dot" style="background:${meta.color}"></span><span>${escHtml(meta.name)}</span><span class="p-share">${share}% · ~${escHtml(fmtMoney(costOf(r), rSym))}</span></button>`;
+      }).join("");
+      tabsEl.innerHTML = allPill + portPills;
+      tabsEl.querySelectorAll(".port-pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+          selectedLedgerSource = pill.dataset.source || "";
+          renderLedgerModal();
+        });
+      });
+    }
+  }
+
+  // KPI 面板（选中端口时展示该端口明细，否则展示当前日期/周期汇总）
+  const pickedPort = selectedLedgerSource ? rows.find((r) => r.source === selectedLedgerSource) : null;
+  const kpiTotal = pickedPort ? (pickedPort.total || 0) : (active.totalTokens || 0);
+  const kpiIn = pickedPort ? (pickedPort.input || 0) : (active.totalInput || 0);
+  const kpiCache = pickedPort ? (pickedPort.cacheRead || 0) : (active.totalCacheRead || 0);
+  const kpiOut = pickedPort ? (pickedPort.output || 0) : (active.totalOutput || 0);
+  const kpiHit = (kpiIn + kpiCache) > 0 ? Math.round((kpiCache / (kpiIn + kpiCache)) * 100) : 0;
+  const kpiCost = pickedPort ? costOf(pickedPort) : costOf(active);
+  const kpiSym = pickedPort ? symOf(pickedPort, curSym) : curSym;
+
+  if ($("lmTotalLbl")) {
+    if (pickedPort) {
+      $("lmTotalLbl").textContent = t("ledgerPortTotal", { name: usageMetaForSource(pickedPort.source).name });
+    } else if (pickedDay) {
+      $("lmTotalLbl").textContent = `${pickedDay.date.slice(5)} ${t("uKpiTotalDay")}`;
+    } else if (!isCurrentMonth || usagePeriod === "month") {
+      $("lmTotalLbl").textContent = t("uKpiTotalMonth");
+    } else if (usagePeriod === "week") {
+      $("lmTotalLbl").textContent = t("uKpiTotalWeek");
+    } else if (usagePeriod === "7d") {
+      $("lmTotalLbl").textContent = t("uKpiTotal7d");
+    } else {
+      $("lmTotalLbl").textContent = t("uKpiTotal");
+    }
+  }
+  if ($("lmCostLbl")) $("lmCostLbl").textContent = t("uKpiCost", { cur: `${kpiSym} ${curCode}` });
+  if ($("lmTotal")) $("lmTotal").textContent = kpiTotal ? fmtTok(kpiTotal) : "0";
+  if ($("lmInCache")) $("lmInCache").textContent = kpiTotal ? `${fmtTok(kpiIn)} / ${kpiHit}%` : "—";
+  if ($("lmOut")) $("lmOut").textContent = kpiTotal ? fmtTok(kpiOut) : "0";
+  if ($("lmCost")) $("lmCost").textContent = kpiTotal ? `~${fmtMoney(kpiCost, kpiSym)}` : fmtMoney(0, kpiSym);
+
+  renderUsageBreakdownList($("ledgerBreakdown"), active, curSym, {
+    filterSource: selectedLedgerSource,
+    switchBtnId: "lmSwitchAllBtn",
+  });
+}
+
+async function loadLedgerMonth(ym, force = false) {
+  const targetYm = ym || currentLocalMonthKey();
+  ledgerMonthKey = targetYm;
+  const btn = $("ledgerRescan");
+  if (force && btn) { btn.disabled = true; btn.textContent = t("usageRescanning"); }
+  try {
+    let data = null;
+    if (force) {
+      let r = await fetch("/stats/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: usageScope, days: 7, sync: true, includeMonth: true, month: targetYm }),
+      });
+      if (r.status === 403) {
+        await fetch("/console", { cache: "no-store" });
+        r = await fetch("/stats/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope: usageScope, days: 7, sync: true, includeMonth: true, month: targetYm }),
+        });
+      }
+      data = r.ok ? await r.json() : null;
+    }
+    if (!data) {
+      const qs = new URLSearchParams({ days: "7", scope: usageScope, includeMonth: "1", month: targetYm });
+      data = await (await fetch("/stats/history?" + qs.toString(), { cache: "no-store" })).json();
+    }
+    ledgerData = data;
+    if (targetYm === currentLocalMonthKey()) {
+      lastUsageData = data;
+      lastUsageAt = Date.now();
+      renderUsagePanel();
+    }
+    renderLedgerModal();
+  } catch {} finally {
+    if (force && btn) { btn.disabled = false; btn.textContent = t("usageRescan"); }
+  }
+}
+
+function openLedgerModal() {
+  const pop = $("ledgerPop");
+  if (!pop) return;
+  selectedLedgerDate = selectedUsageDate;
+  selectedLedgerSource = "";
+  ledgerMonthKey = selectedLedgerDate ? selectedLedgerDate.slice(0, 7) : currentLocalMonthKey();
+  if (lastUsageData && lastUsageData.monthKey === ledgerMonthKey && Array.isArray(lastUsageData.monthDays)) {
+    ledgerData = lastUsageData;
+  }
+  pop.classList.add("show");
+  renderLedgerModal();
+  if (!ledgerData || ledgerData.monthKey !== ledgerMonthKey || !Array.isArray(ledgerData.monthDays)) {
+    loadLedgerMonth(ledgerMonthKey, false);
+  }
+}
+
+function closeLedgerModal() {
+  $("ledgerPop")?.classList.remove("show");
+}
+
+$("usageOpenModal")?.addEventListener("click", openLedgerModal);
+$("ledgerX")?.addEventListener("click", closeLedgerModal);
+$("ledgerClose")?.addEventListener("click", closeLedgerModal);
+$("ledgerPop")?.addEventListener("click", (e) => { if (e.target === $("ledgerPop")) closeLedgerModal(); });
+$("ledgerRescan")?.addEventListener("click", () => loadLedgerMonth(ledgerMonthKey || currentLocalMonthKey(), true));
+$("ledgerPrevMonth")?.addEventListener("click", () => {
+  selectedLedgerDate = null;
+  selectedLedgerSource = "";
+  loadLedgerMonth(shiftMonthKey(ledgerMonthKey || currentLocalMonthKey(), -1), false);
+});
+$("ledgerNextMonth")?.addEventListener("click", () => {
+  const cur = currentLocalMonthKey();
+  const next = shiftMonthKey(ledgerMonthKey || cur, 1);
+  if (next > cur) return;
+  selectedLedgerDate = null;
+  selectedLedgerSource = "";
+  loadLedgerMonth(next, false);
+});
+$("ledgerTodayMonth")?.addEventListener("click", () => {
+  selectedLedgerDate = null;
+  selectedLedgerSource = "";
+  loadLedgerMonth(currentLocalMonthKey(), false);
+});
+$("ledgerGoPricing")?.addEventListener("click", () => {
+  closeLedgerModal();
+  switchTab("system");
+  setTimeout(() => $("pricingCard")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+});
 
 async function pollUsage(force = false) {
   const now = Date.now();
@@ -542,24 +887,28 @@ async function pollUsage(force = false) {
       let r = await fetch("/stats/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope: usageScope, days: 7, sync: true }),
+        body: JSON.stringify({ scope: usageScope, days: 7, sync: true, includeMonth: true }),
       });
       if (r.status === 403) {
         await fetch("/console", { cache: "no-store" });
         r = await fetch("/stats/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scope: usageScope, days: 7, sync: true }),
+          body: JSON.stringify({ scope: usageScope, days: 7, sync: true, includeMonth: true }),
         });
       }
       data = r.ok ? await r.json() : null;
     }
     if (!data) {
-      const qs = new URLSearchParams({ days: "7", scope: usageScope });
+      const qs = new URLSearchParams({ days: "7", scope: usageScope, includeMonth: "1" });
       data = await (await fetch("/stats/history?" + qs.toString(), { cache: "no-store" })).json();
     }
     lastUsageData = data;
+    if (!ledgerMonthKey || ledgerMonthKey === currentLocalMonthKey()) {
+      ledgerData = data;
+    }
     renderUsagePanel();
+    if ($("ledgerPop")?.classList.contains("show")) renderLedgerModal();
   } catch {} finally {
     if (force && btn) { btn.disabled = false; btn.textContent = t("usageRescan"); }
   }
@@ -946,18 +1295,52 @@ function renderPricingPanel() {
   }
 }
 
-async function loadPricingConfig() {
+async function loadPricingConfig({ preserveDrafts = false } = {}) {
   try {
+    if (preserveDrafts) captureDirtyPricingDrafts();
     const r = await fetch("/stats/pricing", { cache: "no-store" });
     if (!r.ok) return;
     pricingCache = await r.json();
     pricingDraftCur = pricingCache.currency === "CNY" ? "CNY" : "USD";
     pricingDraftFx = Number(pricingCache.usdToCny) || 7.25;
-    pricingDraftRates = {};
+    if (!preserveDrafts) pricingDraftRates = {};
     if ($("pricingFx")) $("pricingFx").value = String(pricingDraftFx);
     renderPricingPanel();
   } catch {}
 }
+
+function syncHistorySourceOptions() {
+  const srcSel = $("histSource");
+  if (!srcSel || !Array.isArray(bindCache) || !bindCache.length) return;
+  const prev = srcSel.value;
+  const firstOpt = srcSel.options[0];
+  const firstLabel = firstOpt ? firstOpt.textContent : "";
+  srcSel.innerHTML = "";
+  const allOpt = document.createElement("option");
+  allOpt.value = "";
+  allOpt.textContent = firstLabel || t("histAllSources");
+  srcSel.appendChild(allOpt);
+  for (const a of bindCache) {
+    const opt = document.createElement("option");
+    opt.value = a.source;
+    opt.textContent = a.name;
+    srcSel.appendChild(opt);
+  }
+  if (prev && [...srcSel.options].some((o) => o.value === prev)) srcSel.value = prev;
+}
+
+// 通道·客户端发生新增/启用/停用/删除/路径或颜色变更时，同步刷新系统·集成价目表与概览·预览 Token 账本
+window.onClientsChanged = async function onClientsChanged({ rescan = true } = {}) {
+  syncHistorySourceOptions();
+  const tasks = [loadPricingConfig({ preserveDrafts: true })];
+  lastUsageAt = 0;
+  if (rescan) {
+    tasks.push(pollUsage(true));
+  } else {
+    renderUsagePanel();
+  }
+  await Promise.allSettled(tasks);
+};
 
 async function savePricingConfig(reset = false) {
   const btn = $("pricingSave");
@@ -1047,10 +1430,12 @@ async function syncPricingCurrencyImmediate() {
     // 保留未保存的行草稿，仅同步最新服务端 currency/usdToCny/clients
     pricingCache = d;
     renderPricingPanel();
-    const qs = new URLSearchParams({ days: "7", scope: usageScope });
+    const qs = new URLSearchParams({ days: "7", scope: usageScope, includeMonth: "1" });
     lastUsageData = await (await fetch("/stats/history?" + qs.toString(), { cache: "no-store" })).json();
+    if (!ledgerMonthKey || ledgerMonthKey === currentLocalMonthKey()) ledgerData = lastUsageData;
     lastUsageAt = Date.now();
     renderUsagePanel();
+    if ($("ledgerPop")?.classList.contains("show")) renderLedgerModal();
     const msg = $("pricingMsg");
     if (msg) {
       msg.style.color = "#6ee7b7";
@@ -1144,7 +1529,9 @@ $("guidePop")?.addEventListener("click", (e) => {
   if (e.target === $("guidePop")) closeGuide();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && $("guidePop")?.classList.contains("show")) closeGuide();
+  if (e.key !== "Escape") return;
+  if ($("ledgerPop")?.classList.contains("show")) closeLedgerModal();
+  if ($("guidePop")?.classList.contains("show")) closeGuide();
 });
 document.querySelectorAll("[data-guide-jump]").forEach((btn) => {
   btn.addEventListener("click", () => {

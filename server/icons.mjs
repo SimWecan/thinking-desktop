@@ -36,6 +36,27 @@ const CANDIDATES = {
     "Claude.app/Contents/Resources/icon.icns",
     "Claude.app/Contents/Resources/AppIcon.icns",
   ],
+  "mimo-desktop": [
+    "MiMo Desktop.app/Contents/Resources/icon.icns",
+    "MiMo Desktop.app/Contents/Resources/AppIcon.icns",
+    "Xiaomi MiMo Desktop.app/Contents/Resources/icon.icns",
+  ],
+  "glm-desktop": [
+    "智谱清言.app/Contents/Resources/icon.icns",
+    "智谱清言.app/Contents/Resources/AppIcon.icns",
+    "ChatGLM.app/Contents/Resources/icon.icns",
+  ],
+  "grok-desktop": [
+    "Grok.app/Contents/Resources/AppIcon.icns",
+    "Grok Bot.app/Contents/Resources/icon.icns",
+    "Grok Build.app/Contents/Resources/icon.icns",
+    "GrokBuild.app/Contents/Resources/AppIcon.icns",
+  ],
+  "doubao-desktop": [
+    "Doubao.app/Contents/Resources/icon.icns",
+    "Doubao.app/Contents/Resources/AppIcon.icns",
+    "豆包.app/Contents/Resources/icon.icns",
+  ],
   cursor: [
     "Cursor.app/Contents/Resources/Cursor.icns",
     "Cursor.app/Contents/Resources/icon.icns",

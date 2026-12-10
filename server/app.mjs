@@ -19,6 +19,7 @@ import { createUsageAnalyzer } from "./usage-analyzer.mjs";
 import { setWallpaperRunning } from "./platform/index.mjs";
 import { buildIcons } from "./icons.mjs";
 import { setIdleBackoff } from "../connectors/ps-sample.mjs";
+import { GeminiFallbackEstimator } from "../connectors/gemini-fallback-estimator.mjs";
 
 import * as routeStream from "./routes/stream.mjs";
 import * as routeDebug from "./routes/debug.mjs";
@@ -86,6 +87,19 @@ export function start({ root, port }) {
   const zstdBin = resolveZstdBin();
   const zstdAvailable = !!zstdBin;
   const usageAnalyzer = createUsageAnalyzer({ root, agents, zstdBin: zstdBin || "zstd", connectorsOff });
+  const geminiFallback = new GeminiFallbackEstimator({
+    source: "gemini-desktop",
+    onEmit: (ev) => {
+      if (connectorsOff) return;
+      if (agents.bindings["gemini-desktop"]?.enabled !== true) return;
+      store.pushEvent(ev);
+    },
+  });
+  const geminiTick = setInterval(() => {
+    if (!connectorsOff) geminiFallback.tick(Date.now());
+  }, 2500);
+  geminiTick.unref?.();
+
   const connectors = [];
   const startConnectors = () => {
     usageAnalyzer.clearCache();
@@ -94,12 +108,26 @@ export function start({ root, port }) {
     agents.setConnectedSources(connectors.map((c) => c.source));
     if (!connectorsOff) for (const c of connectors) {
       c.onEvent = (ev) => {
+        const nowTs = ev?.ts || Date.now();
         // 主动推送插件 / 结构化会话连接器活跃时，自动降级去重同来源的被动 CPU 启发式活动度探测
         if (c.kind === "activity" && store.hasRecentStructuredChannel?.(c.source, 90_000)) {
           return;
         }
+        if (c.source === "gemini-desktop" && c.kind === "activity") {
+          // 双通道隔离：Antigravity 正在工作时，Gemini.app 主壳仅在渲染 Antigravity 界面（~4-11% CPU），
+          // 抑制被动 CPU 活动噪声，避免误判为普通聊天并在日志刷屏
+          if (agents.bindings.antigravity?.enabled === true) {
+            const agActive = store.isBusy("antigravity", nowTs) || (nowTs - geminiFallback._lastAgWorkAt < 8_000);
+            if (agActive && ev?.type === "thought") return;
+          }
+          if (ev?.type === "thought" && ev?.payload?.cpu != null) {
+            geminiFallback.onGeminiCpuThought(ev.payload.cpu, nowTs);
+          } else if (ev?.type === "status" && ev?.payload?.running === 0) {
+            geminiFallback.onGeminiIdle(nowTs);
+          }
+        }
         if (c.kind === "antigravity" || c.kind === "session" || c.kind === "wire") {
-          store.markStructuredChannel?.(c.source, c.kind, ev?.ts || Date.now());
+          store.markStructuredChannel?.(c.source, c.kind, nowTs);
         }
         store.pushEvent(ev);
       };
@@ -123,6 +151,21 @@ export function start({ root, port }) {
 
   // 事件出口：store 落库/统计后广播给所有 SSE 客户端；有活跃事件时立即解除 ps 待机退避
   store.setOnEvent((ev) => {
+    if (ev && !ev.__test) {
+      const ts = ev.ts || Date.now();
+      if (ev.source === "antigravity" && ev.type !== "status") {
+        geminiFallback.noteAntigravityWork(ts);
+      } else if (ev.source === "gemini-desktop") {
+        if (ev.type === "token" && !ev.payload?.snapshot) {
+          const m = String(ev.payload?.model || "");
+          if (m !== "gemini-chat-text" && m !== "gemini-chat-activity") {
+            geminiFallback.noteDirectToken(ts);
+          }
+        } else if (ev.type === "text" && ev.payload?.text) {
+          geminiFallback.onGeminiText(ev.payload.text, ts);
+        }
+      }
+    }
     if (ev && ev.type !== "status") setIdleBackoff(false);
     hub.broadcast(ev);
   });
@@ -143,6 +186,36 @@ export function start({ root, port }) {
   } else {
     store.loadStats();
     startConnectors();
+    // 启动时若 Caches 中已有今日 Gemini 普通聊天记录，立即固化进持久化账本，防止后续被 Gemini.app 清理丢失
+    if (agents.bindings["gemini-desktop"]?.enabled === true) {
+      try {
+        const snap = store.statsSnapshot();
+        const cur = snap.usage?.["gemini-desktop"];
+        const curTot = cur ? ((Number(cur.input) || 0) + (Number(cur.cacheRead) || 0) + (Number(cur.output) || 0)) : 0;
+        const scanned = usageAnalyzer.analyze({ date: snap.date, scope: "bound", refresh: true, liveUsage: snap.usage || {} });
+        const gd = scanned.bySource?.["gemini-desktop"];
+        const gdTot = gd ? ((Number(gd.input) || 0) + (Number(gd.cacheRead) || 0) + (Number(gd.output) || 0)) : 0;
+        if (gd && gd.model === "gemini-chat" && gdTot > curTot) {
+          store.restoreStats({
+            ...snap,
+            usage: {
+              ...(snap.usage || {}),
+              "gemini-desktop": {
+                input: gd.input,
+                cacheRead: gd.cacheRead,
+                output: gd.output,
+                turns: gd.turns,
+                model: gd.model,
+                method: gd.method || "estimated",
+                exactTurns: gd.exactTurns || 0,
+                estimatedTurns: gd.estimatedTurns || gd.turns || 0,
+              },
+            },
+          });
+          store.saveStats();
+        }
+      } catch {}
+    }
     // 启动时若用户已关闭壁纸（省电模式），确保旧残留的壁纸宿主保持关闭
     if (uiConfig.wallpaperEnabled === false) {
       setWallpaperRunning(false, { root });

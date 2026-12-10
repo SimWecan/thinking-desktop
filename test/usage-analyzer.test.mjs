@@ -23,6 +23,7 @@ import {
   localDayKey,
   parseAntigravityFile,
   parseGeminiChatStore,
+  parseGeminiTasksDir,
   parseDshFile,
   parseKimiWireFile,
   parseKimiContextUsageFallback,
@@ -542,6 +543,128 @@ test("Gemini 普通聊天（ChatInfo2.store）：元数据逆向估算、旧会�
     }
     conn.poll({ bootstrap: false });
     assert.equal(liveEvents.length, beforeBurst, "点开旧会话触发的批量同步绝不发射实时事件或重复计费");
+
+    db.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Gemini 普通聊天增强：流式字节增长补发、跨天续聊不误丢、tasks 目录兜底与 Antigravity 防误报", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { GeminiChatStoreConnector } = await import("../connectors/gemini-chat-store.mjs");
+  const { GeminiFallbackEstimator } = await import("../connectors/gemini-fallback-estimator.mjs");
+
+  const root = mkdtempSync(join(tmpdir(), "td-gemini-opt-"));
+  const today = localDayKey();
+  const todayRange = dayRange(today);
+  const yesterdayRange = dayRange(localDayKey(todayRange.startMs - 43_200_000));
+  const APPLE_EPOCH = 978_307_200;
+  const toApple = (ms) => (ms / 1000) - APPLE_EPOCH;
+
+  try {
+    const storeDir = join(root, "cache", "user1");
+    const tasksDir = join(root, "tasks");
+    mkdirSync(storeDir, { recursive: true });
+    mkdirSync(join(tasksDir, "c_task_today", "workspace"), { recursive: true });
+
+    const dbPath = join(storeDir, "ChatInfo2.store");
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      PRAGMA journal_mode=WAL;
+      CREATE TABLE ZCHATINFOSTOREDMODEL (
+        Z_PK INTEGER PRIMARY KEY, ZLASTUPDATEDTIME TIMESTAMP,
+        ZCHATUUID VARCHAR, ZROBINCONVERSATIONID VARCHAR, ZENCRYPTEDPROTOBYTES BLOB
+      );
+      CREATE TABLE ZCHATMESSAGESTOREDMODEL (
+        Z_PK INTEGER PRIMARY KEY, ZBYTESIZE INTEGER, ZHASTASKARTIFACTS INTEGER,
+        ZISUSERTURN INTEGER, ZMESSAGEINDEX INTEGER, ZCREATEDTIME TIMESTAMP,
+        ZCHATUUID VARCHAR, ZMESSAGEUUID VARCHAR, ZENCRYPTEDPROTOBYTES BLOB
+      );
+    `);
+
+    const insChat = db.prepare("INSERT INTO ZCHATINFOSTOREDMODEL (ZLASTUPDATEDTIME, ZCHATUUID, ZROBINCONVERSATIONID) VALUES (?, ?, ?)");
+    const insMsg = db.prepare("INSERT INTO ZCHATMESSAGESTOREDMODEL (ZBYTESIZE, ZHASTASKARTIFACTS, ZISUSERTURN, ZMESSAGEINDEX, ZCREATEDTIME, ZCHATUUID, ZMESSAGEUUID) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const updMsg = db.prepare("UPDATE ZCHATMESSAGESTOREDMODEL SET ZBYTESIZE = ? WHERE ZMESSAGEUUID = ?");
+
+    // 1. 跨天续聊且 ZLASTUPDATEDTIME 滞后留在昨日：单条实时新消息绝不误判为旧会话
+    const nowMs = Date.now();
+    insChat.run(toApple(yesterdayRange.startMs + 3600_000), "c_lag", "c_robin_lag");
+    const conn = new GeminiChatStoreConnector({ dir: join(root, "cache"), tasksDir, pollMs: 60_000 });
+    const events = [];
+    conn.onEvent = (e) => events.push(e);
+    conn._startedAt = nowMs - 2000;
+    conn.poll({ bootstrap: true });
+
+    // 先写入占位小字节（299B）模拟流式刚开始
+    insMsg.run(400, 0, 1, 0, toApple(nowMs), "c_lag", "u-stream");
+    insMsg.run(299, 0, 0, 1, toApple(nowMs + 1000), "c_lag", "m-stream");
+    conn.poll({ bootstrap: false });
+    const firstTok = events.find((e) => e.type === "token");
+    assert.ok(firstTok && !firstTok.payload.deltaOnly, "跨天续聊新轮次应被立即捕捉");
+    assert.ok(firstTok.payload.output <= 30, "占位小字节初始输出较小");
+
+    // 流式完成：同一 ZMESSAGEUUID 字节涨到 26,000B → 必须补发 deltaOnly 输出增量且不重复增加 turns
+    updMsg.run(26_000, "m-stream");
+    conn.poll({ bootstrap: false });
+    const deltaTok = events.find((e) => e.type === "token" && e.payload.deltaOnly === true);
+    assert.ok(deltaTok && deltaTok.payload.output > 5000, "流式增长应补发完整输出 Token 增量");
+
+    // 推送进 store 验证 turns 仍为 1，但总 output 包含完整流式增量
+    const store = createStore({ root, fs });
+    store.pushEvent(firstTok);
+    store.pushEvent(deltaTok);
+    const snap = store.statsSnapshot();
+    assert.equal(snap.usage["gemini-desktop"].turns, 1, "deltaOnly 不应重复累加 turns");
+    assert.ok(snap.usage["gemini-desktop"].output > 5500, "总输出应累加流式补发增量");
+    store.flushOnExit();
+
+    // 离线解析 parseGeminiChatStore 对跨天续聊单条非突发消息也应正确归属今日
+    const parsedToday = parseGeminiChatStore(dbPath, todayRange);
+    assert.equal(parsedToday.estimatedTurns, 1);
+    assert.ok(parsedToday.output > 5500);
+
+    // 2. ~/.gemini/tasks/c_* 目录 mtime 兜底（当 ChatInfo2.store 不存在时）
+    const tasksRes = parseGeminiTasksDir(tasksDir, todayRange);
+    assert.equal(tasksRes.estimatedTurns, 1);
+    assert.equal(tasksRes.model, "gemini-chat-task");
+    assert.ok(tasksRes.input + tasksRes.cacheRead + tasksRes.output > 10_000);
+
+    // 3. GeminiFallbackEstimator：Antigravity 活跃时抑制 CPU 误报，空闲时结算独立回合，已授权文本走 Tier 2
+    const fbEvents = [];
+    const fb = new GeminiFallbackEstimator({ onEmit: (e) => fbEvents.push(e) });
+    const t0 = 1_700_000_000_000;
+
+    // Antigravity 刚活跃 → Gemini.app CPU 渲染噪声绝不产出 token
+    fb.noteAntigravityWork(t0);
+    fb.onGeminiCpuThought(14, t0 + 2000);
+    fb.onGeminiCpuThought(16, t0 + 3500);
+    fb.onGeminiCpuThought(15, t0 + 5000);
+    fb.onGeminiIdle(t0 + 7000);
+    assert.equal(fbEvents.length, 0, "Antigravity 活跃期间绝不把主壳 CPU 渲染误算为普通聊天");
+
+    // Antigravity 空闲 >= 20s 后的独立 Gemini 聊天高活跃回合 → 结算为 gemini-chat-activity
+    const t1 = t0 + 30_000;
+    fb.onGeminiCpuThought(11, t1);
+    fb.onGeminiCpuThought(18, t1 + 1500);
+    fb.onGeminiCpuThought(15, t1 + 3000);
+    fb.onGeminiCpuThought(12, t1 + 4500);
+    fb.onGeminiIdle(t1 + 6000);
+    assert.equal(fbEvents.length, 1);
+    assert.equal(fbEvents[0].payload.model, "gemini-chat-activity");
+    assert.ok(fbEvents[0].payload.output >= 180);
+
+    // Tier 2 已授权文本估算 → 结算为 gemini-chat-text
+    fb.onGeminiText("这是一段通过已授权 AX 或浏览器扩展采集到的 Gemini 普通聊天回复正文。".repeat(8), t1 + 20_000);
+    fb.tick(t1 + 26_000);
+    assert.equal(fbEvents.length, 2);
+    assert.equal(fbEvents[1].payload.model, "gemini-chat-text");
+
+    // Tier 1 直接记账后 25s 内抑制 Tier 2 / Tier 3 防双计
+    fb.noteDirectToken(t1 + 30_000);
+    fb.onGeminiText("紧随其后的重复文本", t1 + 35_000);
+    fb.tick(t1 + 42_000);
+    assert.equal(fbEvents.length, 2, "Tier 1 已记账时应抑制兜底估算防双计");
 
     db.close();
   } finally {

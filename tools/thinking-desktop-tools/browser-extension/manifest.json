@@ -3,7 +3,7 @@
   "name": "Thinking Desktop Tools — Browser Companion",
   "short_name": "TD Tools",
   "version": "26.12.7",
-  "description": "将网页版 ChatGPT / Gemini / Claude / DeepSeek / Kimi / Perplexity 的思考状态实时推送到本机 Thinking Desktop 壁纸（默认仅信号不上报正文）。",
+  "description": "将网页版 ChatGPT / Gemini / Claude / DeepSeek / Kimi / MiMo / 智谱 GLM / Grok / 豆包 / Perplexity 的思考状态实时推送到本机 Thinking Desktop 壁纸（默认仅信号不上报正文）。",
   "icons": {
     "64": "icons/icon-64.png",
     "128": "icons/icon-128.png"
@@ -19,6 +19,15 @@
     "https://kimi.moonshot.cn/*",
     "https://www.kimi.com/*",
     "https://kimi.com/*",
+    "https://aistudio.xiaomimimo.com/*",
+    "https://mimo.xiaomimimo.com/*",
+    "https://chatglm.cn/*",
+    "https://www.chatglm.cn/*",
+    "https://chat.z.ai/*",
+    "https://grok.com/*",
+    "https://www.grok.com/*",
+    "https://www.doubao.com/*",
+    "https://doubao.com/*",
     "https://www.perplexity.ai/*"
   ],
   "background": {
@@ -39,6 +48,15 @@
         "https://kimi.moonshot.cn/*",
         "https://www.kimi.com/*",
         "https://kimi.com/*",
+        "https://aistudio.xiaomimimo.com/*",
+        "https://mimo.xiaomimimo.com/*",
+        "https://chatglm.cn/*",
+        "https://www.chatglm.cn/*",
+        "https://chat.z.ai/*",
+        "https://grok.com/*",
+        "https://www.grok.com/*",
+        "https://www.doubao.com/*",
+        "https://doubao.com/*",
         "https://www.perplexity.ai/*"
       ],
       "js": ["sites.js", "content.js"],

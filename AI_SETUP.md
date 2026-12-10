@@ -1,12 +1,12 @@
 # Thinking Desktop · AI 一键安装与自动配置指南（AI_SETUP.md）
 
-> **致正在为用户执行安装与配置的 AI 助手（Antigravity / Claude Code / Codex / Kimi / DeepSeek Harness / Cursor 等）**：
-> 本文档用于指导你在完成 Thinking Desktop 安装后，**顺手完成本机客户端绑定、双通道配置、Token 账本同步与控制台打开**，让用户打开软件即可直接便捷使用，无需手工逐项排查。
+> **致正在为用户执行安装与配置的 AI 助手（Antigravity / Claude Code / Codex / Kimi / DeepSeek Harness / Xiaomi MiMo / 智谱 GLM / Grok Build / 豆包 / Cursor 等）**：
+> 本文档用于指导你在完成 Thinking Desktop 安装后，**顺手完成本机客户端探查、通道绑定、隐私边界确认、Token 账本同步与控制台打开**，让用户打开软件即可直接便捷使用，无需手工逐项排查。
 >
 > **安全与隐私红线**：
 > 1. 仅操作本机回环服务 `http://127.0.0.1:7799`，严禁将本机令牌或日志发送到任何外部地址。
 > 2. 所有写接口必须携带本机令牌头 `x-td-token`（从 `data/.token` 读取），切勿在聊天回复中打印完整令牌。
-> 3. **正文采集隐私默认关闭**：自动绑定客户端时默认设 `captureText: false`（仅采状态与 Token 数值用量）；仅在用户明确同意或主动要求展示思考文本时才设 `captureText: true`。
+> 3. **正文采集隐私默认关闭**：自动绑定客户端时默认设 `captureText: false`（仅采状态、工具活动度与 Token 数值用量）；仅在用户明确同意或主动要求展示思考文本时才设 `captureText: true`。
 
 ---
 
@@ -29,11 +29,9 @@
 安装完成后，验证本机服务已就绪：
 ```bash
 curl -fsS http://127.0.0.1:7799/health
-```
-确认返回 JSON 中含 `ok: true`（或有效 `uptimeMs` 与 `connectors`），并读取当前版本：
-```bash
 curl -fsS http://127.0.0.1:7799/version
 ```
+确认 `/health` 返回 JSON 中含 `ok: true`（或有效 `uptimeMs` 与 `connectors`）。
 
 ---
 
@@ -48,13 +46,37 @@ curl -fsS http://127.0.0.1:7799/version
    curl -fsS "http://127.0.0.1:7799/agents?refresh=1"
    ```
    返回的 `agents` 数组中每项包含：
-   - `source`：客户端标识（如 `gemini-desktop`、`antigravity`、`kimi-desktop`、`deepseek-harness`、`codex`、`anthropic`、`cline`、`chatgpt-desktop`、`claude-desktop`、`cursor`、`ollama`）
+   - `source`：客户端标识
    - `installed`：`true` 表示本机已检测到该客户端
    - `enabled`：当前是否已绑定启用
 
 ---
 
-## 第三步：一键自动绑定已检测到的 AI 客户端
+## 第三步：全量 AI 客户端通道、探查与 Token 确认机制对照表
+
+> **实测状态说明**：
+> - **真机实测完备**：DeepSeek Harness、Kimi Desktop、Gemini / Antigravity、ChatGPT / Codex 已经在开发机完成全链路通道、探查与 Token 账本真机验证。
+> - **官方/社区协议适配**：Claude Desktop / Claude Code、Xiaomi MiMo Desktop / MiMo Code、智谱清言 / GLM / Z.ai、xAI Grok Bot / Grok Build、豆包（Doubao）、Cursor、Cline、Ollama 均已按官方落盘规范与进程特征完成通道、探测、网页扩展与单价适配；若用户本机安装在非默认目录，可通过 `path` 字段覆盖自动探测路径。
+
+| 客户端 | `source` 标识 | 探测路径（macOS / Windows） | 实时通道机制（`captureText: false`） | Token 消耗确认机制 |
+|---|---|---|---|---|
+| **DeepSeek Harness** *(真机验证)* | `deepseek-harness` | `~/.dsh`、`~/Library/Application Support/@deepseek-ai/dsh-desktop` | `session*.jsonl.zstd` 结构化截流 + 进程/CPU 兜底 | **L1 精确账单**：`assistant/message.data.usage` |
+| **Kimi Desktop** *(真机验证)* | `kimi-desktop` | `/Applications/Kimi.app`、`~/Library/Application Support/kimi-desktop/kimi-agent` / `%LOCALAPPDATA%\Kimi` | `kimi-agent` JSON 状态/上下文快照（开正文后追加 `wire.jsonl`） | **L1 精确账单**：`wire.jsonl` `usage.record`（无 wire 时回退快照估算） |
+| **Gemini 普通聊天** *(真机验证)* | `gemini-desktop` | `/Applications/Gemini.app`、`~/Library/Application Support/com.google.GeminiMacOS` | 主进程 CPU 活动度 + `ChatInfo2.store` 零正文元数据实时监听 | **L2 元数据逆向估算**：只读 `ZBYTESIZE` + 上下文模型（不解密正文） |
+| **Gemini Antigravity** *(真机验证)* | `antigravity` | `/Applications/Antigravity.app`、`~/.gemini/antigravity/brain` | 600ms 实时尾随 `transcript.jsonl` + 进程/CPU（与 `gemini-desktop` 解耦） | **L1 精确账单**：`PLANNER_RESPONSE` 原生 token 字段 |
+| **ChatGPT Desktop** *(真机验证)* | `chatgpt-desktop` | `/Applications/ChatGPT.app`、`~/Library/Application Support/OpenAI` / `%LOCALAPPDATA%\ChatGPT` | 进程守护 + CPU 活动度 + Browser Companion (`chatgpt.com`) | **L3 闭源端**：无本地明文账单，可配合 Browser Companion 或 MCP 上报 |
+| **Codex CLI** *(真机验证)* | `codex` | `~/.codex/logs_*.sqlite`、`~/.codex/sessions` | SQLite 仅元数据轮询（不读正文） | **L1 精确账单**：`sessions/**/*.jsonl` `token_count`（自动扣重 cached） |
+| **Claude Code** | `anthropic` | `~/.claude/projects` 与 `~/.config/claude/projects`（含 `subagents/`） | 结构化 JSONL 实时尾随（隐私模式仍发工具/精确 token/思考信号）+ Claude Hooks | **L1 精确账单**：`assistant.message.usage`（含 `requestId` 流式去重与子代理统计） |
+| **Claude Desktop** | `claude-desktop` | `/Applications/Claude.app`、`~/Library/Application Support/Claude(-3p)` / `%LOCALAPPDATA%\AnthropicClaude` & `%APPDATA%\Claude` | 进程守护 + CPU 活动度 + MCP Server (`claude_desktop_config.json`) + Browser Companion (`claude.ai`) | **L3 闭源端**：桌面端无本地明文账单；推荐一键写入 MCP Server 主动上报 |
+| **Xiaomi MiMo** | `mimo-desktop` | `/Applications/MiMo Desktop.app`、`~/Library/Application Support/mimocode`、`~/.mimocode` / `%APPDATA%\mimocode` | 进程守护 + CPU 活动度 + Browser Companion (`aistudio.xiaomimimo.com` / `mimo.xiaomimimo.com`)；开正文后可探针读取 `mimocode` 目录 | **L2 结构化/估算**：扫描 `mimocode` XDG 数据目录 JSONL/JSON（提取 OpenAI 兼容 `usage` 或逆向估算），内置 MiMo-V2.5/V2.6 参考单价 |
+| **智谱清言 / GLM** | `glm-desktop` | `/Applications/智谱清言.app`、`ChatGLM.app` / `%LOCALAPPDATA%\Programs\ChatGLM` | 进程守护 + CPU 活动度 + Browser Companion (`chatglm.cn` / `chat.z.ai`) | **L3 闭源端**：独立桌面/网页端无本地账单；若通过 Claude Code / Cline 接 GLM API，自动按 GLM 单价精确记账 |
+| **xAI Grok / Grok Build** | `grok-desktop` | `/Applications/Grok(.app\| Bot.app\| Build.app)`、`~/.grok/sessions`、`~/.grok/bin/grok` | `GrokBuildConnector` 实时尾随 `~/.grok/sessions/**/chat_history.jsonl` & `events.jsonl` + 进程/CPU + Browser Companion (`grok.com`) | **L1/L2 精确优先 + 逆向估算**：优先提取 `chat_history.jsonl` 显式 `usage`，缺失时结合 `summary.json` 上下文估算，内置 Grok 4 / 4.1 Fast / 4.3 单价 |
+| **豆包（Doubao）** | `doubao-desktop` | `/Applications/Doubao.app`、`~/Library/Application Support/Doubao` / `%LOCALAPPDATA%\Doubao(Work)` | 进程守护 + CPU 活动度 + Browser Companion (`www.doubao.com`) | **L3 闭源端**：独立桌面/网页端无本地账单；若在编码 Agent 中接入火山方舟 Doubao-Seed API，自动按 Doubao-Seed 单价记账 |
+| **Cursor / Cline / Ollama** | `cursor` / `cline` / `ollama` | Cursor.app / VS Code `saoudrizwan.claude-dev` / `~/.ollama` | Cursor 进程+MCP；Cline 结构化 `ui_messages.json`（隐私模式仍采精确 token）；Ollama `/api/ps` | Cline **L1 精确账单**；Ollama 本地模型 `$0`；Cursor 推荐配合 MCP / VS Code 扩展 |
+
+---
+
+## 第四步：一键自动绑定已检测到的 AI 客户端
 
 对 `agents` 列表中 `installed === true` 且尚未启用的客户端，逐个调用 `POST http://127.0.0.1:7799/agents` 启用（服务端会自动重建后台连接器，无需手动重启）：
 
@@ -67,18 +89,21 @@ curl -fsS -X POST http://127.0.0.1:7799/agents \
 ```
 
 ### 关键配置建议
-- **Gemini 与 Antigravity 双通道独立配置**：
-  - 若本机检测到 `gemini-desktop`（Gemini.app 普通聊天），启用 `gemini-desktop`（自动通过 CPU 活动度 + `ChatInfo2.store` 元数据实时记账）。
-  - 若本机同时检测到 `antigravity`（`~/.gemini/antigravity/brain` 或 Antigravity 应用），**一并启用 `antigravity`**（独立 600ms 实时监听与精确 Token 账单）。两条通道完全隔离、绝不双计。
+- **Gemini 与 Antigravity 双通道独立配置**：若同时检测到 `gemini-desktop` 与 `antigravity`，**两者一并启用**；两条通道完全隔离、绝不双计。
+- **非默认安装路径覆盖**：如果用户的客户端（如 `grok-desktop` 的 `GROK_HOME`、`mimo-desktop` 的 `mimocode` 数据目录、`anthropic` 的自定义配置目录）不在默认路径，可在同一 `POST /agents` 请求中附带 `"path":"/abs/path/to/sessions"` 覆盖探测目录。
 - **隐私开关 `captureText`**：
-  - 默认传 `false`（安全优先：只采集思考状态、工具活跃度与 Token 数值账单，不读取对话正文）。
-  - 如果用户在提问中明确表示「要显示思考文本 / 思考流回溯」，可将开源/本地落盘客户端（如 `antigravity`、`deepseek-harness`、`kimi-desktop`、`anthropic`、`cline`）设为 `captureText: true`。
+  - 默认传 `false`（安全优先：DeepSeek Harness、Antigravity、Claude Code、Grok Build、Cline 在 `captureText: false` 下仍能实时驱动壁纸并记录精确 Token 账单，不读取对话正文）。
+  - 仅在用户明确要求「显示思考文本 / 思考流回溯」时，对本地落盘客户端设为 `captureText: true`。
+- **网页版 AI 补充（MiMo / 智谱清言 / Z.ai / Grok / 豆包 / ChatGPT / Gemini / Claude / DeepSeek / Kimi）**：
+  - 若用户主要在浏览器使用网页版 AI，提示用户在控制台「系统 · 集成」加载内置的 **Browser Companion（Chrome / Edge MV3 扩展）** 并复制只写配对令牌即可无感联动。
+- **进阶 MCP / Hooks 联动**：
+  - 可调用 `GET http://127.0.0.1:7799/tools/config` 查看 Thinking Desktop Tools 配置状态；支持一键写入 **Antigravity / Claude Desktop / Cursor MCP** 与 **Claude Code Hooks**（注：Grok Build CLI 会自动兼容读取 `~/.claude.json` 与 `.cursor/mcp.json` 中的 MCP Server）。
 
 ---
 
-## 第四步：立即同步近 7 日 Token 用量账本 & 按需设置模式
+## 第五步：立即同步近 7 日 Token 用量账本 & 按需设置模式
 
-1. **一键逆向同步近 7 日 Token 账本**（让用户打开控制台就能直接看到本周和今日消耗）：
+1. **一键逆向同步近 7 日 Token 账本**（让用户打开控制台即可看到今日 / 本周 / 近 7 日消耗与按客户端明细）：
    ```bash
    curl -fsS -X POST http://127.0.0.1:7799/stats/analyze \
      -H "Content-Type: application/json" \
@@ -86,8 +111,8 @@ curl -fsS -X POST http://127.0.0.1:7799/agents \
      -d '{"scope":"bound","days":7,"sync":true}'
    ```
 
-2. **按用户偏好可选配置（如用户未提则保持默认，不必强改）**：
-   - **切换结算币种（如用户用人民币 `CNY` ¥ 或美元 `USD` `$`）**：
+2. **按用户偏好可选配置（用户未提则保持默认）**：
+   - **切换结算币种（人民币 `CNY` ¥ 或美元 `USD` `$`）**：
      ```bash
      curl -fsS -X POST http://127.0.0.1:7799/stats/pricing \
        -H "Content-Type: application/json" \
@@ -101,19 +126,16 @@ curl -fsS -X POST http://127.0.0.1:7799/agents \
        -H "x-td-token: $TOKEN" \
        -d '{"enabled":false}'
      ```
-   - **进阶 MCP / Hooks 联动（可选）**：
-     可通过 `GET http://127.0.0.1:7799/tools/config` 查看 Thinking Desktop Tools（MCP Server / Claude Code Hooks / 浏览器扩展）的接入方式，按需由用户在控制台「系统 · 集成」一键写入。
 
 ---
 
-## 第五步：打开控制台并向用户交付配置摘要
+## 第六步：打开控制台并向用户交付配置摘要
 
-1. 控制台地址：`http://127.0.0.1:7799/console`（安装脚本通常会自动弹出；如未弹出可提示用户直接打开）。
-2. 软件首次打开时会自动展示内置「使用指南」弹窗，用户浏览完毕可勾选「下次更新前不再弹出」，日后也可随时在「系统 · 集成」重新查看。
-3. **完成后向用户简明汇报**：
+1. 控制台地址：`http://127.0.0.1:7799/console`。
+2. **完成后向用户简明汇报**：
    - 当前安装版本号与服务健康状态；
-   - 本机自动检测到并已启用的 AI 客户端清单（注明默认仅采集状态与 Token 计量，如需在壁纸上显示思考正文可在「通道 · 客户端」勾选「正文」）；
-   - 今日 / 本周 Token 账本同步概况；
+   - 本机自动检测到并已启用的 AI 客户端清单（注明默认仅采集状态与 Token 计量；若检测到纯闭源桌面端如豆包 / 智谱清言 / ChatGPT / Claude Desktop，顺便提示可搭配 Browser Companion 扩展或 MCP Server 补齐网页端与精确用量）；
+   - 今日 / 本周 Token 账本同步概况（注明哪些为精确账单 L1、哪些为元数据/上下文估算 L2）；
    - 控制台直达链接 `http://127.0.0.1:7799/console`。
 
 ---
@@ -122,6 +144,6 @@ curl -fsS -X POST http://127.0.0.1:7799/agents \
 
 1. Run the official OS installer (`install-online.sh` on macOS / `install-online.ps1` on Windows) and verify `GET http://127.0.0.1:7799/health`.
 2. Read the local token from `data/.token` (never print it) and call `GET http://127.0.0.1:7799/agents?refresh=1`.
-3. For each detected client with `installed: true`, enable it via `POST http://127.0.0.1:7799/agents` (`x-td-token` header) with `{"source":"<id>","enabled":true,"captureText":false}` (enable both `gemini-desktop` and `antigravity` if both are present; set `captureText: true` only if the user explicitly requested thought text).
-4. Sync the 7-day Token Ledger via `POST http://127.0.0.1:7799/stats/analyze` with `{"scope":"bound","days":7,"sync":true}`.
-5. Optionally adjust currency (`POST /stats/pricing`) or wallpaper eco mode (`POST /wallpaper`) if requested, then summarize the active setup and share `http://127.0.0.1:7799/console`.
+3. Built-in preset sources include verified channels (`deepseek-harness`, `kimi-desktop`, `gemini-desktop`, `antigravity`, `chatgpt-desktop`, `codex`) and spec-adapted channels (`anthropic`, `claude-desktop`, `mimo-desktop`, `glm-desktop`, `grok-desktop`, `doubao-desktop`, `cursor`, `cline`, `ollama`).
+4. For each detected client with `installed: true`, enable it via `POST http://127.0.0.1:7799/agents` (`x-td-token` header) with `{"source":"<id>","enabled":true,"captureText":false}` (add `"path"` if sessions live in a non-default directory; set `captureText: true` only when the user explicitly requests thought text).
+5. Sync the 7-day Token Ledger via `POST http://127.0.0.1:7799/stats/analyze` with `{"scope":"bound","days":7,"sync":true}`, optionally mention Browser Companion (supports ChatGPT, Gemini, Claude, DeepSeek, Kimi, MiMo, GLM/Z.ai, Grok, Doubao, Perplexity) for web-only clients, and share `http://127.0.0.1:7799/console`.

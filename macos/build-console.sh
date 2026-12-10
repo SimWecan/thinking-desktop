@@ -11,7 +11,7 @@ if [ -x "$BIN" ] && [ "$BIN" -nt "$SRC" ]; then
   echo "console 宿主已是最新（跳过重编译）: $BIN"
 else
   echo "编译 console 宿主…"
-  swiftc -O "$SRC" -o "$BIN"
+  swiftc -O -module-cache-path /tmp/swift-module-cache "$SRC" -o "$BIN"
 fi
 cp "$ROOT/macos/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp "$ROOT/macos/console/Info.plist" "$APP/Contents/Info.plist"

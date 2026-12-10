@@ -7,10 +7,15 @@ const SOURCE_COLORS = {
   "deepseek-harness": "#1E3A8A",  // 深蓝
   "kimi-desktop": "#FFFFFF",      // 白
   "gemini-desktop": "#7C6BF2",    // 蓝紫
+  "antigravity": "#4F8EF7",       // 天蓝
   "chatgpt-desktop": "#8B5CF6",   // 紫
   "codex": "#8B5CF6",             // 紫
   "claude-desktop": "#D97757",
   "anthropic": "#D97757",
+  "mimo-desktop": "#FF6900",      // 小米橙
+  "glm-desktop": "#3B82F6",       // 智谱蓝
+  "grok-desktop": "#E5E7EB",      // 银白
+  "doubao-desktop": "#22D3EE",    // 豆包青
   "cursor": "#38BDF8",
   "cline": "#10B981",
   "ollama": "#F59E0B",
@@ -20,9 +25,14 @@ const SRC_LABEL = {
   "kimi-desktop": "Kimi",
   codex: "Codex",
   "gemini-desktop": "Gemini",
+  "antigravity": "AG",
   "chatgpt-desktop": "GPT",
   "claude-desktop": "Claude",
   "anthropic": "ClaudeCode",
+  "mimo-desktop": "MiMo",
+  "glm-desktop": "GLM",
+  "grok-desktop": "Grok",
+  "doubao-desktop": "豆包",
   "cursor": "Cursor",
   "cline": "Cline",
   "ollama": "Ollama",

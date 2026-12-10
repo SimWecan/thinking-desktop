@@ -21,6 +21,7 @@ import { FolderProbeConnector } from "../connectors/folder-probe.mjs";
 import { ClaudeCodeConnector } from "../connectors/claude-code.mjs";
 import { AntigravityConnector } from "../connectors/antigravity.mjs";
 import { GeminiChatStoreConnector } from "../connectors/gemini-chat-store.mjs";
+import { GrokBuildConnector } from "../connectors/grok-build.mjs";
 import { ClineConnector } from "../connectors/cline.mjs";
 import { OllamaConnector } from "../connectors/ollama.mjs";
 import { summarizeDshLine, clearDshContext } from "../connectors/dsh-session.mjs";
@@ -191,7 +192,8 @@ function assembleGemini(out, { bindings } = {}) {
   out.push(new GeminiChatStoreConnector({
     source: "gemini-desktop",
     dir: chatStoreDir,
-    pollMs: 2500,
+    tasksDir: join(HOME, ".gemini", "tasks"),
+    pollMs: 1500,
   }));
   out.push(new ProcessWatchConnector({ source: "gemini-desktop", processName: "Gemini" }));
   out.push(new ProcessActivityConnector({
@@ -240,11 +242,69 @@ function assembleClaudeDesktop(out) {
 
 function assembleAnthropic(out, { bindings } = {}) {
   const custom = String(bindings?.anthropic?.path || "").trim();
-  const dir = custom || join(HOME, ".claude", "projects");
-  if (bindings?.anthropic?.captureText === true && has(dir)) {
-    out.push(new ClaudeCodeConnector({ dir }));
-  }
+  const dirs = custom ? [custom] : [
+    join(HOME, ".claude", "projects"),
+    join(HOME, ".config", "claude", "projects"),
+  ];
+  // 无论是否开启正文采集均挂载结构化连接器：captureText=false 时仅发工具/精确 token/非正文思考信号
+  out.push(new ClaudeCodeConnector({
+    dirs,
+    captureText: bindings?.anthropic?.captureText === true,
+  }));
   out.push(new ProcessWatchConnector({ source: "anthropic", processName: "claude" }));
+}
+
+// Xiaomi MiMo Desktop + MiMo Code（引擎数据默认落盘于 Application Support/mimocode 或 ~/.mimocode）
+function assembleMiMo(out, { bindings } = {}) {
+  const custom = String(bindings?.["mimo-desktop"]?.path || "").trim();
+  const captureText = bindings?.["mimo-desktop"]?.captureText === true;
+  const probeDir = custom || (has(join(APP_SUPPORT, "mimocode")) ? join(APP_SUPPORT, "mimocode") : join(HOME, ".mimocode"));
+  if (captureText && has(probeDir)) {
+    out.push(new FolderProbeConnector({ source: "mimo-desktop", dir: probeDir }));
+  }
+  out.push(new ProcessWatchConnector({ source: "mimo-desktop", processName: ["MiMo Desktop", "Xiaomi MiMo Desktop", "mimocode"] }));
+  out.push(new ProcessActivityConnector({
+    source: "mimo-desktop",
+    match: IS_WIN ? /(?:MiMo.*Desktop|mimocode)\.exe/i : /(?:\/MiMo Desktop\.app\/|\/Xiaomi MiMo Desktop\.app\/|\/mimocode\b)/i,
+    cpuThreshold: 8,
+  }));
+}
+
+// 智谱清言 / GLM（桌面端进程守护 + CPU 活动度；网页端 chatglm.cn / chat.z.ai 走 Browser Companion）
+function assembleGlm(out) {
+  out.push(new ProcessWatchConnector({ source: "glm-desktop", processName: ["智谱清言", "ChatGLM"] }));
+  out.push(new ProcessActivityConnector({
+    source: "glm-desktop",
+    match: IS_WIN ? /(?:ChatGLM|智谱清言)\.exe/i : /(?:\/智谱清言\.app\/|\/ChatGLM\.app\/)/i,
+    cpuThreshold: 8,
+  }));
+}
+
+// xAI Grok（Grok Build CLI/Desktop 结构化 JSONL 通道 + Grok Bot/Build 进程与 CPU 兜底）
+function assembleGrok(out, { bindings } = {}) {
+  const custom = String(bindings?.["grok-desktop"]?.path || "").trim();
+  const sessionsDir = custom || join(HOME, ".grok", "sessions");
+  out.push(new GrokBuildConnector({
+    source: "grok-desktop",
+    dir: sessionsDir,
+    captureText: bindings?.["grok-desktop"]?.captureText === true,
+  }));
+  out.push(new ProcessWatchConnector({ source: "grok-desktop", processName: ["Grok", "Grok Bot", "Grok Build", "GrokBuild", "grok"] }));
+  out.push(new ProcessActivityConnector({
+    source: "grok-desktop",
+    match: IS_WIN ? /Grok(?:\s*Bot|\s*Build)?\.exe/i : /\/Grok(?:\s*Bot|\s*Build|Build)?\.app\//i,
+    cpuThreshold: 8,
+  }));
+}
+
+// 字节跳动豆包 / 豆包工作桌面端（进程守护 + CPU 活动度；网页端 doubao.com 走 Browser Companion）
+function assembleDoubao(out) {
+  out.push(new ProcessWatchConnector({ source: "doubao-desktop", processName: ["Doubao", "豆包", "DoubaoWork"] }));
+  out.push(new ProcessActivityConnector({
+    source: "doubao-desktop",
+    match: IS_WIN ? /Doubao(?:Work)?\.exe/i : /\/(?:Doubao|豆包)\.app\//i,
+    cpuThreshold: 8,
+  }));
 }
 
 function assembleCursor(out) {
@@ -259,9 +319,10 @@ function assembleCline(out, { bindings } = {}) {
     join(APP_SUPPORT, "Cursor", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks"),
     join(APP_SUPPORT, "Code", "User", "globalStorage", "rooveterinaryinc.roo-cline", "tasks"),
   ];
-  if (bindings?.cline?.captureText === true) {
-    out.push(new ClineConnector({ dirs }));
-  }
+  out.push(new ClineConnector({
+    dirs,
+    captureText: bindings?.cline?.captureText === true,
+  }));
 }
 
 function assembleOllama(out, { bindings } = {}) {
@@ -295,6 +356,10 @@ const ASSEMBLERS = [
   ["chatgpt-desktop", assembleChatGPT],
   ["claude-desktop", assembleClaudeDesktop],
   ["anthropic", assembleAnthropic],
+  ["mimo-desktop", assembleMiMo],
+  ["glm-desktop", assembleGlm],
+  ["grok-desktop", assembleGrok],
+  ["doubao-desktop", assembleDoubao],
   ["cursor", assembleCursor],
   ["cline", assembleCline],
   ["ollama", assembleOllama],

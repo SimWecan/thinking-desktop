@@ -32,6 +32,16 @@ export const DEFAULT_PRICING = [
   { match: /kimi|moonshot|k[23]d/i, input: 0.60, cacheRead: 0.15, output: 2.50, currency: "USD" },
   { match: /gemini.*flash/i, input: 0.30, cacheRead: 0.075, output: 2.50, currency: "USD" },
   { match: /gemini|antigravity/i, input: 1.25, cacheRead: 0.31, output: 5.0, currency: "USD" },
+  { match: /mimo.*flash/i, input: 0.40, cacheRead: 0.10, output: 2.00, currency: "USD" },
+  { match: /mimo/i, input: 1.00, cacheRead: 0.20, output: 3.00, currency: "USD" },
+  { match: /glm.*(?:flash|air)/i, input: 0.11, cacheRead: 0.02, output: 0.28, currency: "USD" },
+  { match: /glm|chatglm|z\.ai/i, input: 0.60, cacheRead: 0.15, output: 2.20, currency: "USD" },
+  { match: /grok.*(?:fast|mini)/i, input: 0.20, cacheRead: 0.02, output: 0.50, currency: "USD" },
+  { match: /grok-4\.3/i, input: 1.25, cacheRead: 0.20, output: 2.50, currency: "USD" },
+  { match: /grok/i, input: 3.00, cacheRead: 0.30, output: 15.00, currency: "USD" },
+  { match: /doubao.*code/i, input: 0.17, cacheRead: 0.03, output: 1.10, currency: "USD" },
+  { match: /doubao.*(?:turbo|lite|flash)/i, input: 0.41, cacheRead: 0.08, output: 2.07, currency: "USD" },
+  { match: /doubao/i, input: 0.83, cacheRead: 0.17, output: 4.14, currency: "USD" },
   { match: /gpt-5|gpt|codex|o[134]/i, input: 2.50, cacheRead: 1.25, output: 10.0, currency: "USD" },
 ];
 const FALLBACK_RATE = { input: 1.0, cacheRead: 0.25, output: 4.0, currency: "USD" };

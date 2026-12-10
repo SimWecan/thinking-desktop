@@ -1,4 +1,4 @@
-/** routes/stats.mjs — 今日统计导出/导入 + 客户端输出文件逆向 Token 用量分析（今日/本周/近7日）+ 历史账本 */
+/** routes/stats.mjs — 今日统计导出/导入 + 客户端输出文件逆向 Token 用量分析（今日/本周/近7日/本月）+ 热力图历史账本 */
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,7 +11,7 @@ import {
   currencySymbol,
   normalizePricingConfig,
 } from "../pricing.mjs";
-import { recentDateKeys, weekStartDayKey, aggregateDaySummaries } from "../usage-analyzer.mjs";
+import { recentDateKeys, weekStartDayKey, monthDateKeys, localDayKey, aggregateDaySummaries } from "../usage-analyzer.mjs";
 
 function loadDayStatsFile(root, date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return null;
@@ -92,13 +92,15 @@ export function register(router, ctx) {
     const clients = [];
     const agentList = agents?.agents ? agents.agents(store.sourceStats, Date.now(), {}, store.isBusy) : [];
 
-    // 优先列出所有已启用/已连接的 AI 客户端
+    // 优先列出所有已启用/已连接/自定义的 AI 客户端
     for (const a of agentList) {
       if (!a?.source) continue;
-      if (!a.enabled && !a.connected && !cfg.rates[a.source]) continue;
+      if (!a.enabled && !a.connected && !a.custom && !cfg.rates[a.source]) continue;
       seen.add(a.source);
-      const def = defaultRateFor("", a.source);
-      const eff = rateFor("", a.source, cfg);
+      const def = defaultRateFor(a.name || "", a.source);
+      const eff = cfg.rates[a.source]
+        ? { ...cfg.rates[a.source], isCustom: true }
+        : { ...def, isCustom: false };
       clients.push({
         source: a.source,
         name: a.name || a.source,
@@ -179,40 +181,66 @@ export function register(router, ctx) {
     };
   }
 
-  function computeWindow({ days = 7, scope = "bound", refresh = false, sync = false } = {}) {
+  function computeWindow({ days = 7, scope = "bound", refresh = false, sync = false, includeMonth = false, month = "" } = {}) {
     const { today, map } = loadAllStatsMap();
     const liveUsageByDate = {};
     for (const [d, doc] of map.entries()) liveUsageByDate[d] = doc?.usage || {};
+    const normScope = scope === "all" ? "all" : "bound";
+    const wantMonth = !!includeMonth || /^\d{4}-\d{2}$/.test(String(month || "").trim());
 
     let result;
     if (usageAnalyzer?.analyzeWindow) {
-      result = usageAnalyzer.analyzeWindow({ days, scope, refresh, liveUsageByDate });
+      result = usageAnalyzer.analyzeWindow({ days, scope: normScope, refresh, liveUsageByDate, includeMonth: wantMonth, month });
     } else {
       const custom = loadCustomPricing(root);
       const dates = recentDateKeys(days);
       const weekStart = weekStartDayKey();
+      const todayKey = localDayKey();
       const dayItems = dates.map((d) => ({
         date: d,
         ...summarizeUsage(liveUsageByDate[d] || {}, custom),
       }));
       const weekItems = dayItems.filter((x) => x.date >= weekStart);
       result = {
-        scope: scope === "all" ? "all" : "bound",
+        scope: normScope,
         days: dayItems,
         today: dayItems[dayItems.length - 1],
         week: aggregateDaySummaries(weekItems, custom),
         summary7d: aggregateDaySummaries(dayItems, custom),
       };
+      if (wantMonth) {
+        const { monthKey, dates: mDates } = monthDateKeys(month);
+        const monthDays = mDates.map((d) => ({
+          date: d,
+          scope: normScope,
+          future: d > todayKey,
+          ...summarizeUsage(d <= todayKey ? (liveUsageByDate[d] || {}) : {}, custom),
+        }));
+        const activeMonth = monthDays.filter((x) => !x.future);
+        const monthAgg = aggregateDaySummaries(activeMonth, custom);
+        result.monthKey = monthKey;
+        result.month = {
+          ...monthAgg,
+          monthKey,
+          startDate: monthAgg.startDate || mDates[0] || "",
+          endDate: monthAgg.endDate || mDates[mDates.length - 1] || "",
+        };
+        result.monthDays = monthDays;
+      }
     }
 
     const enrichedDays = result.days.map((d) => ({
       ...d,
       totalEvents: Number(map.get(d.date)?.totalEvents) || 0,
     }));
+    const enrichedMonthDays = Array.isArray(result.monthDays)
+      ? result.monthDays.map((d) => ({ ...d, totalEvents: Number(map.get(d.date)?.totalEvents) || 0 }))
+      : undefined;
     const syncedDates = (sync && !usageAnalyzer?.connectorsOff) ? syncStatsLedger(root, enrichedDays) : [];
     return {
       ...result,
       days: enrichedDays,
+      ...(enrichedMonthDays ? { monthDays: enrichedMonthDays } : {}),
       today: enrichedDays[enrichedDays.length - 1] || result.today,
       syncedDates,
     };
@@ -235,9 +263,11 @@ export function register(router, ctx) {
   router.add("POST", "/stats/analyze", async ({ res, readJson }) => {
     const body = (await readJson()) || {};
     const scope = body.scope === "all" ? "all" : "bound";
-    const days = Math.min(30, Math.max(1, parseInt(body.days || "7", 10) || 7));
+    const days = Math.min(31, Math.max(1, parseInt(body.days || "7", 10) || 7));
     const sync = body.sync !== false;
-    const win = computeWindow({ days, scope, refresh: true, sync });
+    const includeMonth = body.includeMonth === true || body.includeMonth === 1 || body.includeMonth === "1";
+    const month = typeof body.month === "string" ? body.month.trim() : "";
+    const win = computeWindow({ days, scope, refresh: true, sync, includeMonth, month });
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify({ ok: true, ...win.today, ...win }));
   });
@@ -275,10 +305,12 @@ export function register(router, ctx) {
   });
 
   router.add("GET", "/stats/history", ({ res, query }) => {
-    const days = Math.min(30, Math.max(1, parseInt(query.get("days") || "7", 10) || 7));
+    const days = Math.min(31, Math.max(1, parseInt(query.get("days") || "7", 10) || 7));
     const scope = query.get("scope") === "all" ? "all" : "bound";
     const refresh = query.get("refresh") === "1" || query.get("refresh") === "true";
-    const win = computeWindow({ days, scope, refresh, sync: false });
+    const includeMonth = query.get("includeMonth") === "1" || query.get("includeMonth") === "true";
+    const month = query.get("month") || "";
+    const win = computeWindow({ days, scope, refresh, sync: false, includeMonth, month });
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify(win));
   });

@@ -116,7 +116,7 @@
 
   <section class="hero">
     <h1 data-i18n-html="heroTitle">把一句话交给 AI，<b>装好壁纸</b>。</h1>
-    <p data-i18n="heroSub">复制下面的指令，粘贴到任意 AI 桌面端会话（DSH / Kimi / ChatGPT / Claude / Gemini…）。它会下载对应系统的 Thinking Desktop、检索本机已安装的 AI 客户端、一键绑定并启动，最后弹出控制台。你不用敲命令，也不用改配置。</p>
+    <p data-i18n="heroSub">复制下面的指令，粘贴到任意 AI 桌面端或终端 Agent 会话（DSH / Kimi / ChatGPT / Claude / Gemini / MiMo / 智谱 GLM / Grok / 豆包…）。它会下载对应系统的 Thinking Desktop、按 AI_SETUP.md 探测并安全绑定本机已安装的 AI 客户端、同步 7 日 Token 账本并启动控制台。你不用敲命令，也不用改配置。</p>
     <div class="meta">
       <span class="pill">macOS 13+ · Windows 10/11</span>
       <span class="pill" data-i18n="pillNoSudo">用户级安装 · 无需管理员</span>
@@ -195,7 +195,7 @@ const TXT = {
   zh: {
     brandTail: "· 下载 / 安装",
     heroTitle: "把一句话交给 AI，<b>装好壁纸</b>。",
-    heroSub: "复制下面的指令，粘贴到任意 AI 桌面端会话（DSH / Kimi / ChatGPT / Claude / Gemini…）。它会下载对应系统的 Thinking Desktop、检索本机已安装的 AI 客户端、一键绑定并启动，最后弹出控制台。你不用敲命令，也不用改配置。",
+    heroSub: "复制下面的指令，粘贴到任意 AI 桌面端或终端 Agent 会话（DSH / Kimi / ChatGPT / Claude / Gemini / MiMo / 智谱 GLM / Grok / 豆包…）。它会下载对应系统的 Thinking Desktop、按 AI_SETUP.md 探测并安全绑定本机已安装的 AI 客户端、同步 7 日 Token 账本并启动控制台。你不用敲命令，也不用改配置。",
     pillNoSudo: "用户级安装 · 无需管理员",
     pillLocal: "只监听 127.0.0.1",
     promptHead: "复制给 AI 的指令",
@@ -203,13 +203,13 @@ const TXT = {
     manualHead: "或者自己执行（终端 / PowerShell）",
     howTitle: "AI 会替你做什么",
     s1: "01 · 下载", s1d: "按系统取安装包：macOS 用便携 tar.gz（无需 sudo），Windows 用 zip。",
-    s2: "02 · 检索", s2d: "安装后读取本机探测结果，找出已安装的 AI 桌面端与可用通道。",
-    s3: "03 · 绑定", s3d: "把检索到的客户端逐个绑定到壁纸，切到综合形态。",
+    s2: "02 · 检索", s2d: "按 AI_SETUP.md 探测本机已装 AI 客户端（含 DeepSeek / Kimi / Gemini / ChatGPT / Claude / MiMo / GLM / Grok / 豆包等）。",
+    s3: "03 · 绑定", s3d: "以隐私默认（captureText: false）安全绑定已装客户端并同步近 7 日 Token 账本。",
     s4: "04 · 启动", s4d: "注册登录自启、启动服务与壁纸，并弹出控制台。",
     notesTitle: "安装前后",
     n1: "需要 <code>Node.js 20+</code>（脚本会自动用 Homebrew / winget 安装；也可先自行安装）。",
     n2: "Windows 壁纸宿主需要 <code>.NET 8 SDK</code> 与 <code>WebView2 Runtime</code>；脚本会尝试补齐（系统组件可能弹 UAC）。",
-    n3: "首次显示壁纸后，在「系统设置 → 隐私与安全性 → 辅助功能」授权 <code>Thinking Desktop Wallpaper</code>，Gemini / ChatGPT 才能读到文本。",
+    n3: "首次显示壁纸后，在「系统设置 → 隐私与安全性 → 辅助功能」授权 <code>Thinking Desktop Wallpaper</code>，闭源桌面端才可读屏；网页端 AI 可搭配 Browser Companion 扩展。",
     n4: "安装包会校验 <code>sha256</code>；服务只监听 <code>127.0.0.1</code>，写接口要本机令牌。",
     n5: "重复运行是安全的：已安装则跳过下载，只重新检索并绑定客户端。",
     n6: "不想让 AI 代劳？用下面的安装包手动装：macOS 双击 <code>.pkg</code>，Windows 解压后跑 <code>win\\install.ps1</code>。",
@@ -220,15 +220,15 @@ const TXT = {
     promptAsk: "请先判断我的操作系统，然后只执行对应的一条命令（不要做其它修改）：",
     promptMac: "macOS：",
     promptWin: "Windows（PowerShell）：",
-    promptAfter: "脚本会自动：下载安装 → 检索本机已安装的 AI 客户端并绑定 → 启动服务 → 打开控制台。",
+    promptAfter: "安装完成后，请阅读安装目录下的 AI_SETUP.md，调用 http://127.0.0.1:7799/agents?refresh=1 安全绑定已检测到的 AI 客户端（默认 captureText: false，不要打印本机令牌），再调用 /stats/analyze 同步近 7 日 Token 账本。",
     promptFallback: "如果你不能执行终端命令，请把对应系统的那条命令原样发给我，我自己执行。",
-    promptReport: "完成后请告诉我：检测到哪些 AI 客户端、服务是否正常、控制台地址。",
+    promptReport: "完成后请告诉我：检测到并启用了哪些 AI 客户端、近 7 日 Token 账本概况、服务是否正常、控制台地址。",
     baseHint: "安装脚本与安装包都在：{base}（自托管时把页面顶部的 ASSET_BASE 改成你的下载目录）。",
   },
   en: {
     brandTail: "· DOWNLOAD / INSTALL",
     heroTitle: "Hand one line to your AI.<br><b>Get the wallpaper.</b>",
-    heroSub: "Copy the prompt below into any AI desktop app (DSH / Kimi / ChatGPT / Claude / Gemini…). It downloads Thinking Desktop for your OS, detects the AI clients installed on this machine, binds them, starts the service and opens the console. No commands, no config editing.",
+    heroSub: "Copy the prompt below into any AI desktop app or CLI agent (DSH / Kimi / ChatGPT / Claude / Gemini / MiMo / GLM / Grok / Doubao…). It downloads Thinking Desktop for your OS, detects and safely binds installed AI clients per AI_SETUP.md, syncs the 7-day Token Ledger, and opens the console.",
     pillNoSudo: "User-level install · no admin",
     pillLocal: "Listens on 127.0.0.1 only",
     promptHead: "PROMPT FOR YOUR AI",
@@ -236,13 +236,13 @@ const TXT = {
     manualHead: "OR RUN IT YOURSELF (TERMINAL / POWERSHELL)",
     howTitle: "WHAT THE AI DOES",
     s1: "01 · Download", s1d: "Picks the artifact for your OS: portable tar.gz on macOS (no sudo), zip on Windows.",
-    s2: "02 · Detect", s2d: "Reads the local probe results and finds installed AI clients and their channels.",
-    s3: "03 · Bind", s3d: "Enables every detected client and switches the wallpaper to the combined form.",
+    s2: "02 · Detect", s2d: "Probes installed AI clients (DeepSeek, Kimi, Gemini, ChatGPT, Claude, MiMo, GLM, Grok, Doubao, and more).",
+    s3: "03 · Bind", s3d: "Safely enables detected clients with captureText: false and syncs the 7-day Token Ledger.",
     s4: "04 · Launch", s4d: "Registers login autostart, starts the service + wallpaper, opens the console.",
     notesTitle: "BEFORE / AFTER",
     n1: "Requires <code>Node.js 20+</code> (the script installs it via Homebrew / winget if needed).",
     n2: "The Windows wallpaper host needs <code>.NET 8 SDK</code> and <code>WebView2 Runtime</code>; the script tries to add them (may trigger UAC).",
-    n3: "After the first wallpaper launch, allow <code>Thinking Desktop Wallpaper</code> in System Settings → Privacy & Security → Accessibility so Gemini / ChatGPT can contribute text.",
+    n3: "After launch, allow <code>Thinking Desktop Wallpaper</code> in Accessibility if you want AX text for closed-source apps, or install the Browser Companion extension for web AI clients.",
     n4: "Downloads are verified with <code>sha256</code>; the service listens on <code>127.0.0.1</code> and mutations require a local token.",
     n5: "Re-running is safe: if it is already installed, it skips the download and only re-detects and rebinds clients.",
     n6: "Prefer manual? Use the packages below: double-click the <code>.pkg</code> on macOS, or run <code>win\\install.ps1</code> on Windows.",
@@ -253,9 +253,9 @@ const TXT = {
     promptAsk: "First determine my operating system, then run only the matching command (change nothing else):",
     promptMac: "macOS:",
     promptWin: "Windows (PowerShell):",
-    promptAfter: "The script will download and install, detect and bind the AI clients installed on this machine, start the service, and open the console.",
+    promptAfter: "After installation, follow AI_SETUP.md in the install folder to detect and enable installed AI clients via http://127.0.0.1:7799/agents?refresh=1 (keep captureText: false, never print the local token) and sync the 7-day Token Ledger via /stats/analyze.",
     promptFallback: "If you cannot run terminal commands, send me the matching command and I will run it myself.",
-    promptReport: "When done, tell me which AI clients were detected, whether the service is healthy, and the console URL.",
+    promptReport: "When done, tell me which AI clients were detected and bound, the 7-day Token Ledger summary, service health, and the console URL.",
     baseHint: "Installer + packages are served from: {base} (for self-hosting, change ASSET_BASE at the top of this page).",
   },
 };

@@ -22,12 +22,15 @@ export function register(router, ctx) {
       const source = agents.registerPluginSource(m.source, { name: m.name, color: m.color });
       if (!source) { res.writeHead(400).end("invalid source"); return; }
       ctx.refreshConnectors?.();
+      ctx.usageAnalyzer?.clearCache?.();
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ source, agents: agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy) }));
       return;
     }
     if (m.action === "create") {
       const source = agents.createCustom({ name: m.name, color: m.color, path: m.path });
+      ctx.refreshConnectors?.();
+      ctx.usageAnalyzer?.clearCache?.();
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ source, agents: agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy) }));
       return;
@@ -40,14 +43,18 @@ export function register(router, ctx) {
           try { unlinkSync(join(ctx.root, "data", "icons", "custom", `${m.source}.${ext}`)); } catch { /* 不存在 */ }
         }
         ctx.refreshConnectors?.();
+        ctx.usageAnalyzer?.clearCache?.();
       }
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ agents: agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy) }));
       return;
     }
     agents.update(m.source, m, collectPresence(ctx.connectors));
-    // 绑定/正文采集是采集许可：改动后立即关闭/重建后台计时器，不能只影响前端展示。
-    if (m.enabled !== undefined || m.captureText !== undefined || m.path !== undefined) ctx.refreshConnectors?.();
+    // 绑定/正文采集是采集许可：改动后立即关闭/重建后台计时器，并失效用量扫描缓存。
+    if (m.enabled !== undefined || m.captureText !== undefined || m.path !== undefined) {
+      ctx.refreshConnectors?.();
+      ctx.usageAnalyzer?.clearCache?.();
+    }
     const list = agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy);
     // 自定义路径当场校验：不存在时给控制台一个明确提示（仍会保存，方便先填后建）
     const pathOk = typeof m.path !== "string" || !m.path.trim() || existsSync(m.path.trim());

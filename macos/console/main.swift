@@ -139,7 +139,7 @@ window.center()
 window.delegate = winDelegate
 
 let cfg = WKWebViewConfiguration()
-cfg.applicationNameForUserAgent = "ThinkingDesktopConsole/261209"
+cfg.applicationNameForUserAgent = "ThinkingDesktopConsole/261210"
 let wv = WKWebView(frame: rect, configuration: cfg)
 wv.autoresizingMask = [.width, .height]
 wv.navigationDelegate = ConsoleNav.shared

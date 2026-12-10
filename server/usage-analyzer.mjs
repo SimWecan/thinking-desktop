@@ -72,9 +72,40 @@ export function weekStartDayKey(ts = Date.now()) {
   return localDayKey(d.getTime());
 }
 
+/** 本地时区本月 1 号的日期键 YYYY-MM-01 */
+export function monthStartDayKey(ts = Date.now()) {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-01`;
+}
+
+/** 生成指定自然月（YYYY-MM，默认当前月）的完整本地日期数组（升序） */
+export function monthDateKeys(ym = "", now = Date.now()) {
+  const base = new Date(now);
+  let year = base.getFullYear();
+  let month = base.getMonth() + 1;
+  const m = String(ym || "").trim().match(/^(\d{4})-(\d{2})$/);
+  if (m) {
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    if (y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12) {
+      year = y;
+      month = mo;
+    }
+  }
+  const p = (n) => String(n).padStart(2, "0");
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const monthKey = `${year}-${p(month)}`;
+  const dates = [];
+  for (let day = 1; day <= daysInMonth; day++) {
+    dates.push(`${monthKey}-${p(day)}`);
+  }
+  return { monthKey, dates };
+}
+
 /** 生成截至今天的连续 N 天本地日期数组（升序） */
 export function recentDateKeys(days = 7, now = Date.now()) {
-  const n = Math.min(30, Math.max(1, Number(days) || 7));
+  const n = Math.min(31, Math.max(1, Number(days) || 7));
   const base = new Date(now);
   base.setHours(12, 0, 0, 0); // 用正午避免夏令时 23h/25h 偏移
   const out = [];
@@ -571,12 +602,14 @@ export function parseGeminiChatStore(dbPath, range) {
       // 判定该轮模型回复的有效时间戳与是否为“历史缓存种子”
       let effTs = m.rawTs;
       let hydratedContextOnly = false;
-      if (chatUpdatedMs > 0 && m.rawTs > chatUpdatedMs + 120_000) {
-        // 缓存写入时间晚于会话服务器最后更新时间 > 2 分钟：说明打开了历史旧会话，归属回原更新日
-        effTs = chatUpdatedMs;
-      } else if (isBurst[idx]) {
-        // 打开旧会话并立即续聊导致 chatUpdatedMs 被刷到今日：批量灌入的前置旧消息只作为上下文种子，不计入今日轮次
-        hydratedContextOnly = true;
+      if (isBurst[idx]) {
+        if (chatUpdatedMs > 0 && m.rawTs > chatUpdatedMs + 120_000) {
+          // 毫秒级批量灌入且写入时间晚于会话服务器最后更新时间 > 2 分钟：归属回原更新日
+          effTs = chatUpdatedMs;
+        } else {
+          // 打开旧会话并立即续聊导致 chatUpdatedMs 被刷到今日：批量灌入的前置旧消息只作为上下文种子，不计入今日轮次
+          hydratedContextOnly = true;
+        }
       }
 
       const inRange = !hydratedContextOnly && effTs >= range.startMs && effTs < range.endMs;
@@ -589,6 +622,38 @@ export function parseGeminiChatStore(dbPath, range) {
   }
 
   if (touched) b.filesScanned = 1;
+  return b;
+}
+
+/**
+ * Gemini 普通聊天任务目录兜底估算（仅读取 ~/.gemini/tasks/c_* 目录的 mtime/birthtime，绝不读取任何文件内容）：
+ * 当 Caches 下的 ChatInfo2.store 被 Gemini.app 清理或尚未落盘时，至少为当日发生过活跃任务的会话保留保守底线估算。
+ */
+export function parseGeminiTasksDir(tasksDir, range) {
+  const b = emptyBucket();
+  if (!tasksDir || !existsSync(tasksDir)) return b;
+  let entries = [];
+  try { entries = readdirSync(tasksDir); } catch { return b; }
+  let matchedDirs = 0;
+  for (const name of entries) {
+    if (!name.startsWith("c_")) continue;
+    const p = join(tasksDir, name);
+    let st;
+    try { st = statSync(p); } catch { continue; }
+    if (!st.isDirectory()) continue;
+    let latestMs = st.mtimeMs;
+    try {
+      const ws = statSync(join(p, "workspace"));
+      if (ws.mtimeMs > latestMs) latestMs = ws.mtimeMs;
+    } catch {}
+    const birthMs = Number.isFinite(st.birthtimeMs) ? st.birthtimeMs : 0;
+    const inRange = (latestMs >= range.startMs && latestMs < range.endMs)
+      || (birthMs >= range.startMs && birthMs < range.endMs);
+    if (!inRange) continue;
+    matchedDirs++;
+    addEstimated(b, { input: 4500, cacheRead: 9000, output: 1400 }, "gemini-chat-task");
+  }
+  if (matchedDirs > 0) b.filesScanned = matchedDirs;
   return b;
 }
 
@@ -874,6 +939,7 @@ export function parseClaudeCodeFile(filePath, range) {
   } catch { return b; }
 
   const tracker = createContextTracker(2800);
+  const exactByReq = new Map(); // 按 requestId 去重流式分片 usage，保留同请求最终/最大计量
   let touched = false;
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
@@ -892,7 +958,15 @@ export function parseClaudeCodeFile(filePath, range) {
     if (exact) {
       tracker.syncFromExact(exact);
       if (inRange) {
-        addExact(b, exact, exact.model || "claude");
+        const rid = o.requestId ? String(o.requestId) : "";
+        if (rid) {
+          const prev = exactByReq.get(rid);
+          const tot = (exact.input || 0) + (exact.cacheRead || 0) + (exact.output || 0);
+          const prevTot = prev ? ((prev.u.input || 0) + (prev.u.cacheRead || 0) + (prev.u.output || 0)) : -1;
+          if (tot >= prevTot) exactByReq.set(rid, { u: exact, model: exact.model || "claude" });
+        } else {
+          addExact(b, exact, exact.model || "claude");
+        }
         touched = true;
       }
     } else {
@@ -901,6 +975,86 @@ export function parseClaudeCodeFile(filePath, range) {
       if (est) {
         addEstimated(b, est, o.message?.model || "claude");
         touched = true;
+      }
+    }
+  }
+  for (const item of exactByReq.values()) {
+    addExact(b, item.u, item.model);
+  }
+  if (touched) b.filesScanned = 1;
+  return b;
+}
+
+// ==================== 5b. Grok Build (xAI CLI / Desktop) ====================
+export function parseGrokSessionFile(filePath, range) {
+  const b = emptyBucket();
+  let raw = "";
+  let fileMtime = 0;
+  try {
+    const st = statSync(filePath);
+    if (st.size > MAX_JSONL_BYTES) return b;
+    fileMtime = st.mtimeMs;
+    raw = readFileSync(filePath, "utf8");
+  } catch { return b; }
+
+  // 读取同目录 summary.json 获取模型名与会话更新时间兜底
+  let model = "grok-build";
+  let fallbackTs = fileMtime;
+  try {
+    const summaryPath = join(filePath, "..", "summary.json");
+    if (existsSync(summaryPath)) {
+      const meta = JSON.parse(readFileSync(summaryPath, "utf8"));
+      if (meta?.current_model_id) model = String(meta.current_model_id);
+      const upd = parseTs(meta?.updated_at ?? meta?.last_active_at, 0);
+      if (upd > 0) fallbackTs = upd;
+    }
+  } catch {}
+
+  const tracker = createContextTracker(2400);
+  let pendingReasoning = [];
+  let touched = false;
+
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    const type = String(o.type || "").toLowerCase();
+    const ts = parseTs(o.timestamp ?? o.created_at ?? o.time, fallbackTs);
+    const inRange = ts >= range.startMs && ts < range.endMs;
+    if (o.model || o.model_fingerprint) model = String(o.model || o.model_fingerprint);
+
+    if (type === "user" || type === "tool_result") {
+      tracker.addInputText(contentToText(o.content) || o.text || o.output || "");
+      continue;
+    }
+    if (type === "reasoning") {
+      const txt = contentToText(o.content) || o.text || o.reasoning || "";
+      if (txt) pendingReasoning.push(txt);
+      continue;
+    }
+    if (type !== "assistant") continue;
+
+    const exact = extractExplicitUsage(o);
+    if (exact) {
+      tracker.syncFromExact(exact);
+      pendingReasoning = [];
+      if (inRange) {
+        addExact(b, exact, exact.model || model);
+        touched = true;
+      }
+    } else {
+      const outParts = [...pendingReasoning];
+      pendingReasoning = [];
+      const txt = contentToText(o.content) || o.text || "";
+      if (txt) outParts.push(txt);
+      if (Array.isArray(o.tool_calls) && o.tool_calls.length > 0) outParts.push(JSON.stringify(o.tool_calls));
+      const joined = outParts.join("\n");
+      if (joined) {
+        const est = tracker.recordAssistantTurn(joined, inRange);
+        if (est) {
+          addEstimated(b, est, model);
+          touched = true;
+        }
       }
     }
   }
@@ -1040,8 +1194,8 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       return hit.bucket;
     }
     const bucket = parserFn(filePath);
-    // 控制缓存规模防止跨天长期堆积
-    if (fileCache.size > 400) fileCache.clear();
+    // 控制缓存规模防止跨月长期堆积（支持月度热力图快速切换命中缓存）
+    if (fileCache.size > 2000) fileCache.clear();
     fileCache.set(key, { mtimeMs: st.mtimeMs, size: st.size, bucket });
     return bucket;
   }
@@ -1057,6 +1211,7 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       antigravity: String(bindings?.antigravity?.path || "").trim() || join(HOME, ".gemini", "antigravity", "brain"),
       "gemini-desktop": customGeminiPath || join(HOME, ".gemini", "antigravity", "brain"),
       "gemini-chat-store": customIsStore ? customGeminiPath : defaultChatStoreDir,
+      "gemini-tasks": join(HOME, ".gemini", "tasks"),
       "deepseek-harness": String(bindings?.["deepseek-harness"]?.path || "").trim() || join(HOME, ".dsh", "sessions"),
       "kimi-wire": String(bindings?.["kimi-desktop"]?.path || "").trim() || join(
         APP_SUPPORT, "kimi-desktop", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions",
@@ -1069,7 +1224,21 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
         }
         return join(HOME, ".codex", "sessions");
       })(),
-      anthropic: String(bindings?.anthropic?.path || "").trim() || join(HOME, ".claude", "projects"),
+      anthropic: (() => {
+        const custom = String(bindings?.anthropic?.path || "").trim();
+        return custom ? [custom] : [
+          join(HOME, ".claude", "projects"),
+          join(HOME, ".config", "claude", "projects"),
+        ];
+      })(),
+      "grok-desktop": String(bindings?.["grok-desktop"]?.path || "").trim() || join(HOME, ".grok", "sessions"),
+      "mimo-desktop": (() => {
+        const custom = String(bindings?.["mimo-desktop"]?.path || "").trim();
+        return custom ? [custom] : [
+          join(APP_SUPPORT, "mimocode"),
+          join(HOME, ".mimocode"),
+        ];
+      })(),
       cline: (() => {
         const custom = String(bindings?.cline?.path || "").trim();
         return custom ? [custom] : [
@@ -1120,6 +1289,7 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
     // 1b. Gemini 普通聊天（macOS ChatInfo2.store 加密元信息逆向估算，归入 gemini-desktop，与 antigravity 独立）
     const chatStoreTarget = p["gemini-chat-store"]
       || (paths && p["gemini-desktop"] && discoverGeminiChatStores(p["gemini-desktop"]).length > 0 ? p["gemini-desktop"] : null);
+    let geminiChatFound = false;
     if (want("gemini-desktop") && chatStoreTarget && existsSync(chatStoreTarget)) {
       const agg = emptyBucket();
       for (const f of discoverGeminiChatStores(chatStoreTarget)) {
@@ -1128,7 +1298,14 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
         if (st.mtimeMs < range.startMs) continue;
         mergeBucket(agg, cachedParse(range.date, f, (fp) => parseGeminiChatStore(fp, range)));
       }
+      if (agg.turns > 0) geminiChatFound = true;
       record("gemini-desktop", agg);
+    }
+
+    // 1c. Gemini 普通聊天兜底（~/.gemini/tasks/c_* 目录 mtime）：当 Caches 中 ChatInfo2.store 被清理或尚未落盘时保留保守底线估算
+    if (want("gemini-desktop") && !geminiChatFound && p["gemini-tasks"] && existsSync(p["gemini-tasks"])) {
+      const taskAgg = parseGeminiTasksDir(p["gemini-tasks"], range);
+      record("gemini-desktop", taskAgg);
     }
 
     // 2. DeepSeek Harness
@@ -1179,17 +1356,55 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       record("codex", agg);
     }
 
-    // 5. Claude Code
-    if (want("anthropic") && p.anthropic && existsSync(p.anthropic)) {
+    // 5. Claude Code（兼容 ~/.claude/projects 与 ~/.config/claude/projects，含子代理/工作流嵌套日志）
+    const claudeDirs = Array.isArray(p.anthropic) ? p.anthropic : (p.anthropic ? [p.anthropic] : []);
+    if (want("anthropic") && claudeDirs.length > 0) {
       const agg = emptyBucket();
-      const files = walkFiles(p.anthropic, {
-        maxDepth: 3,
-        filter: (_fp, name, st) => name.endsWith(".jsonl") && st.mtimeMs >= range.startMs,
-      });
-      for (const f of files) {
-        mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseClaudeCodeFile(fp, range)));
+      for (const dir of claudeDirs) {
+        if (!dir || !existsSync(dir)) continue;
+        const files = walkFiles(dir, {
+          maxDepth: 5,
+          filter: (_fp, name, st) => name.endsWith(".jsonl") && st.mtimeMs >= range.startMs,
+        });
+        for (const f of files) {
+          mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseClaudeCodeFile(fp, range)));
+        }
       }
       record("anthropic", agg);
+    }
+
+    // 5b. Grok Build (~/.grok/sessions/<cwd>/<uuid>/chat_history.jsonl)
+    if (want("grok-desktop") && p["grok-desktop"] && existsSync(p["grok-desktop"])) {
+      const agg = emptyBucket();
+      const files = walkFiles(p["grok-desktop"], {
+        maxDepth: 4,
+        filter: (_fp, name, st) => name === "chat_history.jsonl" && st.mtimeMs >= range.startMs,
+      });
+      for (const f of files) {
+        mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseGrokSessionFile(fp, range)));
+      }
+      record("grok-desktop", agg);
+    }
+
+    // 5c. Xiaomi MiMo Desktop / MiMo Code（XDG 数据目录结构化/估算回退）
+    const mimoDirs = Array.isArray(p["mimo-desktop"]) ? p["mimo-desktop"] : (p["mimo-desktop"] ? [p["mimo-desktop"]] : []);
+    if (want("mimo-desktop") && mimoDirs.length > 0) {
+      const agg = emptyBucket();
+      for (const dir of mimoDirs) {
+        if (!dir || !existsSync(dir)) continue;
+        const files = walkFiles(dir, {
+          maxDepth: 4,
+          filter: (_fp, name, st) => {
+            if (st.mtimeMs < range.startMs) return false;
+            const ext = extname(name).toLowerCase();
+            return ext === ".jsonl" || ext === ".ndjson" || ext === ".json";
+          },
+        }).sort((a, c) => c.mtimeMs - a.mtimeMs).slice(0, MAX_GENERIC_FILES);
+        for (const f of files) {
+          mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseGenericOutputFile(fp, range, "mimo-v2.6")));
+        }
+      }
+      record("mimo-desktop", agg);
     }
 
     // 6. Cline / Roo Code
@@ -1208,9 +1423,14 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       record("cline", agg);
     }
 
-    // 7. 自定义绑定客户端目录（通用输出文件逆向估算）
+    // 7. 自定义绑定客户端或用户手动指定了本地目录的其他预设客户端（通用输出文件逆向估算）
+    const dedicatedSources = new Set([
+      "antigravity", "gemini-desktop", "deepseek-harness", "kimi-desktop",
+      "codex", "anthropic", "grok-desktop", "mimo-desktop", "cline",
+    ]);
     for (const [source, b] of Object.entries(bindings)) {
-      if (!b?.custom || !b.path || !existsSync(b.path)) continue;
+      if (!b || !b.path || !existsSync(b.path)) continue;
+      if (!b.custom && dedicatedSources.has(source)) continue;
       if (scope !== "all" && b.enabled !== true) continue;
       const agg = emptyBucket();
       const files = walkFiles(b.path, {
@@ -1267,14 +1487,16 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       const lTot = l ? ((Number(l.input) || 0) + (Number(l.cacheRead) || 0) + (Number(l.output) || 0)) : 0;
       if (fTot <= 0 && lTot <= 0) continue;
 
-      const isEphemeralCacheShrunk = src === "gemini-desktop"
-        && f?.model === "gemini-chat"
-        && l?.model === "gemini-chat"
-        && lTot > fTot;
+      const isGeminiChatFile = src === "gemini-desktop" && /^gemini-chat/i.test(String(f?.model || ""));
+      const isGeminiChatLive = src === "gemini-desktop" && /^gemini-chat/i.test(String(l?.model || ""));
+      const isEphemeralCacheShrunk = isGeminiChatFile && isGeminiChatLive && (
+        lTot > fTot || (f?.model === "gemini-chat-task" && lTot > 0)
+      );
       if (f && fTot > 0 && !isEphemeralCacheShrunk) {
         // 文件分析按目标日期 [00:00, 24:00) 精确切分每一条记录，作为有落盘文件客户端的权威口径，
         // 避免历史跨天会话续聊误入实时 store 导致当日数据虚高；
-        // 但 Gemini 普通聊天 ChatInfo2.store 位于易被清理的 Caches 目录，若当日已持久化的实时账本大于重建后的缓存，保留较大值。
+        // 但 Gemini 普通聊天 ChatInfo2.store 位于易被清理的 Caches 目录，若当日已持久化的实时账本大于重建后的缓存
+        // （或磁盘仅剩 tasks 目录底线兜底），保留实时采集的较大/更精细账本。
         merged[src] = { ...f, origin: lTot > 0 ? "merged" : "file" };
       } else if (l) {
         merged[src] = {
@@ -1307,32 +1529,72 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
   }
 
   /**
-   * 连续多日分析（默认近 7 日，并自动汇总自然周 Mon→今日 与近 N 日总量）。
+   * 连续多日分析（默认近 7 日，自动汇总自然周 Mon→今日、近 N 日总量，并按需返回指定自然月汇总与逐日热力图数据）。
    * 利用文件级 (date, filePath) 缓存：历史未变文件二次命中 0ms。
    */
-  function analyzeWindow({ days = 7, scope = "bound", refresh = false, liveUsageByDate = {}, now = Date.now() } = {}) {
+  function analyzeWindow({ days = 7, scope = "bound", refresh = false, liveUsageByDate = {}, now = Date.now(), includeMonth = false, month = "" } = {}) {
+    const normScope = scope === "all" ? "all" : "bound";
     const dates = recentDateKeys(days, now);
+    const todayKey = localDayKey(now);
     const weekStart = weekStartDayKey(now);
-    const allDates = dates.includes(weekStart) ? dates : [...new Set([weekStart, ...dates])].sort();
+    const wantMonth = !!includeMonth || /^\d{4}-\d{2}$/.test(String(month || "").trim());
+    const monthInfo = wantMonth ? monthDateKeys(month, now) : null;
+
+    const neededSet = new Set([weekStart, ...dates]);
+    if (monthInfo) {
+      for (const d of monthInfo.dates) {
+        if (d <= todayKey) neededSet.add(d);
+      }
+    }
+    const allDates = [...neededSet].sort();
     const byDate = new Map();
     for (const date of allDates) {
       byDate.set(date, analyze({
         date,
-        scope,
+        scope: normScope,
         refresh,
         liveUsage: liveUsageByDate[date] || {},
       }));
     }
     const dayItems = dates.map((d) => byDate.get(d));
-    const weekItems = allDates.filter((d) => d >= weekStart).map((d) => byDate.get(d));
+    const weekItems = allDates.filter((d) => d >= weekStart && d <= todayKey).map((d) => byDate.get(d));
     const customPricing = loadCustomPricing(root);
-    return {
-      scope: scope === "all" ? "all" : "bound",
+
+    const out = {
+      scope: normScope,
       days: dayItems,
       today: dayItems[dayItems.length - 1],
       week: aggregateDaySummaries(weekItems, customPricing),
       summary7d: aggregateDaySummaries(dayItems, customPricing),
     };
+
+    if (monthInfo) {
+      const emptySummary = summarizeUsage({}, customPricing);
+      const monthDays = monthInfo.dates.map((d) => {
+        if (d <= todayKey && byDate.has(d)) return byDate.get(d);
+        return {
+          date: d,
+          scope: normScope,
+          future: d > todayKey,
+          analyzedAt: now,
+          durationMs: 0,
+          totalFilesScanned: 0,
+          ...emptySummary,
+        };
+      });
+      const activeMonthItems = monthDays.filter((x) => !x.future);
+      const monthAgg = aggregateDaySummaries(activeMonthItems, customPricing);
+      out.monthKey = monthInfo.monthKey;
+      out.month = {
+        ...monthAgg,
+        monthKey: monthInfo.monthKey,
+        startDate: monthAgg.startDate || monthInfo.dates[0] || "",
+        endDate: monthAgg.endDate || monthInfo.dates[monthInfo.dates.length - 1] || "",
+      };
+      out.monthDays = monthDays;
+    }
+
+    return out;
   }
 
   return {

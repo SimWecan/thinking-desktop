@@ -5,11 +5,13 @@
 
 const PRESET_CLIENTS = [
   ["chatgpt-desktop", "ChatGPT"], ["claude-desktop", "Claude"], ["gemini-desktop", "Gemini"],
-  ["deepseek-harness", "DeepSeek Harness"], ["kimi-desktop", "Kimi"], ["codex", "Codex"],
-  ["anthropic", "Claude Code"], ["cursor", "Cursor"], ["cline", "Cline"], ["ollama", "Ollama"],
-  ["workbody", "Workbody"], ["qwen-desktop", "Qwen"], ["doubao-desktop", "豆包"],
+  ["antigravity", "Antigravity"], ["deepseek-harness", "DeepSeek Harness"], ["kimi-desktop", "Kimi"],
+  ["codex", "Codex"], ["anthropic", "Claude Code"], ["mimo-desktop", "MiMo"],
+  ["glm-desktop", "智谱清言 / GLM"], ["grok-desktop", "Grok"], ["doubao-desktop", "豆包"],
+  ["cursor", "Cursor"], ["cline", "Cline"], ["ollama", "Ollama"],
+  ["workbody", "Workbody"], ["qwen-desktop", "Qwen"],
 ];
-const CUSTOM_COLORS = { workbody: "#22C55E", "qwen-desktop": "#6D5DF6", "doubao-desktop": "#4D6BFE" };
+const CUSTOM_COLORS = { workbody: "#22C55E", "qwen-desktop": "#6D5DF6", "doubao-desktop": "#22D3EE" };
 let bindCache = [];
 
 const bindNote = (msg) => {
@@ -18,8 +20,19 @@ const bindNote = (msg) => {
   setTimeout(() => { if ($("restartMsg").textContent === msg) $("restartMsg").textContent = ""; }, 3200);
 };
 
+function notifyClientsChanged(opts = { rescan: true }) {
+  if (typeof window.onClientsChanged === "function") {
+    try { window.onClientsChanged(opts); } catch {}
+  }
+}
+
 async function agentsPost(body) {
-  const r = await fetch("/agents", { method: "POST", body: JSON.stringify(body) });
+  const payload = JSON.stringify(body);
+  let r = await fetch("/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+  if (r.status === 403) {
+    await fetch("/console", { cache: "no-store" });
+    r = await fetch("/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+  }
   const d = await r.json().catch(() => ({}));
   if (d.pathOk === false) bindNote(t("pathMissing"));
   return d;
@@ -36,9 +49,12 @@ async function renderBinds() {
     bindCache = s.agents;
     const shown = s.agents.filter((a) => a.enabled || a.custom);
     const bound = new Set(shown.map((a) => a.source));
+    const candMap = new Map();
+    for (const [k, n] of PRESET_CLIENTS) if (!bound.has(k)) candMap.set(k, n);
+    for (const a of s.agents) if (!a.custom && !bound.has(a.source) && !candMap.has(a.source)) candMap.set(a.source, a.name || a.source);
     box.innerHTML = "";
     for (const a of shown) box.appendChild(bindRow(a));
-    box.appendChild(emptyRow([...PRESET_CLIENTS.filter(([k]) => !bound.has(k))]));
+    box.appendChild(emptyRow([...candMap.entries()]));
 
     const unregBox = $("unregPlugins");
     const unreg = (tc && Array.isArray(tc.unregisteredPlugins)) ? tc.unregisteredPlugins : [];
@@ -57,7 +73,8 @@ async function renderBinds() {
           btn.onclick = async () => {
             await agentsPost({ action: "register", source: p.source });
             bindNote(`${p.source} ${t("saved")}`);
-            renderBinds();
+            await renderBinds();
+            notifyClientsChanged({ rescan: true });
           };
           unregBox.appendChild(btn);
         }
@@ -95,12 +112,15 @@ function bindRow(a) {
   path.onchange = async () => {
     await agentsPost({ source: a.source, path: path.value.trim() });
     bindNote(path.value.trim() ? t("folderSaved") : t("pathReset"));
+    await renderBinds();
+    notifyClientsChanged({ rescan: true });
   };
   row.querySelector('[data-act="browse"]').onclick = () => openFs(a, path);
   row.querySelector('[data-act="color"]').onclick = (e) => openPalette(a, e.currentTarget);
   row.querySelector('[data-act="cap"]').onchange = async (e) => {
     await agentsPost({ source: a.source, enabled: true, captureText: e.target.checked });
-    renderBinds();
+    await renderBinds();
+    notifyClientsChanged({ rescan: false });
   };
   row.querySelector('[data-act="del"]').onclick = async () => {
     if (a.custom) {
@@ -109,7 +129,8 @@ function bindRow(a) {
     } else {
       await agentsPost({ source: a.source, enabled: false });
     }
-    renderBinds();
+    await renderBinds();
+    notifyClientsChanged({ rescan: true });
   };
   const file = row.querySelector('input[type="file"]');
   row.querySelector('[data-act="icon"]').onclick = () => file.click();
@@ -156,7 +177,8 @@ function emptyRow(candidates) {
     } else {
       await agentsPost({ action: "create", name: label, color: CUSTOM_COLORS[v] || "#8B5CF6" });
     }
-    renderBinds();
+    await renderBinds();
+    notifyClientsChanged({ rescan: true });
   };
   return row;
 }
@@ -222,7 +244,8 @@ function bindPaletteEvents() {
     $("palettePop").classList.remove("show");
     if (!pal.target) return;
     await agentsPost({ source: pal.target.source, color: hex });
-    renderBinds();
+    await renderBinds();
+    notifyClientsChanged({ rescan: false });
   };
 }
 
@@ -263,7 +286,8 @@ function bindFsEvents() {
     fsState.input.value = fsState.path;
     await agentsPost({ source: fsState.agent.source, path: fsState.path });
     bindNote(t("folderSaved"));
-    renderBinds();
+    await renderBinds();
+    notifyClientsChanged({ rescan: true });
   };
 }
 

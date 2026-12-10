@@ -1,3 +1,18 @@
+# v261210 · 2026-12-10（多厂商客户端扩展适配 + Gemini 普通聊天三级无侵入探测 + 内置使用指南与 AI_SETUP.md）
+
+- **多厂商客户端扩展适配与月度账本（MiMo / 智谱 GLM / Grok Build / 豆包 / Claude Code 升级）**：
+  - 新增 **Xiaomi MiMo（`mimo-desktop`）**、**智谱 GLM（`glm-desktop`）**、**Grok Build（`grok-desktop` + `connectors/grok-build.mjs` JSONL 连接器与精确账本解析）**、**豆包（`doubao-desktop`）** 跨平台预设探测、图标提取、2026 参考单价表与 Browser Companion 网页端适配。
+  - 升级 Claude Code / Cline 适配（`requestId` 去重、子代理日志支持、无正文隐私默认下仍保留工具与精确 Token 计量）与月度（本月）Token 账本汇总。
+- **Gemini 普通聊天三级无侵入探测与防丢账重构（零解密、不触碰逆向边界）**：
+  - **Tier 1a（`ChatInfo2.store` 仅读未加密结构列增强）**：`connectors/gemini-chat-store.mjs` 新增按 `ZMESSAGEUUID` 追踪 `ZBYTESIZE` 流式增长并补发 `deltaOnly: true` 输出 Token 增量（`server/core/store.mjs` 累加 `output` 且不重复增加 `turns`），彻底解决流式占位小字节漏算 95%+ 输出的问题；修复跨天续聊因 `ZLASTUPDATEDTIME` 滞后误丢新轮次的 bug；轮询提速至 `1.5s`，服务启动时立即固化 `Caches` 内已有今日账单防被清理丢账。
+  - **Tier 1b（`~/.gemini/tasks/c_*` 目录 `mtime` 实时监听与离线兜底）**：仅使用 `fs.statSync` 读取任务目录时间戳（不读内容、与 Antigravity `brain/` 完全隔离），在 `ChatInfo2.store` 未落盘或被清理时实时捕捉任务轮次并在 7 日重扫中提供保守底线估算（`gemini-chat-task`，自动让位于更高精度的 `gemini-chat`）。
+  - **Tier 2 & Tier 3（`connectors/gemini-fallback-estimator.mjs`）**：已授权 AX / 浏览器扩展文本走文本估算（`gemini-chat-text`）；Antigravity 活跃期间自动抑制 `Gemini.app` 主壳被动 CPU 噪声，空闲 `>=20s` 且独立高活跃回合结算后按时长保守估算（`gemini-chat-activity`），与 Tier 1 互斥防双计。
+- **内置 4 步使用指南弹窗与「系统 · 集成」入口**：
+  - 打开控制台自动弹出 4 步快速配置指引（接入客户端 / 壁纸与省电模式 / Token 账本与币种单价 / MCP·Hooks 联动），支持勾选「下次更新前不再弹出」（按当前版本号持久化至 `config/ui.json → guideDismissedVersion`，升级新版后自动再次弹出），并在「系统 · 集成」随时重开。
+- **AI 一键安装与自动配置指南（`AI_SETUP.md`）**：
+  - 在仓库根目录与安装包内随附标准 `AI_SETUP.md`，并与官网下载页「一句话安装」指令联动，支持 AI 安装后自动探测绑定本机客户端、同步近 7 日 Token 账本并打开控制台，实现开箱即用。
+- **测试**：全量单元测试 **139/139 通过**。
+
 # v261209 · 2026-12-09（多币种分 AI Token 单价配置 + 壁纸展示开关省电模式）
 
 - **多币种（`$` / `¥`）与分 AI Token 自定义单价**：

@@ -2,7 +2,7 @@
 
 把本机所有大模型桌面端软件的「思考过程」具像化为一张实时桌面壁纸。
 
-> **隐私优先（`v261209` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
+> **隐私优先（`v261210` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
 
 > 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html> · AI 一键安装配置指南：[AI_SETUP.md](./AI_SETUP.md) · 联系开发者：<https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0>
 
@@ -67,7 +67,7 @@ curl -X POST -H "x-td-token: $TOKEN" http://127.0.0.1:7799/ingest -d '{"source":
 
 - **本地 MCP Server（`thinking-desktop-tools`）**：`npm run mcp` 或在控制台「系统 · 集成」一键写入 Antigravity / Claude Desktop / Cursor 配置（自动 `.td.bak` 备份），提供 **9 个 Tools**（`td_report_status`、`td_push_thought`、`td_report_tool`、`td_report_usage`、`td_notify`、`td_get_state`、`td_query_history`、`td_get_usage`、`td_set_wall`）与 **3 个 Resources**（`thinking://state`、`thinking://history/today`、`thinking://usage/7d`）。
 - **生命周期 Hooks 与 Agent Skill**：`hook.mjs`（<50ms、300ms 超时静默退出）可一键合并写入 Claude Code `~/.claude/settings.json`；`skill/SKILL.md` 可直接导入任意支持 Skill 的 AI 客户端。
-- **Browser Companion（Chrome / Edge MV3 扩展）**：监听网页版 ChatGPT / Gemini / Claude / DeepSeek / Kimi / Perplexity（默认仅状态信号 + 文本增长防改版兜底），通过控制台复制只写配对令牌即可安全接入。
+- **Browser Companion（Chrome / Edge MV3 扩展）**：监听网页版 ChatGPT / Gemini / Claude / DeepSeek / Kimi / Xiaomi MiMo / 智谱清言 (Z.ai) / Grok / 豆包 / Perplexity（默认仅状态信号 + 文本增长防改版兜底），通过控制台复制只写配对令牌即可安全接入。
 - **VS Code / Cursor / Windsurf 扩展**：同步构建/测试任务、终端命令与调试会话，并在状态栏一键切换壁纸视图。
 - **多 Agent 协同与 `waiting_input` 琥珀提醒**：支持 `parentSessionId` / `role` 协同树展示；AI 等待审批或输入时壁纸进入琥珀呼吸态，可在控制台一键「忽略提醒」。
 
@@ -75,14 +75,14 @@ curl -X POST -H "x-td-token: $TOKEN" http://127.0.0.1:7799/ingest -d '{"source":
 
 双击 `Thinking Desktop.app` 打开控制台（`/console`，四标签页布局）：
 
-- **概览 · 预览**：中 / 英双语切换，按真实屏幕分辨率缩放的桌面预览（拖拽定位、滚轮缩放、视觉预设、多屏策略），60 秒 CPU/内存/负载监控，以及 **Token 用量账本**（直读本机各客户端输出文件，支持 Antigravity / DeepSeek Harness / Kimi / Codex / Claude Code / Cline 精确账单提取与 Gemini 普通聊天 `ChatInfo2.store` 零正文元数据逆向估算，提供「今日 / 本周 / 近 7 日」切换、7 日交互柱状图下钻、按客户端明细与一键同步重扫）。
+- **概览 · 预览**：中 / 英双语切换，按真实屏幕分辨率缩放的桌面预览（拖拽定位、滚轮缩放、视觉预设、多屏策略），60 秒 CPU/内存/负载监控，以及 **Token 用量账本**（直读本机各客户端输出文件，支持 Antigravity / DeepSeek Harness / Kimi / Codex / Claude Code（含 `requestId` 去重与子代理）/ Cline 精确账单提取，以及 Gemini 普通聊天 `ChatInfo2.store` / Grok Build `chat_history.jsonl` / MiMo Code 本地会话逆向估算，提供「今日 / 本周 / 近 7 日」切换、7 日交互柱状图下钻、按客户端明细与一键同步重扫）。
 - **通道 · 客户端**：**Gemini 普通聊天（`gemini-desktop`）与 Antigravity Agent（`antigravity`）双通道完全解耦**（普通聊天走灵敏主进程活动度 + `ChatInfo2.store` 实时元信息监听防 `Caches` 清理丢账；Antigravity 走 600ms 实时 `transcript.jsonl` 精确解析），实时通道状态（主动插件在线时自动标注被动 CPU 探测「自动去重」）、未绑定插件来源一键接入、客户端绑定四列表格（含正文采集开关、8MB 商标动图导入、隐藏目录浏览、HSV 专业调色盘）。
 - **思考流回溯**：按日期、来源与关键词搜索/导出本地历史思考流（JSONL）。
-- **系统 · 集成**：内置**使用指南**入口（首次打开软件自动弹出 4 步配置引导，勾选「下次更新前不再弹出」后可随时在此重新查看）、直连 `software.terrafin.top` 检查并 SHA-256 校验更新、Thinking Desktop Tools 一键写入主流 AI 配置与扩展令牌配对、**Token 单价与结算币种配置**（支持 `$` USD / `¥` 人民币即时切换、参考汇率及按已接入 AI 分别自定义输入/缓存/输出单价）、AX 读屏授权自检与「联系开发者」直达入口；顶栏与概览页另支持一键**开启 / 关闭壁纸展示（省电模式）**，关闭后释放桌面壁纸宿主与预览画布的 GPU/内存资源，仅保留思考流文本回溯与 Token 账本持续运行。
+- **系统 · 集成**：内置**使用指南**入口（首次打开软件自动弹出 4 步配置引导，勾选「下次更新前不再弹出」后可随时在此重新查看）、直连 `software.terrafin.top` 检查并 SHA-256 校验更新、Thinking Desktop Tools 一键写入主流 AI 配置与扩展令牌配对、**Token 单价与结算币种配置**（支持 `$` USD / `¥` 人民币即时切换、参考汇率及按已接入 AI 分别自定义输入/缓存/输出单价，内置 DeepSeek / Kimi / Gemini / GPT / Claude / MiMo / GLM / Grok / 豆包 参考单价）、AX 读屏授权自检与「联系开发者」直达入口；顶栏与概览页另支持一键**开启 / 关闭壁纸展示（省电模式）**，关闭后释放桌面壁纸宿主与预览画布的 GPU/内存资源，仅保留思考流文本回溯与 Token 账本持续运行。
 
 ## 一句话交给 AI 安装与配置
 
-如果你使用 Antigravity / Claude Code / Codex / Kimi / DeepSeek 等 AI 桌面端，可以直接前往 [官网下载页](https://software.terrafin.top/thinkingwallpaperdownload.html) 复制「一句话安装与配置指令」发给你的 AI，或让 AI 直接阅读本仓库的 [**AI 一键配置指南（AI_SETUP.md）**](./AI_SETUP.md)：AI 会自动完成下载、SHA-256 校验、探测并安全启用本机 AI 客户端、同步近 7 日 Token 账本并打开控制台，做到开箱即用。
+如果你使用 Antigravity / Claude Code / Codex / Kimi / DeepSeek / Xiaomi MiMo / 智谱 GLM / Grok Build / 豆包 等 AI 桌面端或终端 Agent，可以直接前往 [官网下载页](https://software.terrafin.top/thinkingwallpaperdownload.html) 复制「一句话安装与配置指令」发给你的 AI，或让 AI 直接阅读本仓库的 [**AI 一键配置指南（AI_SETUP.md）**](./AI_SETUP.md)：AI 会自动完成下载、SHA-256 校验、探测并安全启用本机 AI 客户端、同步近 7 日 Token 账本并打开控制台，做到开箱即用。
 
 ## 配置（可选）
 
@@ -121,15 +121,15 @@ web/tray.html        ← 右上角托盘：综合/单一形态切换 + 厂商动
 Lively Wallpaper / Wallpaper Engine / 原生宿主（macOS .app、Windows win/）
 ```
 
-## 一句话安装（下载用户 · 最新 `v261209`）
+## 一句话安装（下载用户 · 最新 `v261210`）
 
-把下面这段直接交给任意 AI 桌面端（DeepSeek / Kimi / ChatGPT / Claude / Gemini Antigravity…）：
+把下面这段直接交给任意 AI 桌面端或终端 Agent（DeepSeek / Kimi / ChatGPT / Claude / Gemini Antigravity / Xiaomi MiMo / 智谱 GLM / Grok Build / 豆包…）：
 
-> 帮我安装或升级 Thinking Desktop（最新版本 v261209）：把本机 AI 桌面端的思考过程变成实时桌面壁纸。
+> 帮我安装或升级 Thinking Desktop（最新版本 v261210）：把本机 AI 桌面端的思考过程变成实时桌面壁纸与 Token 账本。
 > 先判断我的操作系统，然后只执行对应的一条命令：
 > **macOS**：`curl -fsSL https://software.terrafin.top/downloads/install-online.sh | bash`（覆盖升级加 `-s -- --force`）
 > **Windows**：`irm https://software.terrafin.top/downloads/install-online.ps1 | iex`
-> 脚本会从 `software.terrafin.top` 下载并校验 SHA256、检索本机已安装的 AI 客户端、启动服务与壁纸并打开控制台。
+> 安装完成后，请按本机目录中的 `AI_SETUP.md` 顺手通过 `http://127.0.0.1:7799/agents?refresh=1` 探测并安全绑定已安装的 AI 客户端（默认 `captureText: false` 保护隐私），同步近 7 日 Token 账本，并把检测结果与控制台地址 `http://127.0.0.1:7799/console` 告诉我。
 
 - 安装脚本：**macOS 用户级安装，无需 sudo**（装到 `~/Applications/Thinking Desktop`）；Windows 装到 `%LOCALAPPDATA%\Thinking Desktop`
 - 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html>（提供 macOS `.pkg`、macOS 便携 `.tar.gz`、Windows `.zip` 与 Browser Companion 扩展 `.zip`，均附 `SHA256SUMS.txt` 与 `thinking-version.json`）
@@ -213,14 +213,17 @@ macos/install.sh
 
 ## 本机已接入与扩展生态
 
-| 来源 | 数据通道 | 事件 |
+| 来源 | 数据通道 | 事件与 Token 确认 |
 |---|---|---|
-| Gemini / Antigravity | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` + 进程守护 + CPU 兜底（活跃时自动去重） | 回合 / 推理文本 / 工具调用 / 结果 / 报错 |
-| DeepSeek Harness | `~/.dsh/sessions/<workspace>/session-*/session.v4.jsonl.zstd` 解码 + 进程守护 | 推理文本 / 工具调用 / 结果 / Token / 状态 |
-| Kimi 桌面端 | 并行尾随**所有活跃** `wire.jsonl`（15 分钟窗口）+ `kimi-agent` JSON stores | 真实输出 / 截流摘要 / 工具调用 / Token 与状态 |
-| Claude Code / Cline / Ollama | `~/.claude/projects/*.jsonl` · VS Code Cline tasks · Ollama `/api/ps` | 推理 / 工具调用 / Token 用量 / 本地模型状态 |
-| ChatGPT / Claude / Cursor 桌面端 | 进程守护 + CPU 活动度（可选 AX 读屏或 MCP/扩展主动推送） | 启动 / 退出 / 工作强度 / 可选文本 |
-| Codex | `~/.codex/logs_*.sqlite` 轮询（仅元数据，不读正文） | 工具调用 / 报错 / 推理 |
+| Gemini / Antigravity *(真机实测)* | `antigravity` 尾随 `transcript.jsonl` + `gemini-desktop` 监听 `ChatInfo2.store` 元数据与主进程 CPU（双通道解耦） | 回合 / 推理 / 工具 / 精确 Token（Antigravity）与零正文元数据估算（Gemini 普通聊天） |
+| DeepSeek Harness *(真机实测)* | `~/.dsh/sessions/<workspace>/session-*/session.v4.jsonl.zstd` 解码 + 进程守护 | 推理 / 工具 / 精确 Token / 状态 |
+| Kimi 桌面端 *(真机实测)* | 并行尾随**所有活跃** `wire.jsonl`（15 分钟窗口）+ `kimi-agent` JSON stores | 真实输出 / 截流摘要 / 工具 / 精确 Token 与状态 |
+| ChatGPT / Codex *(真机实测)* | ChatGPT 进程+CPU；Codex 轮询 `~/.codex/logs_*.sqlite` 元数据 + `sessions/**/*.jsonl` 账本 | 工具 / 报错 / 工作强度 / Codex 精确 Token |
+| Claude Code / Claude Desktop | `~/.claude/projects` + `~/.config/claude/projects`（含 `subagents/` 隐私结构化尾随）· Claude Hooks · Desktop 进程+CPU+MCP | 工具 / 思考信号 / 精确 Token（含 `requestId` 去重） |
+| Grok / Grok Build (xAI) | `~/.grok/sessions/**/chat_history.jsonl` & `events.jsonl` 实时尾随 + 进程/CPU + `grok.com` 扩展 | 回合 / 工具 / 推理信号 / 精确优先+上下文估算 Token |
+| Xiaomi MiMo / MiMo Code | `MiMo Desktop.app` 进程+CPU + `mimocode` 数据目录探针/账本 + `aistudio.xiaomimimo.com` 扩展 | 工作强度 / 可选正文 / 结构化或逆向估算 Token |
+| 智谱清言 (GLM / Z.ai) / 豆包 | 桌面端进程守护 + CPU 活动度 + Browser Companion（`chatglm.cn` / `chat.z.ai` / `doubao.com`） | 启动 / 退出 / 工作强度 / 网页生成态（API 编码场景自动按内置单价计费） |
+| Cline / Cursor / Ollama | VS Code Cline `ui_messages.json`（隐私模式仍采精确 Token）· Cursor 进程+MCP · Ollama `/api/ps` | 工具 / 精确 Token / 本地模型状态 |
 | 任意 MCP / Hook / 网页 AI | `tools/thinking-desktop-tools`（MCP Server / Hook CLI / Browser Companion / VS Code 扩展） | 主动阶段、进度、Swarm 协同树、`waiting_input` 与用量 |
 
 ## 路线图
