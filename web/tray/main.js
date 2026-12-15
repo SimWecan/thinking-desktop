@@ -92,7 +92,7 @@ async function shot() {
   } catch (e) { return null; }
 }
 
-let lastShotOk = null, pollN = 0, lastDebugKey = "", lastDebugAt = 0;
+let lastShotOk = null, pollN = 0, lastDebugKey = "", lastDebugAt = 0, pollId = 0;
 addEventListener("error", (e) => {
   fetch("/debug", { method: "POST", body: JSON.stringify({ client: "tray", pageError: String(e.message || e.error), src: (e.filename || "") + ":" + e.lineno }) }).catch(() => {});
 });
@@ -100,8 +100,10 @@ addEventListener("error", (e) => {
 async function poll(force = false) {
   // 托盘被宿主隐藏（非 Finder 前台 / 窗口不可见）时降频跳过，恢复可见立即刷新
   if (!force && document.hidden && pollN > 0 && pollN % 6 !== 0) { pollN++; return; }
+  const id = ++pollId;
   try {
     const s = await (await fetch("/agents", { cache: "no-store" })).json();
+    if (id !== pollId) return;
     agents = s.agents;
     if (view !== s.view) view = s.view;
     build();
@@ -143,5 +145,8 @@ async function poll(force = false) {
   }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(true); });
+// 控制台与托盘可以位于不同宿主进程，导入后由服务通知立即刷新，保留轮询兜底。
+const changes = new EventSource("/agents/changes");
+changes.onmessage = (event) => { if (JSON.parse(event.data).type === "appearance") poll(true); };
 poll(true);
 setInterval(() => poll(false), 1500);

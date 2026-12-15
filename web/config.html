@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thinking Desktop — 配置</title>
-<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261210">
-<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261210">
+<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261215">
+<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261215">
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
   body { min-height: 100vh; font-size: 13px; line-height: 1.65; }
@@ -126,6 +126,8 @@
   .sw.sel { outline: 1px solid var(--paper); outline-offset: 3px; }
   .custom { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--dim); margin-top: 16px; }
   input[type=color] { width: 44px; height: 28px; border: 1px solid var(--line-2); background: none; padding: 0; cursor: pointer; }
+  #customHex { width: 90px; background: var(--raise); color: var(--paper); font: inherit; padding: 6px; border: 1px solid var(--line-2); }
+  #hexNotice { color: var(--dim); font-size: 11px; margin-top: 6px; }
 
   .foot { margin-top: 48px; color: var(--faint); font-size: 11px; border-top: 1px solid var(--line); padding-top: 18px;
     display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
@@ -204,10 +206,18 @@
     <div class="swatches" id="swMono"></div>
     <div class="pal-grp">CHROMA · 彩色通道</div>
     <div class="swatches" id="swChroma"></div>
-    <div class="custom">自定义：<input type="color" id="customColor"></div>
+    <form class="custom" id="hexForm">
+      <input type="color" id="customColor" aria-label="自定义颜色">
+      <label for="customHex">HEX</label>
+      <input type="text" id="customHex" spellcheck="false" autocomplete="off" placeholder="#8B5CF6" aria-describedby="hexNotice">
+      <button class="btn" type="submit">应用</button>
+    </form>
+    <div id="hexNotice" role="alert"></div>
   </div>
 </div>
 
+<script src="/lib/color.js?v=261215"></script>
+<script src="/lib/icon-crop.js"></script>
 <script>
 "use strict";
 /* TerraFin 黑白：先给纯黑纯白与中间灰阶，再给一组低饱和彩色通道（数据色，不进窗口配色） */
@@ -219,6 +229,8 @@ const KIND_LABEL = { session: "会话截流", json: "状态存储", sqlite: "本
 const list = document.getElementById("list");
 const palette = document.getElementById("palette");
 const customColor = document.getElementById("customColor");
+const customHex = document.getElementById("customHex");
+const hexNotice = document.getElementById("hexNotice");
 const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeColor = (c) => (/^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(c || "").trim()) ? String(c).trim() : "#ffffff");
 let agents = [], editing = null, health = { connectors: [] };
@@ -248,7 +260,7 @@ async function load() {
     const row = document.createElement("div");
     row.className = "agent" + (a.thinking ? " thinking" : "");
     row.innerHTML = `
-      <div class="ic"><img src="/icon/${encodeURIComponent(a.icon || a.source)}.png" alt="" draggable="false"
+      <div class="ic"><img src="${escHtml(a.iconUrl || `/icon/${encodeURIComponent(a.icon || a.source)}.png`)}" alt="" draggable="false"
         onerror="this.style.display='none'"></div>
       <div>
         <div class="nm"><b>${escHtml(a.name)}</b><small>${escHtml(a.source)}</small></div>
@@ -266,6 +278,7 @@ async function load() {
         <label class="bind"><input type="checkbox" data-act="bind" ${a.enabled ? "checked" : ""} ${a.installed ? "" : "disabled"}>绑定</label>
         <label class="bind" title="勾选后才读取本地会话正文或 AX 文本（默认关闭）"><input type="checkbox" data-act="cap" ${a.captureText ? "checked" : ""} ${a.enabled ? "" : "disabled"}>正文</label>
       </div>`;
+    TDIcon.apply(row.querySelector(".ic img"), a.iconCrop);
     row.querySelector(".swatch").onclick = () => openPalette(a);
     row.querySelector('[data-act="bind"]').onchange = (e) => save(a.source, { enabled: e.target.checked });
     row.querySelector('[data-act="cap"]').onchange = (e) => save(a.source, { captureText: e.target.checked });
@@ -293,15 +306,32 @@ function openPalette(a) {
   document.getElementById("palTitle").textContent = `${a.name} · ${a.source}`;
   fillSwatches(document.getElementById("swMono"), MONO);
   fillSwatches(document.getElementById("swChroma"), CHROMA);
-  customColor.value = a.color;
+  customHex.value = customColor.value = TDColor.normalizeHex(a.color, "#FFFFFF");
+  hexNotice.textContent = "";
   customColor.oninput = () => {
+    customHex.value = customColor.value.toUpperCase();
+    hexNotice.textContent = "";
     const idx = agents.findIndex((x) => x.source === a.source);
     const sw = list.children[idx]?.querySelector(".swatch");
     if (sw) sw.style.setProperty("--c", customColor.value);
   };
   customColor.onchange = () => { save(editing.source, { color: customColor.value }); closePalette(); };
   palette.classList.add("show");
+  customHex.focus();
+  customHex.select();
 }
+customHex.oninput = () => {
+  const hex = TDColor.normalizeHex(customHex.value);
+  hexNotice.textContent = hex ? "" : "请输入 3 位或 6 位十六进制色号，例如 #8B5CF6。";
+  if (hex) customColor.value = hex;
+};
+document.getElementById("hexForm").onsubmit = (e) => {
+  e.preventDefault();
+  const color = TDColor.normalizeHex(customHex.value);
+  if (!editing || !color) return;
+  save(editing.source, { color });
+  closePalette();
+};
 function closePalette() { palette.classList.remove("show"); editing = null; }
 palette.onclick = (e) => { if (e.target === palette) closePalette(); };
 

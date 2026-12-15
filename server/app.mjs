@@ -83,6 +83,7 @@ export function start({ root, port }) {
   const security = createSecurity({ root });
   const store = createStore({ root, fs });
   const hub = createStreamHub();
+  const agentChanges = createStreamHub(); // 托盘只订阅外观变动，不接收会话事件
   const agents = new AgentRegistry(root);
   const zstdBin = resolveZstdBin();
   const zstdAvailable = !!zstdBin;
@@ -226,7 +227,7 @@ export function start({ root, port }) {
   const router = createRouter({ maxBody: security.MAX_BODY });
   const ctx = {
     root, fs, cookie: security.COOKIE, ingestToken: security.INGEST_TOKEN, version,
-    store, hub, agents, ui, connectors, zstdAvailable, connectorsOff, usageAnalyzer, refreshConnectors: startConnectors,
+    store, hub, agentChanges, agents, ui, connectors, zstdAvailable, connectorsOff, usageAnalyzer, refreshConnectors: startConnectors,
     cpuPercent: makeCpuPercent(),
   };
   for (const r of ROUTES) r.register(router, ctx);
@@ -265,6 +266,7 @@ export function start({ root, port }) {
     for (const c of connectors) { try { c.stop?.(); } catch {} }
     store.flushOnExit();
     hub.close();
+    agentChanges.close();
     try { server.close(); } catch {}
     process.exit(0);
   };

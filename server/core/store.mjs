@@ -9,12 +9,7 @@
 import { summarizeUsage, loadCustomPricing } from "../pricing.mjs";
 
 const RATE_WINDOW_MS = 10_000;
-const MAX_EVENTS = 500;
 const TEXTS_MAX = 40;
-// 上下文窗口只在会话的 request/context 行里出现；连接器从文件末尾开始读时可能错过它，
-// 这里给已知模型一个兜底窗口（DSH 默认 1M），保证占用率能算出来。
-const DEFAULT_WINDOW = { "deepseek-harness": 1048576, anthropic: 200000 };
-
 const dayKey = (ts = Date.now()) => {
   const d = new Date(ts);
   const p = (n) => String(n).padStart(2, "0");
@@ -77,7 +72,7 @@ export function createStore({ root, fs: fsp }) {
   };
 
   // ---- 环形缓冲与统计（v1 语义逐行保留） ----
-  const events = [];
+  let events = [], nextSweep = 0;   // 速率窗口只记来源、类型和时间，不按固定条数截断高峰
   const lastQuietAt = new Map();   // 来源 → 最近一条 status/token 的时间（限流用）
   const sourceStats = new Map();
   const secBuckets = new Map();    // 每秒事件数（速率曲线）
@@ -88,6 +83,7 @@ export function createStore({ root, fs: fsp }) {
   const reloadPricing = () => { customPricing = loadCustomPricing(root); return customPricing; };
   const toolCounts = new Map();    // 工具调用分布（key 小写合并，value 保留首次写法）
   let totalEvents = 0;
+  let hasTestData = false;
   let lastEventAt = 0;
 
   // ---- 回合/工具进行中（含多 Agent 协同元数据与 waiting_input 待确认态） ----
@@ -195,13 +191,18 @@ export function createStore({ root, fs: fsp }) {
   function rolloverDay() {
     const d = dayKey();
     if (d === statsDay) return;
+    if (statsSaveTimer) {
+      clearTimeout(statsSaveTimer);
+      statsSaveTimer = 0;
+      writeStats();
+    }
     statsDay = d;
+    hasTestData = false;
     totalEvents = 0;
     toolCounts.clear();
     sourceStats.clear();
     tokenBySource.clear();
     usageBySource.clear();
-    live.clear();
     pruneHistory();
   }
 
@@ -223,7 +224,7 @@ export function createStore({ root, fs: fsp }) {
     if (p.parentSessionId) L.parentSessionId = String(p.parentSessionId).slice(0, 120);
     if (p.role) L.role = String(p.role).slice(0, 40);
     if (p.phase) L.phase = String(p.phase).slice(0, 80);
-    if (Number.isFinite(Number(p.percent))) L.percent = Math.max(0, Math.min(100, Math.round(Number(p.percent))));
+    if (p.percent != null && p.percent !== "" && Number.isFinite(Number(p.percent))) L.percent = Math.max(0, Math.min(100, Math.round(Number(p.percent))));
     if (p.workspace) L.workspace = String(p.workspace).slice(0, 80);
     L.updatedAt = ts;
   }
@@ -245,7 +246,7 @@ export function createStore({ root, fs: fsp }) {
     }
     if (event.type === "thought" || event.type === "text") {
       if (p.note === "waiting_input") return null;
-      const hasMeta = !!(p.parentSessionId || p.role || p.phase || Number.isFinite(Number(p.percent)));
+      const hasMeta = !!(p.parentSessionId || p.role || p.phase || (p.percent != null && p.percent !== "" && Number.isFinite(Number(p.percent))));
       const existing = live.get(event.source)?.get(session);
       if (existing || hasMeta) {
         const L = existing || blankLive(event.source, session);
@@ -315,6 +316,9 @@ export function createStore({ root, fs: fsp }) {
     return null;
   }
 
+  // 待确认可能是首个信号。只按本会话续期，避免同客户端其他会话延长已失效的状态。
+  const lastSignalAt = (L) => Math.max(L.turnAt, L.toolAt, L.waitingAt, L.updatedAt);
+
   /** 该来源现在是否仍在工作（含「回合进行中 / 工具未返回」这类没有新事件的状态） */
   function isBusy(source, now = Date.now()) {
     const st = sourceStats.get(source);
@@ -322,7 +326,7 @@ export function createStore({ root, fs: fsp }) {
     const bySession = live.get(source);
     if (!bySession) return false;
     for (const [sessKey, L] of bySession.entries()) {
-      const lastSignal = Math.max(L.turnAt || 0, L.toolAt || 0, st?.lastWorkAt || 0);
+      const lastSignal = lastSignalAt(L);
       if (now - lastSignal > LIVE_MAX_SILENCE_MS) {
         bySession.delete(sessKey);   // 清理超时残留会话，防 live Map 长期膨胀
         continue;
@@ -333,58 +337,78 @@ export function createStore({ root, fs: fsp }) {
     return false;
   }
 
+  function writeStats() {
+    try {
+      ensureDataDir();
+      writeFileSync(`${root}/data/stats-${statsDay}.json`, JSON.stringify(statsSnapshotForDay()));
+    } catch { /* 落盘失败不影响运行 */ }
+  }
+
   function saveStats() {
     rolloverDay();
     if (statsSaveTimer) return;
     statsSaveTimer = setTimeout(() => {
       statsSaveTimer = 0;
-      try {
-        mkdirSync(`${root}/data`, { recursive: true });
-        writeFileSync(statsFile(), JSON.stringify({
-          date: dayKey(),
-          totalEvents,
-          tools: Object.fromEntries(toolCounts),
-          sources: Object.fromEntries([...sourceStats].map(([k, v]) => [k, { events: v.events, lastEventAt: v.lastEventAt, lastWorkAt: v.lastWorkAt }])),
-          tokens: Object.fromEntries(tokenBySource),
-          usage: Object.fromEntries(usageBySource),
-        }));
-      } catch { /* 落盘失败不影响运行 */ }
+      writeStats();
     }, 4000);
+  }
+
+  function restoreStats(d) {
+    rolloverDay();
+    if (hasTestData) {
+      events = [];
+      secBuckets.clear();
+      srcBuckets.clear();
+      lastQuietAt.clear();
+    }
+    hasTestData = !!d.hasTestData;
+    totalEvents = Number(d.totalEvents) || 0;
+    toolCounts.clear();
+    for (const [k, v] of Object.entries(d.tools || {})) {
+      const key = k.toLowerCase();
+      const item = v && typeof v === "object"
+        ? { name: String(v.name || k), count: Number(v.count) || 0 }
+        : { name: k, count: Number(v) || 0 };
+      const entry = toolCounts.get(key) || { name: item.name, count: 0, bySource: Object.create(null) };
+      entry.count += item.count;
+      for (const [src, count] of Object.entries(v?.bySource || {})) {
+        if (Number.isSafeInteger(count) && count > 0) entry.bySource[src] = (entry.bySource[src] || 0) + count;
+      }
+      toolCounts.set(key, entry);
+    }
+    sourceStats.clear();
+    for (const [k, v] of Object.entries(d.sources || {})) {
+      sourceStats.set(k, { events: Number(v.events) || 0, lastEventAt: Number(v.lastEventAt) || 0, lastType: "restored", lastWorkAt: Number(v.lastWorkAt) || 0 });
+    }
+    tokenBySource.clear();
+    for (const [k, v] of Object.entries(d.tokens || {})) {
+      // 旧快照未记录窗口是否由默认值补齐，保守标注推算。
+      if (v) tokenBySource.set(k, { ...v, estimated: v.estimated ?? !!v.window });
+    }
+    usageBySource.clear();
+    for (const [k, v] of Object.entries(d.usage || {})) {
+      if (v && typeof v === "object") {
+        usageBySource.set(k, {
+          input: Number(v.input) || 0,
+          cacheRead: Number(v.cacheRead) || 0,
+          output: Number(v.output) || 0,
+          turns: Number(v.turns) || 0,
+          model: v.model || null,
+          ...(v.method ? { method: v.method } : {}),
+          ...(v.exactTurns != null ? { exactTurns: Number(v.exactTurns) || 0 } : {}),
+          ...(v.estimatedTurns != null ? { estimatedTurns: Number(v.estimatedTurns) || 0 } : {}),
+        });
+      }
+    }
+    lastEventAt = Math.max(0, ...[...sourceStats.values()].map((s) => s.lastEventAt));
+    live.clear();
   }
 
   function loadStats() {
     try {
       const d = JSON.parse(readFileSync(statsFile(), "utf8"));
       if (d.date !== dayKey()) return;                    // 跨天：新的一天从 0 开始
-      totalEvents = Number(d.totalEvents) || 0;
-      for (const [k, v] of Object.entries(d.tools || {})) {
-        // 兼容旧格式（直接存数字）与新格式（{name,count}），同名不同大小写合并
-        const key = k.toLowerCase();
-        const item = v && typeof v === "object"
-          ? { name: String(v.name || k), count: Number(v.count) || 0 }
-          : { name: k, count: Number(v) || 0 };
-        const prev = toolCounts.get(key);
-        if (prev) prev.count += item.count;
-        else toolCounts.set(key, item);
-      }
-      for (const [k, v] of Object.entries(d.sources || {})) {
-        sourceStats.set(k, { events: Number(v.events) || 0, lastEventAt: Number(v.lastEventAt) || 0, lastType: "restored", lastWorkAt: Number(v.lastWorkAt) || 0 });
-      }
-      for (const [k, v] of Object.entries(d.tokens || {})) tokenBySource.set(k, v);
-      for (const [k, v] of Object.entries(d.usage || {})) {
-        if (v && typeof v === "object") {
-          usageBySource.set(k, {
-            input: Number(v.input) || 0,
-            cacheRead: Number(v.cacheRead) || 0,
-            output: Number(v.output) || 0,
-            turns: Number(v.turns) || 0,
-            model: v.model || null,
-            ...(v.method ? { method: v.method } : {}),
-            ...(v.exactTurns != null ? { exactTurns: Number(v.exactTurns) || 0 } : {}),
-            ...(v.estimatedTurns != null ? { estimatedTurns: Number(v.estimatedTurns) || 0 } : {}),
-          });
-        }
-      }
+      restoreStats(d);
       console.log(`[stats] 载入今日统计：${totalEvents} 事件 / ${toolCounts.size} 种工具`);
     } catch { /* 首日或坏文件 */ }
   }
@@ -402,8 +426,14 @@ export function createStore({ root, fs: fsp }) {
 
   /** 序列化用：导出今日统计（/stats GET 与 SIGTERM 落盘共用同一形状） */
   function statsSnapshot() {
+    rolloverDay();
+    return statsSnapshotForDay();
+  }
+
+  function statsSnapshotForDay() {
     return {
-      date: dayKey(),
+      date: statsDay,
+      hasTestData,
       totalEvents,
       tools: Object.fromEntries(toolCounts),
       sources: Object.fromEntries([...sourceStats].map(([k, v]) => [k, { events: v.events, lastEventAt: v.lastEventAt, lastWorkAt: v.lastWorkAt }])),
@@ -436,18 +466,19 @@ export function createStore({ root, fs: fsp }) {
       lastQuietAt.set(event.source, event.ts);
     }
     console.log(`[event] ${event.source} · ${event.type}`, JSON.stringify(event.payload).slice(0, 120));
-    // 环形缓冲只用于速率/类型统计：丢掉大 payload（文本已单独存 textBacklog），
-    // 500 条事件的最坏内存从 ~2MB 降到几十 KB
-    events.push(event.type === "text"
-      ? { source: event.source, type: event.type, ts: event.ts, payload: { kind: event.payload?.kind } }
-      : { source: event.source, type: event.type, ts: event.ts, payload: event.type === "tool_call" ? { name: event.payload?.name } : undefined });
-    if (events.length > MAX_EVENTS) events.shift();
+    if (event.__test) hasTestData = true;
+    const now = Date.now();
+    if (now >= nextSweep) {
+      events = events.filter((e) => e.ts > now - RATE_WINDOW_MS && e.ts <= now);
+      nextSweep = now + 1000;
+    }
+    events.push({ source: event.source, type: event.type, ts: event.ts });
     lastEventAt = event.ts;
     const st = sourceStats.get(event.source) ?? { events: 0, lastEventAt: 0, lastType: "", lastWorkAt: 0 };
     st.events += 1;
     st.lastEventAt = event.ts;
     st.lastType = event.type;
-    if (event.type !== "status") st.lastWorkAt = event.ts;   // status 不算工作：用它判断「是否在思考」会误判
+    if (event.type !== "status" && !event.payload?.snapshot) st.lastWorkAt = event.ts;
     sourceStats.set(event.source, st);
     totalEvents += 1;
     const sec = Math.floor(event.ts / 1000);
@@ -460,16 +491,17 @@ export function createStore({ root, fs: fsp }) {
     if (event.type === "tool_call") {
       const raw = String(event.payload?.name || "tool");
       const key = raw.toLowerCase();   // bash / Bash 合并计数，显示首次出现的写法
-      const entry = toolCounts.get(key);
-      if (entry) entry.count += 1;
-      else toolCounts.set(key, { name: raw, count: 1 });
+      const entry = toolCounts.get(key) || { name: raw, count: 0, bySource: Object.create(null) };
+      entry.count++;
+      entry.bySource[event.source] = (entry.bySource[event.source] || 0) + 1;
+      toolCounts.set(key, entry);
     }
     let outEvent = event;
     if (event.type === "text" && event.payload?.text) {
       const workspace = (event.payload.workspace ? String(event.payload.workspace).slice(0, 24) : null)
         || extractWorkspace(event.source, event.session)
         || undefined;
-      const item = { source: event.source, ts: event.ts, text: event.payload.text, kind: event.payload.kind, ...(workspace ? { workspace } : {}) };
+      const item = { source: event.source, ts: event.ts, ...(event.__test ? { test: true } : {}), text: event.payload.text, kind: event.payload.kind, ...(workspace ? { workspace } : {}) };
       textBacklog.push(item);
       if (textBacklog.length > TEXTS_MAX) textBacklog.shift();
       saveTextBacklog();
@@ -483,19 +515,19 @@ export function createStore({ root, fs: fsp }) {
     }
     if (event.type === "token") {
       const p = event.payload || {};
-      const prev = tokenBySource.get(event.source) || {};
-      const window = p.window || prev.window || DEFAULT_WINDOW[event.source] || null;
-      const pct = p.pct != null ? p.pct
-        : (window && p.used != null) ? p.used / window
-        : (p.maxUsage != null ? p.maxUsage : null);
-      tokenBySource.set(event.source, {
-        model: p.model ?? prev.model ?? null,
-        used: p.used ?? prev.used ?? null,
-        window,
-        pct: pct == null ? null : Math.max(0, Math.min(1, pct)),
-        conversations: p.conversations ?? null,
-        at: event.ts,
-      });
+      // 同一次上报才可配对。模型容量、累计用量或上一会话的 used 都不能替代当前占用。
+      const used = Number.isFinite(p.used) && p.used >= 0 ? p.used : null;
+      const window = Number.isFinite(p.window) && p.window > 0 ? p.window : null;
+      const ratio = p.pct ?? p.maxUsage ?? (window && used != null ? used / window : null);
+      const pct = Number.isFinite(ratio) && ratio >= 0 && ratio <= 1 ? ratio : null;
+      if (used != null || pct != null || window || p.snapshot) {
+        tokenBySource.set(event.source, {
+          model: p.model ?? null, used, window, pct,
+          estimated: !!p.estimatedWindow || p.method === "estimated",
+          conversations: p.conversations ?? null,
+          at: event.ts,
+        });
+      }
       if (!p.snapshot && (p.input != null || p.cacheRead != null || p.output != null)) {
         const u = usageBySource.get(event.source) ?? { input: 0, cacheRead: 0, output: 0, turns: 0, model: null };
         u.input += Math.max(0, Number(p.input) || 0);
@@ -525,16 +557,20 @@ export function createStore({ root, fs: fsp }) {
   }
 
   /** /state 与 SSE hello 的完整快照（deps：agent 注册表与 UI 配置，由调用方注入） */
-  function state({ agents, ui, presence }) {
+  function state({ agents, ui, presence, panel = false }) {
     const now = Date.now();
-    const window = events.filter((e) => now - e.ts < RATE_WINDOW_MS);
+    rolloverDay();
+    const window = events.filter((e) => e.ts <= now && now - e.ts < RATE_WINDOW_MS);
     const rate = (window.length / RATE_WINDOW_MS) * 1000; // 事件/秒
-    const byType = {};
+    const byType = Object.create(null);
     for (const e of window) byType[e.type] = (byType[e.type] || 0) + 1;
-    const bySource = {};
+    const bySource = Object.create(null);
     for (const e of window) bySource[e.source] = (bySource[e.source] || 0) + 1;
     return {
       now,
+      date: statsDay,
+      hasTestData,
+      rateWindowSec: RATE_WINDOW_MS / 1000,
       lastEventAt,
       idleMs: now - lastEventAt,
       rate: Math.round(rate * 100) / 100,
@@ -551,7 +587,7 @@ export function createStore({ root, fs: fsp }) {
         let openTools = 0;
         if (bySession) {
           for (const L of bySession.values()) {
-            const lastSignal = Math.max(L.turnAt || 0, L.toolAt || 0, s.lastWorkAt || 0);
+            const lastSignal = lastSignalAt(L);
             if (now - lastSignal > LIVE_MAX_SILENCE_MS) continue;
             if (L.turn) turn = true;
             openTools += L.openTools || 0;
@@ -573,6 +609,7 @@ export function createStore({ root, fs: fsp }) {
       agentSeries: Object.fromEntries([...srcBuckets].map(([src, b]) => [src, seriesFrom(b, now, 60)])),
       tokens: Object.fromEntries(tokenBySource),
       usage: summarizeUsage(usageBySource, customPricing),
+      toolCalls: [...toolCounts.values()].reduce((sum, t) => sum + t.count, 0),
       tools: [...toolCounts.values()].sort((a, b) => b.count - a.count).slice(0, 8).map((t) => ({ name: t.name, count: t.count })),
       totalEvents,
       agents: agents.agents(sourceStats, now, presence, isBusy),
@@ -599,7 +636,7 @@ export function createStore({ root, fs: fsp }) {
         const list = [];
         for (const [source, bySession] of live.entries()) {
           for (const [sessionId, L] of bySession.entries()) {
-            const lastSig = Math.max(L.turnAt || 0, L.toolAt || 0, L.waitingAt || 0, L.updatedAt || 0);
+            const lastSig = lastSignalAt(L);
             if (!lastSig || now - lastSig > LIVE_MAX_SILENCE_MS) continue;
             if (!L.turn && !L.openTools && !L.waiting && now - lastSig > WORK_HOLD_MS) continue;
             list.push({
@@ -619,7 +656,8 @@ export function createStore({ root, fs: fsp }) {
         }
         // 父会话优先，子会话紧跟其后，方便看板展示多 Agent 协同树
         list.sort((a, b) => (a.parentSessionId ? 1 : 0) - (b.parentSessionId ? 1 : 0) || a.agoMs - b.agoMs);
-        return list.slice(0, 16);
+        // 看板先按客户端过滤，再截取展示条数。普通快照保持原有上限。
+        return panel ? list : list.slice(0, 16);
       })(),
       structuredChannels: getStructuredChannels(90_000, now),
       view: agents.view,
@@ -676,7 +714,7 @@ export function createStore({ root, fs: fsp }) {
         try { ensureDataDir(); writeFileSync(TEXT_FILE, JSON.stringify(textBacklog.slice(-TEXTS_MAX))); } catch {}
       }
       flushHistorySync();
-      try { ensureDataDir(); writeFileSync(statsFile(), JSON.stringify(statsSnapshot())); } catch {}
+      writeStats();
     },
     flags,
     shot,
@@ -725,42 +763,6 @@ export function createStore({ root, fs: fsp }) {
       textBacklog = arr;
       try { ensureDataDir(); writeFileSync(TEXT_FILE, JSON.stringify(textBacklog)); } catch {}
     },
-    /** /stats POST：按导出快照回填（大小写合并工具名，来源 lastType 置 restored） */
-    restoreStats(d) {
-      rolloverDay();
-      totalEvents = Number(d.totalEvents) || 0;
-      toolCounts.clear();
-      for (const [k, v] of Object.entries(d.tools || {})) {
-        const key = k.toLowerCase();
-        const item = v && typeof v === "object"
-          ? { name: String(v.name || k), count: Number(v.count) || 0 }
-          : { name: k, count: Number(v) || 0 };
-        const prev = toolCounts.get(key);
-        if (prev) prev.count += item.count;
-        else toolCounts.set(key, item);
-      }
-      sourceStats.clear();
-      for (const [k, v] of Object.entries(d.sources || {})) {
-        sourceStats.set(k, { events: Number(v.events) || 0, lastEventAt: Number(v.lastEventAt) || 0, lastType: "restored", lastWorkAt: Number(v.lastWorkAt) || 0 });
-      }
-      tokenBySource.clear();
-      for (const [k, v] of Object.entries(d.tokens || {})) tokenBySource.set(k, v);
-      usageBySource.clear();
-      for (const [k, v] of Object.entries(d.usage || {})) {
-        if (v && typeof v === "object") {
-          usageBySource.set(k, {
-            input: Number(v.input) || 0,
-            cacheRead: Number(v.cacheRead) || 0,
-            output: Number(v.output) || 0,
-            turns: Number(v.turns) || 0,
-            model: v.model || null,
-            ...(v.method ? { method: v.method } : {}),
-            ...(v.exactTurns != null ? { exactTurns: Number(v.exactTurns) || 0 } : {}),
-            ...(v.estimatedTurns != null ? { estimatedTurns: Number(v.estimatedTurns) || 0 } : {}),
-          });
-        }
-      }
-      live.clear();
-    },
+    restoreStats,
   };
 }

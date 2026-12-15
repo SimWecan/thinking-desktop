@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Thinking Desktop Tools — Browser Companion",
   "short_name": "TD Tools",
-  "version": "26.12.7",
+  "version": "26.12.15",
   "description": "将网页版 ChatGPT / Gemini / Claude / DeepSeek / Kimi / MiMo / 智谱 GLM / Grok / 豆包 / Perplexity 的思考状态实时推送到本机 Thinking Desktop 壁纸（默认仅信号不上报正文）。",
   "icons": {
     "64": "icons/icon-64.png",

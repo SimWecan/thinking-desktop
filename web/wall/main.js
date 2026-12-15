@@ -16,7 +16,7 @@ const PAGE_BUILD = "wall-4";   // 自检用：确认壁纸加载的是新页面
 let UI = { ringText: "headline", panel: "hover", winddownSec: 30, lightsWindowSec: 12, ringChars: 90, visualPreset: "halo", displayMode: "all" };  // 来自 /state.ui
 const WINDDOWN = () => UI.winddownSec * 1000;   // 静默过渡窗口：窗口内环带逐渐减速到停止
 
-// 宿主在鼠标离开环带后驱动 3 秒倒计时；这里把它画在弹窗底部
+// 宿主在鼠标离开环带后驱动 2 秒倒计时；这里把它画在弹窗底部
 const HOVER_HIDE_SEC = 2.0;   // 与宿主 hoverCountdownEnd 保持一致
 window.__tdHoverCountdown = function (sec) {
   const el = document.getElementById("pnCountdown");
@@ -35,13 +35,13 @@ if (PANEL_ONLY) {
   document.documentElement.style.background = "transparent";
 }
 
-let panelHostVisible = !PANEL_ONLY;
+// 原生弹窗首次按需创建，宿主的 show 消息可能早于脚本加载。
+let panelHostVisible = true;
 window.__tdPanelVisible = (v) => {
   panelHostVisible = !!v;
-  if (panelHostVisible) {
-    renderText();
-    renderPanel();
-  }
+  panelMessage("正在读取最新数据…");
+  if (panelHostVisible) refreshState(true);
+  else stateRequest?.abort();
 };
 
 addEventListener("error", (e) => {
@@ -77,8 +77,7 @@ if (!PANEL_ONLY) {
 
 // ---------------- 状态 ----------------
 let energy = 0, rate = 0, byType = {}, bySource = {}, sources = [];
-let series = [], tools = [], tokens = {}, usage = null, agentSeries = {}, totalEvents = 0;
-let waitingInputs = [], activeSessions = [];
+let series = [], tools = [], waitingInputs = [];
 const textLines = [];
 let lastTextAt = 0, textSeq = 0;
 
@@ -162,6 +161,7 @@ function pushParams() {
 
 // 启动即回填最近的思考文本
 (async function seedTexts() {
+  if (PANEL_ONLY) return;
   try {
     // 先取一次配置，避免首屏用默认值（比如 ringChars）再跳变
     try {
@@ -181,7 +181,16 @@ halo.addEventListener("load", () => {
 });
 window.addEventListener("message", (ev) => {
   if (TD_ORIGIN !== "*" && ev.origin !== TD_ORIGIN) return;
-  if (ev.data && ev.data.td === "hover") { overRing = !!ev.data.ring; syncPanel(); return; }
+  if (ev.data && ev.data.td === "hover") {
+    const entering = !overRing && ev.data.ring;
+    overRing = !!ev.data.ring;
+    syncPanel();
+    if (entering && !HOST_POPUP) {
+      panelMessage("正在读取最新数据…");
+      refreshState(true);
+    }
+    return;
+  }
   if (ev.data && ev.data.td === "error") { haloError = `${ev.data.message} @ ${new Date(ev.data.at).toLocaleTimeString()}`; return; }
   if (ev.data && ev.data.td === "stall") { reportEvent("halo-stall", { silentMs: ev.data.silentFor }); return; }
   if (ev.data && ev.data.td === "ready") {
@@ -240,12 +249,16 @@ es.onmessage = (ev) => {
     rate = e.state.rate; byType = e.state.byType; bySource = e.state.bySource; sources = e.state.sources || [];
     series = e.state.series || series;
     waitingInputs = e.state.waitingInputs || [];
-    activeSessions = e.state.activeSessions || [];
     workAt = e.state.lastEventAt;
     sendSourceLights();   // 重连后光环里可能留着旧来源的残影（服务重启前点亮的），立即按当前状态对齐
     return;
   }
-  if (e.type === "view") { view = e.payload.agent || "all"; return; }
+  if (e.type === "view") {
+    view = e.payload.agent || "all";
+    panelMessage("正在切换视图…");
+    refreshState(true);
+    return;
+  }
   if (e.type === "notify") {
     const p = e.payload || {};
     const kind = p.kind || p.level || "done";
@@ -281,7 +294,7 @@ es.onmessage = (ev) => {
   }
   workAt = e.ts;
   if (e.type === "text") {
-    if (view === "all" || e.source === view) pushText(e.payload.text, e.source, e.payload.kind, e.payload.stream, e.payload.workspace);
+    if (!PANEL_ONLY && (view === "all" || e.source === view)) pushText(e.payload.text, e.source, e.payload.kind, e.payload.stream, e.payload.workspace);
     energy = Math.min(energy + 0.12, 1.6);
     return;
   }
@@ -290,10 +303,12 @@ es.onmessage = (ev) => {
 };
 es.onerror = () => { /* EventSource 自动重连 */ };
 
-let loopTick = 0, lastDebugAt = 0, lastDebugKey = "";
-setInterval(async () => {
+let loopTick = 0, lastDebugAt = 0, lastDebugKey = "", stateRequest = null;
+async function refreshState(force = false, forShot = false) {
   loopTick++;
   if (PANEL_ONLY && !panelHostVisible) return;
+  if (stateRequest && !force) return;
+  stateRequest?.abort();
   // 动态静默：若用户在控制台关闭壁纸展示（wallpaperEnabled === false），浏览器预览页同样强制进入零 rAF 待机省电
   const wallOff = UI.wallpaperEnabled === false && !PARAMS.has("force");
   const calm = wallOff ? 1 : currentCalm();
@@ -317,29 +332,29 @@ setInterval(async () => {
   energy *= 0.995;
   const panelShowing = PANEL_ONLY || panel.classList.contains("show");
   // 待机且看板未展开时降频到每 2 秒拉一次 /state，兼顾空闲开销与自检响应
-  if (idle && !panelShowing && !DEBUG && loopTick % 2 !== 0) return;
+  if (!force && idle && !panelShowing && !DEBUG && loopTick % 2 !== 0) return;
+  const request = stateRequest = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 5000);
   try {
-    const s = await (await fetch("/state")).json();
+    const response = await fetch(panelShowing || forShot ? "/state?panel=1" : "/state", { cache: "no-store", signal: request.signal });
+    if (!response.ok) throw new Error("state " + response.status);
+    const s = await response.json();
+    if (stateRequest !== request || request.signal.aborted) return;
+    if (!Number.isFinite(s.rate) || !Array.isArray(s.agents)) throw new Error("invalid state");
     rate = s.rate; byType = s.byType; bySource = s.bySource; sources = s.sources || [];
     series = TDLogic.normalizeSeries(s.series, 60);
     tools = s.tools || [];
-    tokens = s.tokens || {};
-    usage = s.usage || null;
-    agentSeries = s.agentSeries || {};
-    totalEvents = s.totalEvents || 0;
     waitingInputs = s.waitingInputs || [];
-    activeSessions = s.activeSessions || [];
     if (s.ui) UI = s.ui;
     if (s.view) view = s.view;
     agentsList = s.agents || [];
-    if (s.shot && !IS_SECONDARY) captureShot(!!s.shotFull);
     if (s.testPopup && !PANEL_ONLY) {
       const now2 = Date.now();
       if (now2 - lastTestPopup > 6000) {
         lastTestPopup = now2;
         try {
           window.webkit?.messageHandlers?.popup?.postMessage("show");
-          // 自检：show 之后让宿主进入 3 秒倒计时（走真实收起链路），而不是直接 hide
+          // 自检走宿主的正常倒计时收起链路。
           setTimeout(() => { try { window.webkit?.messageHandlers?.popup?.postMessage("countdown"); } catch {} }, 700);
         } catch {}
       }
@@ -353,9 +368,17 @@ setInterval(async () => {
     }
     sendSourceLights();
     const panelVisible = PANEL_ONLY || panel.classList.contains("show");
-    const needPanel = panelVisible || !!s.shot;
+    const needPanel = panelVisible || (!!s.shot && !HOST_POPUP);
     const __p0 = performance.now();
-    if (needPanel) renderPanel();
+    if (!PANEL_ONLY) renderMini();
+    if (needPanel) {
+      if (s.panel) {
+        panelState = s;
+        renderPanel();
+      } else if (panelShowing || forShot) panelMessage("看板数据不可用，请检查服务版本");
+      else { refreshState(true, true); return; }
+    }
+    if (s.shot && !IS_SECONDARY) captureShot(!!s.shotFull);
     panelMs = panelMs ? panelMs * 0.8 + (performance.now() - __p0) * 0.2 : (performance.now() - __p0);
     const lightsList = TDLogic.activeSources(sources, UI.lightsWindowSec * 1000).map((x) => x.source);
     const dbgKey = `${idle}|${standby}|${view}|${panelVisible}|${lightsList.join(",")}`;
@@ -389,9 +412,13 @@ setInterval(async () => {
           calm: +calm.toFixed(3),
           textPushes,
           lights: TDLogic.activeSources(sources, UI.lightsWindowSec * 1000).map((x) => x.source),
-          seriesPeak: Math.max(0, ...series),
-          tools: tools.slice(0, 3).map((t) => t.name),
-          agentsShown: (agentsList || []).filter((a) => a.enabled !== false).length,
+          seriesPeak: Math.max(0, ...(s.panel?.series || series)),
+          tools: (s.panel?.tools || tools).slice(0, 3).map((t) => t.name),
+          agentsShown: agentsList.filter((a) => a.enabled && (!s.panel || view === "all" || a.source === view)).length,
+          ...(needPanel && s.panel ? { panelMetrics: {
+            at: s.now, view, test: s.panel.test, events: s.panel.events, toolCalls: s.panel.toolCalls,
+            usage: s.panel.usage, display: document.getElementById("pn-usage").textContent,
+          } } : {}),
           panelShown: panel.classList.contains("show"),
           panelRect: needPanel ? [panel.offsetWidth, panel.offsetHeight] : null,
           lineW: needPanel ? ((textpane.querySelector(".tp-line") || {}).offsetWidth || 0) : null,
@@ -405,7 +432,16 @@ setInterval(async () => {
         }),
       }).catch(() => {});
     }
-  } catch {}
+  } catch {
+    if (stateRequest !== request) return;
+    panelMessage("数据暂不可用，正在重试…");
+    miniRate.textContent = "—";
+    miniDots.textContent = "";
+    drawSpark(miniSpark, [], "#ffffff", { height: 26 });
+  } finally {
+    clearTimeout(timeout);
+    if (stateRequest === request) stateRequest = null;
+  }
   if (DEBUG) {
     hud.style.opacity = 1;
     if (Date.now() - stateTimer > 500) {
@@ -418,7 +454,9 @@ setInterval(async () => {
         `<br><span style="opacity:.7">悬停圆带 → 打开右侧看板</span>`;
     }
   }
-}, 1000);
+}
+setInterval(refreshState, 1000);
+refreshState(true);
 
 // 面板尺寸变化时重绘曲线
 addEventListener("resize", () => { renderPanel(); });

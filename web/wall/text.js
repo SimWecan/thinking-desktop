@@ -67,23 +67,24 @@ function pushText(text, source, kind, stream, workspace) {
   } else {
     haloMsg({ td: "text", id: textLines[textLines.length - 1].id, text: flat });
   }
-  if (!(typeof PANEL_ONLY !== "undefined" && PANEL_ONLY && typeof panelHostVisible !== "undefined" && !panelHostVisible)) {
-    renderText();
-  }
   syncPanel();
 }
 
-function renderText() {
-  textpane.querySelectorAll(".tp-line").forEach((n) => n.remove());
+let lastTextSig = "";
+function renderText(recent, captureText) {
+  const sig = JSON.stringify([captureText, recent.map((line) => [line, colorOf(line.source)])]);
+  if (sig === lastTextSig) return;
+  lastTextSig = sig;
+  textpane.innerHTML = recent.length ? "" : `<div class="empty">${captureText ? "今日暂无正文记录" : "未开启正文采集"}</div>`;
   const frag = document.createDocumentFragment();
-  const recent = textLines.slice(-20);
   recent.forEach((line, i) => {
     const div = document.createElement("div");
     div.className = "tp-line" + (i < recent.length - 2 ? " dim" : "");
     const tag = document.createElement("span");
     tag.className = "tp-src";
-    tag.textContent = line.workspace ? `${line.src} · ${line.workspace}` : line.src;
-    tag.style.color = colorOf(line.key);
+    const src = SRC_LABEL[line.source] || line.source;
+    tag.textContent = panelTime(line.ts) + " · " + src + (line.workspace ? " · " + line.workspace : "");
+    tag.style.color = colorOf(line.source);
     div.appendChild(tag);
     div.appendChild(document.createTextNode(line.text));
     frag.appendChild(div);

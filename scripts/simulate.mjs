@@ -58,7 +58,7 @@ const SAMPLES = {
 const pick = (arr, i) => arr[i % arr.length];
 
 async function post(source, type, payload) {
-  const res = await api("/ingest", {
+  const res = await api("/ingest?test=1", {
     method: "POST",
     body: JSON.stringify({ source, type, payload }),
   });

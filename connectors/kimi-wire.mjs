@@ -40,11 +40,11 @@ export class KimiWireConnector extends Connector {
     /** @type {Map<string, {offset:number, mtimeMs:number}>} */
     this._files = new Map();
     this._lastTextAt = 0;
-    this._startedAt = Date.now();
+    this._lastScan = Date.now();
   }
 
   start() {
-    this._startedAt = Date.now();
+    this._lastScan = Date.now();
     if (!existsSync(this.dir)) {
       console.warn(`[${this.source}] sessions dir not found, waiting: ${this.dir}`);
     }
@@ -67,6 +67,8 @@ export class KimiWireConnector extends Connector {
   /** 扫描所有窗口期内活跃的 wire.jsonl（并行 agent 各有自己的会话目录） */
   _scan(initial = false) {
     const now = Date.now();
+    const previousScan = this._lastScan;
+    this._lastScan = now;
     const found = new Set();
     try {
       for (const ws of readdirSync(this.dir)) {
@@ -79,8 +81,8 @@ export class KimiWireConnector extends Connector {
           try { st = statSync(f); } catch { continue; }
           if (now - st.mtimeMs > this.activeWindowMs) continue;
           found.add(f);
-          // 首次启动跳到 EOF 不回放历史；运行期新建或续聊会话从 0 读但过滤启动前旧时间戳，避免续聊跨天旧会话把历史 usage 重复计入今日
-          if (!this._files.has(f)) this._files.set(f, { offset: initial ? st.size : 0, mtimeMs: st.mtimeMs, minTs: initial ? 0 : (this._startedAt - 60_000) });
+          // 新发现的会话只接收上次扫描后的活动。首块可能不足以读完历史。
+          if (!this._files.has(f)) this._files.set(f, { offset: initial ? st.size : 0, mtimeMs: st.mtimeMs, minTs: previousScan });
         }
       }
     } catch { /* 目录读取失败下次再试 */ }
@@ -100,7 +102,7 @@ export class KimiWireConnector extends Connector {
         try {
           fd = openSync(file, "r");
           const size = statSync(file).size;
-          if (size < state.offset) state.offset = 0;      // 文件被截断/轮换
+          if (size < state.offset) { state.offset = 0; state.minTs = this._lastScan; }      // 文件被截断/轮换
           if (size === state.offset) continue;
           const toRead = Math.min(size - state.offset, MAX_CHUNK);
           const buf = Buffer.alloc(toRead);
@@ -114,17 +116,8 @@ export class KimiWireConnector extends Connector {
           }
           state.offset += lastNl + 1;
           for (const line of slice.subarray(0, lastNl).toString("utf8").split("\n")) {
-            if (state.minTs && line.trim()) {
-              try {
-                const rawObj = JSON.parse(line);
-                const tVal = Number(rawObj?.time ?? rawObj?.timestamp);
-                const ts = Number.isFinite(tVal) && tVal > 0 ? (tVal < 1e12 ? tVal * 1000 : tVal) : NaN;
-                if (Number.isFinite(ts) && ts < state.minTs) continue;
-              } catch {}
-            }
-            this._handleLine(line, file);
+            this._handleLine(line, file, state.minTs);
           }
-          if (state.minTs) state.minTs = 0;
         } catch { /* 忽略瞬时读取错误 */ }
         finally { if (fd !== undefined) closeSync(fd); }
       }
@@ -133,10 +126,19 @@ export class KimiWireConnector extends Connector {
     }
   }
 
-  _handleLine(line, session = null) {
+  _handleLine(line, session = null, minTs = 0) {
     if (!line.trim()) return;
     let obj;
     try { obj = JSON.parse(line); } catch { return; } // 写入中的半行，跳过
+
+    const value = obj?.time ?? obj?.timestamp;
+    const numeric = Number(value);
+    const ts = numeric > 0 ? (numeric < 1e12 ? numeric * 1000 : numeric) : Date.parse(value);
+    if (Number.isFinite(ts)) {
+      if (ts < minTs) return;
+      // 实时 store 只维护当日统计。历史用量交给按事件时间切分的分析器。
+      if (obj?.type === "usage.record" && new Date(ts).toDateString() !== new Date().toDateString()) return;
+    }
 
     switch (obj?.type) {
       case "context.apply_compaction": {
@@ -189,6 +191,7 @@ export class KimiWireConnector extends Connector {
                 model: obj.model || "kimi",
                 used: input + cacheRead,
                 window: 262144,
+                estimatedWindow: true,
                 input,
                 cacheRead,
                 output,

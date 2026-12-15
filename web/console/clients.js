@@ -13,6 +13,7 @@ const PRESET_CLIENTS = [
 ];
 const CUSTOM_COLORS = { workbody: "#22C55E", "qwen-desktop": "#6D5DF6", "doubao-desktop": "#22D3EE" };
 let bindCache = [];
+let bindRequest = 0;
 
 const bindNote = (msg) => {
   if (!msg) return;
@@ -26,14 +27,16 @@ function notifyClientsChanged(opts = { rescan: true }) {
   }
 }
 
-async function agentsPost(body) {
+async function agentsPost(body, url = "/agents") {
   const payload = JSON.stringify(body);
-  let r = await fetch("/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+  const send = () => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+  let r = await send();
   if (r.status === 403) {
     await fetch("/console", { cache: "no-store" });
-    r = await fetch("/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+    r = await send();
   }
-  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const d = await r.json();
   if (d.pathOk === false) bindNote(t("pathMissing"));
   return d;
 }
@@ -41,11 +44,13 @@ async function agentsPost(body) {
 async function renderBinds() {
   const box = $("bindList");
   if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  const request = ++bindRequest;
   try {
     const [s, tc] = await Promise.all([
       fetch("/agents", { cache: "no-store" }).then((r) => r.json()),
       fetch("/tools/config", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
+    if (request !== bindRequest) return;
     bindCache = s.agents;
     const shown = s.agents.filter((a) => a.enabled || a.custom);
     const bound = new Set(shown.map((a) => a.source));
@@ -81,19 +86,33 @@ async function renderBinds() {
       }
     }
   } catch (e) {
+    if (request !== bindRequest) return;
     box.innerHTML = `<div class="note" style="padding:10px">${escHtml(t("loadFailed", { e: e.message }))}</div>`;
   }
+}
+
+// 编辑时列表可能已被定时刷新。按来源更新当前行，并忽略上传前发出的旧查询。
+function applyUploadedIcon(source, { iconUrl, iconCrop }) {
+  const agent = bindCache.find((a) => a.source === source);
+  const row = Array.from($("bindList").children).find((el) => el.dataset.source === source);
+  if (!row || !agent) return renderBinds();
+  ++bindRequest;
+  Object.assign(agent, { iconUrl, iconCrop });
+  const img = row.querySelector(".icon-prev img");
+  TDIcon.apply(img, iconCrop);
+  img.src = iconUrl;
 }
 
 function bindRow(a) {
   const row = document.createElement("div");
   row.className = "bind-row";
+  row.dataset.source = a.source;
   const iconSrc = a.iconUrl || `/icon/${encodeURIComponent(a.icon || a.source)}.png`;
   const color = safeColor(a.color || "#fff");
   row.innerHTML =
     `<span class="bind-cell" title="${escHtml(a.name)}">${escHtml(a.name)}${a.custom ? "" : `<span class="hex">${a.installed ? "" : escHtml(t("notInstalled"))}</span>`}</span>` +
     `<span class="bind-cell">` +
-      `<img class="icon-prev" src="${escHtml(iconSrc)}" alt="">` +
+      `<span class="icon-prev"><img src="${escHtml(iconSrc)}" alt=""></span>` +
       `<button class="mini" data-act="icon">${escHtml(t("importGif"))}</button>` +
       `<input type="file" accept="image/png,image/gif,image/webp,image/jpeg" hidden>` +
     `</span>` +
@@ -102,12 +121,13 @@ function bindRow(a) {
       `<button class="mini" data-act="browse">${escHtml(t("browse"))}</button>` +
     `</span>` +
     `<span class="bind-cell">` +
-      `<button class="swatch" data-act="color" style="background:${color}"></button>` +
-      `<span class="hex">${escHtml((a.color || "").toUpperCase())}</span>` +
+      `<button class="swatch" data-act="color" aria-label="${escHtml(t("particleColor"))}" style="background:${color}"></button>` +
+      `<button class="mini hex" data-act="hex">${escHtml((a.color || "").toUpperCase())}</button>` +
     `</span>` +
     `<label class="bind-cap" title="${escHtml(t("bindTextTip"))}"><input type="checkbox" data-act="cap" ${a.captureText ? "checked" : ""}><span>${escHtml(t("bindText"))}</span></label>` +
     `<button class="mini" data-act="del" title="${escHtml(a.custom ? t("remove") : t("disable"))}">${a.custom ? "−" : "◻"}</button>`;
 
+  TDIcon.apply(row.querySelector(".icon-prev img"), a.iconCrop);
   const path = row.querySelector("input[type=text]");
   path.onchange = async () => {
     await agentsPost({ source: a.source, path: path.value.trim() });
@@ -117,6 +137,7 @@ function bindRow(a) {
   };
   row.querySelector('[data-act="browse"]').onclick = () => openFs(a, path);
   row.querySelector('[data-act="color"]').onclick = (e) => openPalette(a, e.currentTarget);
+  row.querySelector('[data-act="hex"]').onclick = (e) => openPalette(a, e.currentTarget);
   row.querySelector('[data-act="cap"]').onchange = async (e) => {
     await agentsPost({ source: a.source, enabled: true, captureText: e.target.checked });
     await renderBinds();
@@ -134,18 +155,12 @@ function bindRow(a) {
   };
   const file = row.querySelector('input[type="file"]');
   row.querySelector('[data-act="icon"]').onclick = () => file.click();
-  file.onchange = async () => {
+  file.onchange = () => {
     const f = file.files && file.files[0];
+    file.value = "";
     if (!f) return;
     if (f.size > 8 * 1024 * 1024) { bindNote(t("gifTooBig")); return; }
-    const dataUrl = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(f); });
-    const r = await fetch("/agents/icon", { method: "POST", body: JSON.stringify({ source: a.source, dataUrl }) });
-    if (r.ok) {
-      const d = await r.json();
-      row.querySelector("img.icon-prev").src = d.iconUrl + "?t=" + Date.now();
-      bindNote(t("gifUpdated"));
-    } else bindNote(t("gifFailed"));
-    renderBinds();
+    openIconEditor(a, f);
   };
   return row;
 }
@@ -190,7 +205,7 @@ const hsvToRgb = (h, s, v) => TDColor.hsvToRgb(h, s, v);
 const rgbHex = (rgb) => TDColor.rgbToHex(rgb);
 const hexToHsv = (hex) => TDColor.hexToHsv(hex);
 
-function drawPalette() {
+function drawPalette(typing = false) {
   const cv = $("svCanvas"), x = cv.getContext("2d");
   const w = cv.width, h = cv.height;
   x.fillStyle = `hsl(${pal.h},100%,50%)`; x.fillRect(0, 0, w, h);
@@ -202,7 +217,10 @@ function drawPalette() {
   x.strokeStyle = "#000"; x.lineWidth = 2; x.beginPath(); x.arc(px, py, 5, 0, Math.PI * 2); x.stroke();
   x.strokeStyle = "#fff"; x.lineWidth = 1; x.beginPath(); x.arc(px, py, 5, 0, Math.PI * 2); x.stroke();
   const hex = rgbHex(hsvToRgb(pal.h, pal.s, pal.v));
-  $("palHex").value = hex;
+  if (!typing) $("palHex").value = hex;
+  $("palHex").setAttribute("aria-invalid", "false");
+  $("palError").textContent = "";
+  $("palOk").disabled = false;
   $("palPreview").style.background = hex;
   $("hueSlider").value = pal.h;
 }
@@ -222,6 +240,8 @@ function openPalette(agent, btn) {
   }
   drawPalette();
   $("palettePop").classList.add("show");
+  $("palHex").focus();
+  $("palHex").select();
 }
 
 function bindPaletteEvents() {
@@ -237,15 +257,41 @@ function bindPaletteEvents() {
   cv.addEventListener("pointermove", (e) => { if (drag) pick(e); });
   cv.addEventListener("pointerup", () => { drag = false; });
   $("hueSlider").oninput = (e) => { pal.h = Number(e.target.value); drawPalette(); };
-  $("palHex").onchange = (e) => { const h2 = hexToHsv(e.target.value); if (h2) { pal = { ...pal, ...h2 }; drawPalette(); } };
-  $("palCancel").onclick = () => $("palettePop").classList.remove("show");
-  $("palOk").onclick = async () => {
-    const hex = rgbHex(hsvToRgb(pal.h, pal.s, pal.v));
+  const input = $("palHex");
+  input.oninput = () => {
+    const hsv = hexToHsv(input.value);
+    if (!hsv) {
+      input.setAttribute("aria-invalid", "true");
+      $("palError").textContent = t("hexError");
+      $("palOk").disabled = true;
+      return;
+    }
+    pal = { ...pal, ...hsv };
+    drawPalette(true); // 三位简写也合法，输入到第三位时不要改写光标后的内容
+  };
+  input.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") $("palOk").click();
+    if (e.key === "Escape") $("palCancel").click();
+  };
+  $("palCancel").onclick = () => {
     $("palettePop").classList.remove("show");
-    if (!pal.target) return;
-    await agentsPost({ source: pal.target.source, color: hex });
-    await renderBinds();
-    notifyClientsChanged({ rescan: false });
+    pal.btn?.focus();
+  };
+  $("palOk").onclick = async () => {
+    const hex = TDColor.normalizeHex(input.value);
+    if (!hex || !pal.target) return;
+    const target = pal.target;
+    $("palOk").disabled = true;
+    try {
+      await agentsPost({ source: target.source, color: hex });
+      if (pal.target === target) $("palettePop").classList.remove("show");
+      await renderBinds();
+      notifyClientsChanged({ rescan: false });
+    } catch {
+      $("palError").textContent = t("saveFailed");
+      $("palOk").disabled = false;
+    }
   };
 }
 

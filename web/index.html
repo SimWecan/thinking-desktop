@@ -64,6 +64,12 @@
     color: rgba(255,255,255,.82);
   }
   #panel.show { transform: translate(0, -50%); opacity: 1; }
+  #pn-message { display: none; }
+  #panel.unavailable > :not(#pn-message):not(#pnCountdown) { display: none; }
+  #panel.unavailable #pn-message { display: block; margin: auto; padding: 20px; }
+  #panel .pn-head #pn-view { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: 12px; }
+  #panel .pn-head #pn-view.test { color: #fbbf24; }
+  #pn-usage { margin-top: 4px; color: rgba(255,255,255,.72); font-size: 9px; }
 
   #panel .pn-head { display: flex; align-items: baseline; justify-content: space-between; letter-spacing: 1.6px; }
   #panel .pn-head b { font-size: 10px; font-weight: 600; color: #fff; }
@@ -84,7 +90,7 @@
   #panel .pn-block { display: flex; flex-direction: column; }
   #panel .pn-block.grow { min-height: 0; flex: 1 1 auto; }
 
-  #panel .ag { display: grid; grid-template-columns: 8px minmax(0,1fr) 66px 34px 40px; align-items: center; gap: 7px; padding: 2px 0; }
+  #panel .ag { display: grid; grid-template-columns: 8px minmax(0,1fr) 66px 46px 40px; align-items: center; gap: 7px; padding: 2px 0; }
   #panel .ag canvas.sp { width: 66px; height: 16px; display: block; }
   #panel .ag .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
   #panel .ag:not(.off) .dot { animation: dotPulse 2.4s ease-in-out infinite; }
@@ -96,7 +102,7 @@
   */
   #panel .ag .age { text-align: right; color: rgba(255,255,255,.4); font-size: 9px; }
   #panel .ag .cnt { text-align: right; color: rgba(255,255,255,.62); font-variant-numeric: tabular-nums; }
-  #pn-ctx .crow { display: grid; grid-template-columns: 8px minmax(0,1fr) 70px 42px; align-items: center; gap: 7px; padding: 2px 0; }
+  #pn-ctx .crow { display: grid; grid-template-columns: 8px minmax(0,1fr) 90px 42px; align-items: center; gap: 7px; padding: 2px 0; }
   #pn-ctx .crow .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   #pn-ctx .crow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255,255,255,.72); }
   #pn-ctx .crow .md { color: rgba(255,255,255,.42); font-size: 8px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -123,7 +129,7 @@
   }
   #textpane .tp-line { white-space: pre-wrap; word-break: break-word; }
   #textpane .tp-line.dim { color: rgba(255,255,255,.42); }
-  /* 悬停视图的收起倒计时：离开环带后 3 秒倒计时可见 */
+  /* 悬停视图的收起倒计时：离开环带后 2 秒倒计时可见 */
   #pnCountdown {
     display: flex; align-items: center; gap: 8px; height: 14px; margin-top: 2px;
     opacity: 0; transition: opacity .18s ease; font-size: 9px; color: rgba(255,255,255,.55);
@@ -160,19 +166,20 @@
   <div class="row"><span class="dots" id="mini-dots"></span><b id="mini-rate">0.0</b><span>ev/s</span></div>
 </div>
 
-<aside id="panel">
+<aside id="panel" class="unavailable">
+  <div id="pn-message">正在读取最新数据…</div>
   <div class="pn-head"><b>THINKING DESKTOP</b><span id="pn-view">ALL AGENTS</span></div>
   <div class="pn-rate">
-    <div class="num"><b id="pn-rate">0.0</b><small>ev/s</small></div>
+    <div class="num"><b id="pn-rate">—</b><small>事件/秒 · 近10秒</small></div>
     <canvas id="pn-spark"></canvas>
   </div>
   <div class="pn-stats" id="pn-stats"></div>
   <div id="pn-wait"></div>
   <div class="pn-block" id="pn-swarm-wrap"><h4>ACTIVE SWARM</h4><div id="pn-swarm"></div></div>
-  <div class="pn-block"><h4>AGENTS</h4><div id="pn-agents"></div></div>
-  <div class="pn-block"><h4>TOOLS</h4><div id="pn-tools"></div></div>
-  <div class="pn-block"><h4>CONTEXT</h4><div id="pn-ctx"></div></div>
-  <div class="pn-block grow"><h4>THOUGHT STREAM</h4><div id="textpane"></div></div>
+  <div class="pn-block"><h4>客户端 · 近60秒趋势 / 今日事件 / 最近活动</h4><div id="pn-agents"></div></div>
+  <div class="pn-block"><h4>今日工具调用 · 前五</h4><div id="pn-tools"></div></div>
+  <div class="pn-block"><h4>最近一次上下文计量</h4><div id="pn-ctx"></div><div id="pn-usage"></div></div>
+  <div class="pn-block grow"><h4>今日会话片段</h4><div id="textpane"></div></div>
   <div id="pnCountdown"><i></i><span>2.0s 后收起</span></div>
 </aside>
 

@@ -11,7 +11,7 @@
  *      - Gemini Antigravity：`transcript.jsonl` → PLANNER_RESPONSE.{input_tokens, cache_read_tokens, output_tokens}
  *      - DeepSeek Harness：`session*.jsonl.zstd` → assistant/message.data.usage
  *      - Kimi Desktop：`wire.jsonl` → usage.record（inputOther/inputCacheRead/inputCacheCreation/output）
- *      - Codex：`~/.codex/sessions/**\/*.jsonl` → event_msg:token_count.last_token_usage（自动扣除 cached 重复计数）
+ *      - Codex：`~/.codex/sessions/**\/*.jsonl[.zst|.zstd]` → event_msg:token_count.last_token_usage（自动扣除 cached 重复计数）
  *      - Claude Code：`~/.claude/projects/**\/*.jsonl` → assistant.message.usage
  *      - Cline / Roo Code：`tasks/<id>/ui_messages.json` → api_req_started.{tokensIn, cacheReads, tokensOut}
  *   2) 逆向估算（estimated）：当客户端输出文件无显式 usage 字段（如旧版会话、纯输出日志、自定义目录）时，
@@ -25,6 +25,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import * as zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { join, extname } from "node:path";
@@ -146,7 +147,7 @@ export function aggregateDaySummaries(dayItems = [], customPricing = {}) {
       acc.exactTurns += Math.max(0, Number(u.exactTurns) || 0);
       acc.estimatedTurns += Math.max(0, Number(u.estimatedTurns) || 0);
       acc.filesScanned += Math.max(0, Number(u.filesScanned) || 0);
-      if (u.model) acc.model = u.model;
+      if (u.model) acc.model = src === "codex" ? codexModel(acc.model, u.model) : u.model;
       if (u.method === "live") acc._hasLive = true;
     }
   }
@@ -162,6 +163,8 @@ export function aggregateDaySummaries(dayItems = [], customPricing = {}) {
     startDate: dayItems[0]?.date || "",
     endDate: dayItems[dayItems.length - 1]?.date || "",
     daysCount: dayItems.length,
+    ...(dayItems.some((day) => day?.chatgptUnmetered) && !summary.bySource["chatgpt-desktop"]
+      ? { chatgptUnmetered: true } : {}),
     analyzedAt: latestAnalyzedAt || Date.now(),
     durationMs,
     totalFilesScanned,
@@ -742,11 +745,19 @@ export function parseKimiWireFile(filePath, range) {
   const b = emptyBucket();
   let raw = "";
   let fileMtime = 0;
+  let legacyTailStart = Infinity;
   try {
     const st = statSync(filePath);
     if (st.size > MAX_JSONL_BYTES) return b;
     fileMtime = st.mtimeMs;
-    raw = readFileSync(filePath, "utf8");
+    const bytes = readFileSync(filePath);
+    // 旧连接器只过滤最初 2 MiB 的完整行，后续块可能把过去几天的 usage 当成今日新增。
+    const chunk = 2 * 1024 * 1024;
+    if (bytes.length > chunk) {
+      const cut = bytes.subarray(0, chunk).lastIndexOf(10) + 1;
+      if (cut > 0) legacyTailStart = bytes.toString("utf8", 0, cut).length;
+    }
+    raw = bytes.toString("utf8");
   } catch { return b; }
 
   const exactBucket = emptyBucket();
@@ -766,7 +777,11 @@ export function parseKimiWireFile(filePath, range) {
     pendingTs = 0;
   };
 
+  const legacyTail = emptyBucket();
+  let offset = 0;
   for (const line of raw.split("\n")) {
+    const inTail = offset >= legacyTailStart;
+    offset += line.length + 1;
     if (!line.trim()) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
@@ -777,6 +792,9 @@ export function parseKimiWireFile(filePath, range) {
     if (o.type === "usage.record") {
       const exact = extractExplicitUsage(o);
       if (exact) {
+        if (inTail && parseTs(o.time ?? o.timestamp, Infinity) < range.startMs) {
+          addExact(legacyTail, exact, exact.model || model);
+        }
         tracker.syncFromExact(exact);
         if (inRange) addExact(exactBucket, exact, exact.model || model);
       }
@@ -827,6 +845,7 @@ export function parseKimiWireFile(filePath, range) {
   // 同一文件若有精确 usage.record，则优先采用精确计量；否则采用文本逆向估算结果
   const chosen = exactBucket.exactTurns > 0 ? exactBucket : estBucket;
   if (chosen.turns > 0) chosen.filesScanned = 1;
+  else if (legacyTail.turns) chosen.legacyTail = legacyTail;
   return chosen;
 }
 
@@ -856,7 +875,11 @@ export function parseKimiContextUsageFallback(filePath, range) {
 }
 
 // ==================== 4. Codex ====================
-export function parseCodexSessionFile(filePath, range) {
+// 同一日可能包含主模型和自动审查，不能把整日用量都标给最后一个模型。
+function codexModel(previous, next) {
+  return previous && next && previous !== next ? "codex-multiple" : next || previous;
+}
+export function parseCodexSessionFile(filePath, range, zstdBin = "zstd") {
   const b = emptyBucket();
   let raw = "";
   let fileMtime = 0;
@@ -864,14 +887,22 @@ export function parseCodexSessionFile(filePath, range) {
     const st = statSync(filePath);
     if (st.size > MAX_JSONL_BYTES) return b;
     fileMtime = st.mtimeMs;
-    raw = readFileSync(filePath, "utf8");
+    if (/\.zstd?$/.test(filePath)) {
+      raw = typeof zlib.zstdDecompressSync === "function"
+        ? zlib.zstdDecompressSync(readFileSync(filePath), { maxOutputLength: MAX_ZSTD_OUT_BYTES }).toString("utf8")
+        : execFileSync(zstdBin, ["-q", "-d", "-c", "--", filePath], {
+            maxBuffer: MAX_ZSTD_OUT_BYTES, encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"],
+          });
+    } else {
+      raw = readFileSync(filePath, "utf8");
+    }
   } catch { return b; }
 
   const exactBucket = emptyBucket();
   const estBucket = emptyBucket();
   const tracker = createContextTracker(2400);
   let model = "codex";
-  let lastTotalKey = "";
+  const seenTotals = new Set();
 
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
@@ -886,13 +917,13 @@ export function parseCodexSessionFile(filePath, range) {
     if (o.type === "event_msg" && o.payload?.type === "token_count" && o.payload?.info?.last_token_usage) {
       const info = o.payload.info;
       const tot = info.total_token_usage;
-      const key = tot ? `${tot.total_tokens}:${tot.input_tokens}:${tot.output_tokens}` : "";
-      if (key && key === lastTotalKey) continue; // 去重重复广播的 token_count 快照
-      if (key) lastTotalKey = key;
+      const key = tot?.total_tokens != null || tot?.input_tokens != null ? `${tot.total_tokens}:${tot.input_tokens}:${tot.output_tokens}` : "";
+      if (key && seenTotals.has(key)) continue; // 去重重复广播的 token_count 快照
+      if (key) seenTotals.add(key);
       const exact = extractExplicitUsage(info.last_token_usage);
       if (exact) {
         tracker.syncFromExact(exact);
-        if (inRange) addExact(exactBucket, exact, model);
+        if (inRange) addExact(exactBucket, exact, codexModel(exactBucket.model, model));
       }
       continue;
     }
@@ -1322,6 +1353,7 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       record("deepseek-harness", agg);
     }
 
+    const kimiLegacyTails = [];
     // 3. Kimi Desktop
     if (want("kimi-desktop")) {
       const agg = emptyBucket();
@@ -1331,7 +1363,9 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
           filter: (_fp, name, st) => name === "wire.jsonl" && st.mtimeMs >= range.startMs,
         });
         for (const f of files) {
-          mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseKimiWireFile(fp, range)));
+          const part = cachedParse(range.date, f.path, (fp) => parseKimiWireFile(fp, range));
+          if (part?.legacyTail) kimiLegacyTails.push(part.legacyTail);
+          mergeBucket(agg, part);
         }
       }
       if (agg.turns === 0 && p["kimi-agent"]) {
@@ -1348,10 +1382,19 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       const agg = emptyBucket();
       const files = walkFiles(p["codex-sessions"], {
         maxDepth: 5,
-        filter: (_fp, name, st) => name.endsWith(".jsonl") && st.mtimeMs >= range.startMs,
+        filter: (_fp, name, st) => /\.jsonl(?:\.zstd?)?$/.test(name) && st.mtimeMs >= range.startMs,
       });
+      // 归档过程中原文件和压缩副本可能短暂共存，优先采用仍在追加的原文件。
+      const sessions = new Map();
       for (const f of files) {
-        mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseCodexSessionFile(fp, range)));
+        const key = f.path.replace(/\.zstd?$/, "");
+        if (key === f.path || !sessions.has(key)) sessions.set(key, f);
+      }
+      for (const f of sessions.values()) {
+        const part = cachedParse(range.date, f.path, (fp) => parseCodexSessionFile(fp, range, zstdBin));
+        const model = codexModel(agg.model, part?.model);
+        mergeBucket(agg, part);
+        agg.model = model;
       }
       record("codex", agg);
     }
@@ -1449,7 +1492,7 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       record(source, agg);
     }
 
-    return { bySource: out, durationMs: Date.now() - t0 };
+    return { bySource: out, kimiLegacyTails, durationMs: Date.now() - t0 };
   }
 
   /**
@@ -1475,6 +1518,7 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
 
     const merged = {};
     const hasDedicatedAg = !!scanned.bySource.antigravity;
+    let kimiReplayExcluded = 0;
     const allSources = new Set([...Object.keys(scanned.bySource), ...Object.keys(liveUsage || {})]);
     for (const src of allSources) {
       const f = scanned.bySource[src];
@@ -1486,6 +1530,13 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       const fTot = f ? (f.input + f.cacheRead + f.output) : 0;
       const lTot = l ? ((Number(l.input) || 0) + (Number(l.cacheRead) || 0) + (Number(l.output) || 0)) : 0;
       if (fTot <= 0 && lTot <= 0) continue;
+
+      // 仅排除已证实的整笔旧版重放。当天有文件计量、来源已标注或任一字段不符时保留原有融合规则。
+      if (src === "kimi-desktop" && !f && l && !l.method && scanned.kimiLegacyTails?.some((tail) =>
+        ["input", "cacheRead", "output", "turns", "model"].every((key) => tail[key] === l[key]))) {
+        kimiReplayExcluded = lTot;
+        continue;
+      }
 
       const isGeminiChatFile = src === "gemini-desktop" && /^gemini-chat/i.test(String(f?.model || ""));
       const isGeminiChatLive = src === "gemini-desktop" && /^gemini-chat/i.test(String(l?.model || ""));
@@ -1524,6 +1575,9 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       analyzedAt: scanned.at || Date.now(),
       durationMs: scanned.durationMs || 0,
       totalFilesScanned,
+      ...(kimiReplayExcluded ? { kimiReplayExcluded } : {}),
+      ...(agents?.bindings?.["chatgpt-desktop"]?.enabled && !summary.bySource["chatgpt-desktop"]
+        ? { chatgptUnmetered: true } : {}),
       ...summary,
     };
   }

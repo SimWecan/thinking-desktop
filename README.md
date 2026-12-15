@@ -2,7 +2,7 @@
 
 把本机所有大模型桌面端软件的「思考过程」具像化为一张实时桌面壁纸。
 
-> **隐私优先（`v261210` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
+> **隐私优先（`v261215` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
 
 > 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html> · AI 一键安装配置指南：[AI_SETUP.md](./AI_SETUP.md) · 联系开发者：<https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0>
 
@@ -18,7 +18,7 @@
 - **悬停出窗（原生弹窗）**：鼠标停在**环带上**时由原生宿主弹出一个独立的无边框浮窗（`NSPanel`，浮于普通窗口之上、透明、不抢焦点、不拦截点击），内嵌只渲染看板的 `/wall?panel=1`；移开后开始 **2 秒倒计时**（弹窗底部有实时倒计时条），到点淡出；倒计时中回到环带立即取消。窗口层级在桌面之上、普通应用窗口之下（不会浮在所有应用最前面），位置默认贴右，和环带重叠时自动换到左侧。壁纸页本身不再画侧栏，浏览器预览仍走页内面板（白框透明底白字、从光环向右滑入，每行标注来源），移开即收起；不做任何悬停放大/特写。点击穿透仍由原生宿主全局转发，点桌面任意位置都会激起冲击波。浏览器预览 `http://127.0.0.1:7799` 原生生效；预览可用 `?force=idle` / `?force=active` 强制指定形态
 - **真实数据优先**：`npm run backfill` 从今天的真实会话里按来源配额 + 等距取样回填（DSH 的 reasoning、Kimi 的 think/output），通过 `POST /texts` 原子替换服务端缓冲，避免模拟数据残留；工具/上下文统计只来自真实事件
 - **思考日志上墙（启动即回填）**：`/texts` 会保留最近的思考文本，壁纸一启动就把环带和视窗填满（不用等下一次事件）。环带用角度把最近的文本切成互不相同的片段铺进各个数据块（不会整圈重复同一段），6.4px 字号可读。内容直接来自开源模型落盘的**真实思考日志**（DeepSeek Harness 会话里的 `reasoning`、Kimi wire 里的 `think` 片段），整段不截句——环带数据块实时铺最新内容，右侧视窗按原文（保留换行）完整展示，每行标注来源；只保留最近 60 段、单段上限 6000 字，避免无限膨胀。闭源 AI 无本地日志时环带退回预设动画
-- **右侧实时看板**：鼠标停在环带上展开——60s 总速率曲线（面积渐变 + 末点）、EVENTS/TOOLS/AGENTS 统计、**每个 agent 自己的 60s 迷你曲线** + 专属色 + 累计事件 + 最后活跃时间、工具调用分布、**CONTEXT 段逐 agent 的上下文占用**（DSH 用 usage 的 input+cacheRead / contextWindow，Kimi 用 maxUsage）、以及逐行标注来源的思考流；右上角另有常驻迷你曲线与活跃厂商色点，不悬停也能看到节奏
+- **右侧实时看板**：悬停环带查看全部已绑定客户端或当前单一客户端的近 10 秒平均事件速率、60 秒曲线、今日事件与工具调用次数。共用商标的客户端各自计量。旧版无法归属来源的工具记录不计入，显示「≥」或「—」。上下文标注最近采样时间，估算占用率显示「≈」，未知显示「—」。今日 Token 账本标注计量覆盖范围、含估算的用量和预估费用。会话片段仅显示已开启正文采集的客户端当天记录。
 - **停环判定**：任一来源 **20s** 内没有真实工作事件（`status` 不计）→ 环带停转；`turn/end` 会立刻解除忙碌宽限。**回合/工具未结束不算空闲**：长构建、长思考期间会话文件不追加新行，只要 `turn/start` 没等到 `turn/end`、或 `tool_call` 没等到 `tool_result`，环带就保持转动（完全静默 20 分钟视为崩溃残留，自动失效；服务重启时会从会话尾部恢复未闭合的回合）；`/health` 的每个通道带 `busy/turn/openTools`，控制台「AI 桌面端通道」直接显示「回合进行中 / 工具执行中 / 工作中 / 空闲」。闭源端（Gemini/ChatGPT）的 CPU 活动检测带**空闲基线 + 滞后**（进入 ≥ max(14%, 基线+8) 且连续 2 次，退出跌破 max(7%, 基线+4) 连续 3 次），避免它们自身的轻微 CPU 抖动反复把壁纸唤醒
 - **切换平滑**：多厂商并行时，新来源 0.6s 淡入、退出时约 2-4s 渐隐；环带分道位置随在场数量平滑滑动（1 个居中 → 2 个 1/3、2/3 → …），整帧主色按帧插值过渡，不会硬切；进入待机时清掉光效层，避免半透明光斑冻在冻结帧上
 - **多厂商光效**：每个厂商一个专属色——DeepSeek 深蓝 `#1E3A8A`、Kimi 白 `#FFFFFF`、Gemini 蓝紫 `#7C6BF2`、ChatGPT / Codex 紫 `#8B5CF6`。谁在跑（12s 内有真实工作事件，只有「开着」不算）就把**整个画面**按它的颜色染色（canvas `color` 混合，只改色相/饱和度、保留亮度）：环内外粒子、彗星、网纹、光束、环带一起变色。多厂商并行时按强度加权混色，同时各占一条环带通道做分道辉光 + 彩色粒子
@@ -121,11 +121,11 @@ web/tray.html        ← 右上角托盘：综合/单一形态切换 + 厂商动
 Lively Wallpaper / Wallpaper Engine / 原生宿主（macOS .app、Windows win/）
 ```
 
-## 一句话安装（下载用户 · 最新 `v261210`）
+## 一句话安装（下载用户 · 最新 `v261215`）
 
 把下面这段直接交给任意 AI 桌面端或终端 Agent（DeepSeek / Kimi / ChatGPT / Claude / Gemini Antigravity / Xiaomi MiMo / 智谱 GLM / Grok Build / 豆包…）：
 
-> 帮我安装或升级 Thinking Desktop（最新版本 v261210）：把本机 AI 桌面端的思考过程变成实时桌面壁纸与 Token 账本。
+> 帮我安装或升级 Thinking Desktop（最新版本 v261215）：把本机 AI 桌面端的思考过程变成实时桌面壁纸与 Token 账本。
 > 先判断我的操作系统，然后只执行对应的一条命令：
 > **macOS**：`curl -fsSL https://software.terrafin.top/downloads/install-online.sh | bash`（覆盖升级加 `-s -- --force`）
 > **Windows**：`irm https://software.terrafin.top/downloads/install-online.ps1 | iex`

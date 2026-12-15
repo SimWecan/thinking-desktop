@@ -10,7 +10,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${TD_VERSION:-$(node -p "require('$ROOT/package.json').version")}"
-STAGE="$(mktemp -d /tmp/td-portable-XXXX)"
+STAGE="$(mktemp -d "${TMPDIR:-$ROOT}/td-portable-XXXX")"
 OUT_VER="$ROOT/dist/Thinking-Desktop-$VERSION-macos.tar.gz"
 OUT_FIXED="$ROOT/dist/Thinking-Desktop-macos.tar.gz"
 

@@ -90,7 +90,7 @@ web/
 |---|---|---|
 | 桌面预览 | `/ui` 的 ring + `/haloflux/?preview=1` iframe | `POST /ui`（拖动/缩放，400ms 防抖） |
 | 绑定客户端 | `/agents`（含 installed/enabled/color/path/iconUrl/custom） | `POST /agents`（颜色/路径/图标；`action:create` 新增自定义、`action:remove` 删除，path 返回 `pathOk`） |
-| 自定义动图 | `/icon/custom/<source>.<png\|gif\|webp>` | `POST /agents/icon`（dataUrl，≤3MB） |
+| 自定义动图 | `/icon/custom/<source>.<png\|gif\|webp\|jpg>?v=…`，托盘订阅 `/agents/changes` | `POST /agents/icon`（source、dataUrl，原图 ≤8MB，可选 iconCrop 保存非破坏性裁切与缩放） |
 | 文件夹选择 | `GET /fs?path=`（仅 home 下、只列目录） | — |
 | 运行状态 | `/health`（cpuPct/rssMb/load/cores/perf） | —（60s 环形缓冲画 CPU 曲线） |
 | 通道表 | `/health.connectors` | — |

@@ -83,6 +83,7 @@ export function mapAntigravityLine(line, { captureText = false, sessionId = "" }
             model: obj.model || "gemini-antigravity",
             used: input + cacheRead,
             window: 1_000_000,
+            estimatedWindow: true,
             input,
             cacheRead,
             output,

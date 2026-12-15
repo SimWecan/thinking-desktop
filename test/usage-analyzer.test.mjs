@@ -671,3 +671,62 @@ test("Gemini 普通聊天增强：流式字节增长补发、跨天续聊不误�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Codex 归档与原件去重，跨天重放、缓存及推理不重复，ChatGPT 活动不折算用量", async (t) => {
+  const { zstdCompressSync } = await import("node:zlib");
+  if (!zstdCompressSync) return t.skip("需要支持 zstd 的 Node 生成压缩样本");
+  const root = mkdtempSync(join(tmpdir(), "td-codex-meter-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const date = localDayKey();
+  const { startMs } = dayRange(date);
+  const event = (ms, total) => JSON.stringify({
+    timestamp: new Date(ms).toISOString(), type: "event_msg",
+    payload: { type: "token_count", info: {
+      total_token_usage: { total_tokens: total },
+      last_token_usage: { input_tokens: 100, cached_input_tokens: 73,
+        output_tokens: 12, reasoning_output_tokens: 8, total_tokens: 112 },
+    } },
+  });
+  const context = (model) => JSON.stringify({ type: "turn_context", payload: { model } });
+  const body = [context("main"), event(startMs - 1, 112), event(startMs, 224),
+    event(startMs + 1, 112), event(startMs + 2, 224)].join("\n");
+  writeFileSync(join(root, "a.jsonl.zst"), zstdCompressSync(body));
+  writeFileSync(join(root, "b.jsonl.zstd"), zstdCompressSync([context("auto-review"), event(startMs, 112)].join("\n")));
+  const analyzer = createUsageAnalyzer({ root, paths: { "codex-sessions": root },
+    agents: { bindings: { codex: { enabled: true }, "chatgpt-desktop": { enabled: true } } } });
+  for (const addTwin of [false, true]) {
+    if (addTwin) writeFileSync(join(root, "a.jsonl"), body);
+    const day = analyzer.analyze({ date, refresh: true });
+    assert.equal(day.chatgptUnmetered, true);
+    assert.equal(day.bySource["chatgpt-desktop"], undefined);
+    const u = day.bySource.codex;
+    assert.deepEqual([u.input, u.cacheRead, u.output, u.total, u.exactTurns, u.model],
+      [54, 146, 24, 224, 2, "codex-multiple"]);
+  }
+  const metered = analyzer.analyze({ date, liveUsage: { "chatgpt-desktop": { input: 10, output: 2, turns: 1 } } });
+  assert.equal(metered.bySource["chatgpt-desktop"].total, 12);
+  assert.ok(!metered.chatgptUnmetered);
+});
+
+test("Kimi 仅完整匹配旧版首块之后的跨日重放时排除实时累计，保留真实历史与新增", () => {
+  const root = mkdtempSync(join(tmpdir(), "td-kimi-replay-"));
+  try {
+    const today = localDayKey();
+    const prev = dayRange(today).startMs - 1000;
+    const row = (time) => ({ type: "usage.record", time, model: "k3", usage: { inputOther: 5, inputCacheRead: 20, output: 3 } });
+    const wire = join(root, "wire.jsonl");
+    writeFileSync(wire, [row(prev), { padding: "测".repeat(400000) }, { padding: "b".repeat(1200000) }, row(prev), row(prev)]
+      .map((o) => JSON.stringify(o)).join("\n") + "\n");
+    const analyzer = createUsageAnalyzer({ root, paths: { "kimi-wire": root },
+      agents: { bindings: { "kimi-desktop": { enabled: true } } } });
+    const stale = { input: 10, cacheRead: 40, output: 6, turns: 2, model: "k3" };
+    const analyze = (u) => analyzer.analyze({ date: today, refresh: true, liveUsage: { "kimi-desktop": u } });
+    assert.equal(analyze(stale).kimiReplayExcluded, 56);
+    assert.equal(analyze(stale).totalTokens, 0);
+    assert.equal(analyze({ ...stale, output: 7 }).totalTokens, 57);
+    assert.equal(analyze({ ...stale, method: "exact" }).totalTokens, 56);
+    assert.equal(analyzer.analyze({ date: localDayKey(prev) }).totalTokens, 84);
+    fs.appendFileSync(wire, JSON.stringify(row(Date.now())) + "\n");
+    assert.equal(analyze(stale).totalTokens, 28);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

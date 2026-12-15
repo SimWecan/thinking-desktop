@@ -321,6 +321,7 @@ export function register(router, ctx) {
     // 直接经 loadStats 的逆操作回填各 Map（与 v1 行为一致：合并而非清零校验）
     const snap = {
       date: d.date,
+      hasTestData: !!d.hasTestData,
       totalEvents: Number(d.totalEvents) || 0,
       tools: d.tools || {},
       sources: d.sources || {},

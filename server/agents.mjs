@@ -186,6 +186,16 @@ export function collectPresence(connectors) {
   return out;
 }
 
+function iconFields(binding) {
+  const { iconFile, iconVersion, iconCrop } = binding;
+  const version = iconVersion ? `?v=${encodeURIComponent(iconVersion)}` : "";
+  return {
+    iconFile: iconFile ?? null,
+    iconUrl: iconFile ? `/icon/custom/${encodeURIComponent(iconFile)}${version}` : null,
+    iconCrop: iconCrop ?? null,
+  };
+}
+
 export class AgentRegistry {
   constructor(root) {
     this.file = join(root, "config", "agents.json");
@@ -198,15 +208,22 @@ export class AgentRegistry {
   }
 
   /** 绑定/解绑/正文采集开关/改色/改名/自定义图标 */
-  update(source, { enabled, captureText, color, name, path, iconFile, anim } = {}, presence = null) {
+  update(source, { enabled, captureText, color, name, path, iconFile, iconCrop, anim } = {}, presence = null) {
     const cur = this.bindings[source] ?? {};
     if (enabled !== undefined) cur.enabled = !!enabled;
     if (captureText !== undefined) cur.captureText = !!captureText;
     if (color) cur.color = color;
     if (name) cur.name = String(name).slice(0, 60);
     if (iconFile !== undefined) {
-      if (iconFile) cur.iconFile = String(iconFile).slice(0, 200);
-      else delete cur.iconFile;
+      if (iconFile) {
+        cur.iconFile = String(iconFile).slice(0, 200);
+        cur.iconVersion = Math.max(Date.now(), (cur.iconVersion || 0) + 1);
+      } else {
+        delete cur.iconFile;
+        delete cur.iconVersion;
+      }
+      if (iconFile && iconCrop) cur.iconCrop = iconCrop;
+      else delete cur.iconCrop;
     }
     if (anim) cur.anim = String(anim).slice(0, 20);
     // 自定义客户端路径：空字符串 = 恢复自动探测
@@ -327,8 +344,7 @@ export class AgentRegistry {
         events: st?.events ?? 0,
         agoMs: st ? now - st.lastEventAt : null,
         path: b.path ?? "",   // 控制台里可覆盖默认探测路径（重启服务生效）
-        iconFile: b.iconFile ?? null,
-        iconUrl: b.iconFile ? `/icon/custom/${encodeURIComponent(b.iconFile)}` : null,
+        ...iconFields(b),
         custom: false,
       };
     }).concat(Object.entries(this.bindings)
@@ -354,8 +370,7 @@ export class AgentRegistry {
           events: st?.events ?? 0,
           agoMs: st ? now - st.lastEventAt : null,
           path: b.path || "",
-          iconFile: b.iconFile ?? null,
-          iconUrl: b.iconFile ? `/icon/custom/${encodeURIComponent(b.iconFile)}` : null,
+          ...iconFields(b),
           custom: true,
         };
       }));

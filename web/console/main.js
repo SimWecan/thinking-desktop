@@ -439,12 +439,14 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
   const allRows = Object.entries(active?.bySource || {})
     .map(([source, u]) => ({ source, ...u }))
     .sort((a, b) => (b.total || 0) - (a.total || 0));
+  const note = !filterSource && active?.chatgptUnmetered
+    ? `<div class="note">${escHtml(t("uChatGPTUnmetered"))}</div>` : "";
   const rows = filterSource ? allRows.filter((r) => r.source === filterSource) : allRows;
   if (!rows.length) {
     const hintBtn = usageScope === "bound" && !filterSource
       ? ` <button class="mini" id="${escHtml(switchBtnId)}" style="margin-left:6px">${escHtml(t("uTryScanAll"))}</button>`
       : "";
-    listEl.innerHTML = `<div class="note" style="margin:0;padding:4px 2px">${escHtml(usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound"))}${hintBtn}</div>`;
+    listEl.innerHTML = `<div class="note" style="margin:0;padding:4px 2px">${escHtml(usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound"))}${hintBtn}</div>${note}`;
     $(switchBtnId)?.addEventListener("click", () => setUsageScopeValue("all", true));
     return;
   }
@@ -476,7 +478,7 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
       <div class="u-row-top">
         <span class="u-dot" style="background:${meta.color}"></span>
         <span class="u-name">${escHtml(meta.name)}</span>
-        ${r.model ? `<span class="u-model">${escHtml(r.model)}</span>` : ""}
+        ${r.model ? `<span class="u-model">${escHtml(r.model === "codex-multiple" ? t("uCodexMultiple") : r.model)}</span>` : ""}
         <span class="u-tag ${methodCls(m)}">${escHtml(methodLabel(m))}</span>
         <span class="u-right">
           <span class="u-total">${escHtml(fmtTok(r.total))}</span>
@@ -489,7 +491,7 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
         <span>${escHtml(t("uRowTurns", { turns: r.turns || 0, files: r.filesScanned || 0 }))}</span>
       </div>
     </div>`;
-  }).join("");
+  }).join("") + note;
 }
 
 function renderUsagePanel() {

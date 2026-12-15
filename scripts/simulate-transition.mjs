@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function post(source, type, payload) {
   const headers = TOKEN ? { "x-td-token": TOKEN } : {};
-  await fetch(`${BASE}/ingest`, { method: "POST", headers, body: JSON.stringify({ source, type, payload }) });
+  await fetch(`${BASE}/ingest?test=1`, { method: "POST", headers, body: JSON.stringify({ source, type, payload }) });
 }
 
 async function pump(sources, until, label) {

@@ -2,17 +2,28 @@
  * routes/agents.mjs — 绑定客户端：列表 / 新增自定义 / 删除 / 改色 / 改路径 / 改图标，
  * 以及壁纸视图形态切换。
  */
-import { existsSync, mkdirSync, writeFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, renameSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join, dirname, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { collectPresence, VENDOR_PRESETS } from "../agents.mjs";
 
 const ICON_EXT = { "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/jpeg": "jpg" };
+const validIconSource = (source) => /^[a-z0-9_.-]{1,40}$/i.test(source) && !source.includes("..") && !source.endsWith(".");
 const MAX_ICON_BYTES = 8 * 1024 * 1024;   // 商标动图常见 3–8MB：本地回环服务，8MB 仍安全
+
+// 坐标相对最终图标边长。只接受有交集的裁切范围，舍弃其它字段。
+function parseCrop({ zoom, x, y, width, height }) {
+  if (![zoom, x, y, width, height].every(Number.isFinite) ||
+      zoom < 0.25 || zoom > 40 || width <= 0 || height <= 0 || Math.max(width, height) !== 1 ||
+      Math.abs(x) >= (zoom + width) / 2 || Math.abs(y) >= (zoom + height) / 2) return null;
+  return { zoom, x, y, width, height };
+}
 
 export function register(router, ctx) {
   const { store, agents, hub } = ctx;
   const shotRequested = () => Date.now() - store.flags.shotAt < 3000;
+
+  router.add("GET", "/agents/changes", ({ req, res }) => ctx.agentChanges.subscribe(req, res));
 
   router.add("POST", "/agents", async ({ res, readJson }) => {
     const m = await readJson();
@@ -38,7 +49,7 @@ export function register(router, ctx) {
     if (m.action === "remove") {
       const removed = agents.removeCustom(m.source);
       // 仅在确认删除自定义客户端且 source 合法时清掉对应自定义图标，防路径穿越
-      if (removed && /^[a-z0-9_-]{1,40}$/i.test(String(m.source || ""))) {
+      if (removed && validIconSource(String(m.source || ""))) {
         for (const ext of ["png", "gif", "webp", "jpg"]) {
           try { unlinkSync(join(ctx.root, "data", "icons", "custom", `${m.source}.${ext}`)); } catch { /* 不存在 */ }
         }
@@ -49,7 +60,12 @@ export function register(router, ctx) {
       res.end(JSON.stringify({ agents: agents.agents(store.sourceStats, Date.now(), collectPresence(ctx.connectors), store.isBusy) }));
       return;
     }
+    if (m.iconCrop != null) {
+      m.iconCrop = parseCrop(m.iconCrop);
+      if (!m.iconCrop) { res.writeHead(400).end("bad crop"); return; }
+    }
     agents.update(m.source, m, collectPresence(ctx.connectors));
+    if (m.color || m.iconFile !== undefined) ctx.agentChanges?.broadcast({ type: "appearance" });
     // 绑定/正文采集是采集许可：改动后立即关闭/重建后台计时器，并失效用量扫描缓存。
     if (m.enabled !== undefined || m.captureText !== undefined || m.path !== undefined) {
       ctx.refreshConnectors?.();
@@ -72,19 +88,32 @@ export function register(router, ctx) {
     if (!ext) { res.writeHead(400).end("unsupported type"); return; }
     const buf = Buffer.from(mm[2], "base64");
     if (!buf.length || buf.length > MAX_ICON_BYTES) { res.writeHead(413).end("too large"); return; }
-    const source = String(m.source).replace(/[^a-z0-9_-]/gi, "").slice(0, 40);
-    if (!source || (!VENDOR_PRESETS[source] && !agents.bindings[source])) { res.writeHead(404).end("unknown agent"); return; }
+    const source = String(m.source);
+    if (!validIconSource(source) || (!Object.hasOwn(VENDOR_PRESETS, source) && !agents.bindings[source]?.custom)) {
+      res.writeHead(404).end("unknown agent");
+      return;
+    }
+    const iconCrop = m.iconCrop == null ? null : parseCrop(m.iconCrop);
+    if (m.iconCrop != null && !iconCrop) { res.writeHead(400).end("bad crop"); return; }
     const dir = join(ctx.root, "data", "icons", "custom");
     mkdirSync(dir, { recursive: true });
+    const file = `${source}.${ext}`;
+    const tmp = join(dir, file + ".tmp");
+    try {
+      writeFileSync(tmp, buf);
+      renameSync(tmp, join(dir, file));
+    } finally {
+      try { unlinkSync(tmp); } catch { /* 已替换 */ }
+    }
+    const updated = agents.update(source, { iconFile: file, iconCrop }).find((a) => a.source === source);
     // 同一客户端只保留一个图标文件（换格式时清掉旧的）
     for (const old of ["png", "gif", "webp", "jpg"]) {
+      if (old === ext) continue;
       try { unlinkSync(join(dir, `${source}.${old}`)); } catch { /* 不存在 */ }
     }
-    const file = `${source}.${ext}`;
-    writeFileSync(join(dir, file), buf);
-    agents.update(source, { iconFile: file });
+    ctx.agentChanges?.broadcast({ type: "appearance" });
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ ok: true, iconUrl: `/icon/custom/${file}` }));
+    res.end(JSON.stringify({ ok: true, iconUrl: updated.iconUrl, iconCrop }));
   });
 
   // 目录浏览（控制台选「AI 客户端文件夹」用）：只列目录、限制在本机 home 下；?hidden=1 允许浏览 .dsh/.claude/.codex

@@ -1,9 +1,4 @@
-/**
- * wall/panel.js — 右侧看板：速率曲线 / agent 行 / 工具分布 / 上下文计量 / 迷你仪表
- * 依赖（运行时共享）：TDPanel、TDLogic、rate/series/view/agentsList/tools/tokens/
- * agentSeries/totalEvents/sources（main.js）、colorOf（main.js）、
- * PANEL_ONLY/HOST_POPUP/TD_CLIENT/halo（main.js）、store.flags（经 /state）
- */
+/** 悬停看板只渲染同一份 /state?panel=1 快照，避免混用不同视图或不同时间的结果。 */
 "use strict";
 const hud = document.getElementById("hud");
 const panel = document.getElementById("panel");
@@ -24,62 +19,34 @@ const miniSpark = document.getElementById("mini-spark");
 const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeColor = (c) => (/^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(c || "").trim()) ? String(c).trim() : "#ffffff");
 const agentRowCache = new Map();
-let lastToolsSig = "";
+let lastToolsSig = null;
 let lastCtxSig = "";
 let lastWaitSig = "";
 let lastSwarmSig = "";
-// ---------------- 右侧看板 ----------------
-/** 速率曲线：面积 + 折线 + 末点高亮 */
-/* 未使用（agent 活跃度已改由 TDLogic.agentBars 计算，保留备查）
-function agentActivity(src) {
-  return bySource[src] || 0;
+let panelState = null;
+const panelTime = (ts) => new Date(ts).toTimeString().slice(0, 8);
+const fmtTokens = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
+const percentText = (v) => !Number.isFinite(v) ? "—" : v > 0 && v < .01 ? "<1%" : Math.round(v * 100) + "%";
+
+function panelMessage(message) {
+  panelState = null;
+  document.getElementById("pn-message").textContent = message;
+  panel.classList.add("unavailable");
 }
-*/
 
 function renderPanel() {
-  pnRate.textContent = rate.toFixed(1);
-  miniRate.textContent = rate.toFixed(1);
-  pnView.textContent = view === "all" ? "ALL AGENTS" : (SRC_LABEL[view] || view).toUpperCase();
+  if (!panelState) return;
+  panel.classList.remove("unavailable");
+  const { panel: data, view, now, agents, sources, tokens, agentSeries } = panelState;
+  const { tools, usage, waiting: wList, sessions: sList } = data;
+  const list = agents.filter((a) => a.enabled && (view === "all" || a.source === view));
+  const title = view === "all" ? "全部已绑定" : list[0]?.name || view;
+  pnView.textContent = (data.test ? (panelState.hasTestData ? "含测试数据 · " : "测试模式 · ") : "") + title + " · " + panelTime(now);
+  pnView.classList.toggle("test", data.test);
+  pnRate.textContent = data.rate.toFixed(1);
+  drawSpark(spark, data.series, view === "all" ? "#ffffff" : colorOf(view), { height: 54 });
 
-  const accent = view === "all" ? "#ffffff" : colorOf(view);
-  drawSpark(spark, series, accent, { height: 54 });
-  drawSpark(miniSpark, series, accent, { height: 26 });
-
-  // agents
-  // 同一商标（ChatGPT / Codex）合并成一行，事件数/曲线/上下文计量一起聚合；按 source 复用 DOM 与 <canvas>
-  const grouped = new Map();
-  for (const a of (agentsList || []).filter((x) => x.enabled !== false)) {
-    const key = a.icon || a.source;
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push(a);
-  }
-  const list = [...grouped.entries()]
-    .map(([key, g]) => {
-      const primary = g.find((a) => a.source === key) || g[0];
-      const agoVals = g.map((a) => a.agoMs).filter((v) => typeof v === "number" && Number.isFinite(v));
-      return {
-        ...primary,
-        source: key,
-        members: g.map((a) => a.source),
-        name: g.map((a) => a.name || a.source).join(" / "),
-        events: g.reduce((n, a) => n + (a.events || 0), 0),
-        thinking: g.some((a) => a.thinking),
-        agoMs: agoVals.length ? Math.min(...agoVals) : null,
-      };
-    })
-    .filter((a) => view === "all" || a.source === view || (agentsList || []).some((x) => x.source === view && (x.icon || x.source) === a.source));
-
-  const mergeSeries = (members) => {
-    if (members.length === 1) return agentSeries[members[0]] || [];
-    const acc = new Array(60).fill(0);
-    for (const s of members) {
-      const arr = agentSeries[s];
-      if (!Array.isArray(arr)) continue;
-      for (let i = 0; i < 60 && i < arr.length; i++) acc[i] += Number(arr[i]) || 0;
-    }
-    return acc;
-  };
-
+  // 以 source 为单位。共用商标的客户端可能有完全不同的事件和上下文。
   if (!list.length) {
     agentRowCache.clear();
     if (!pnAgents.querySelector(".empty")) pnAgents.innerHTML = `<div class="empty">未绑定 agent</div>`;
@@ -104,27 +71,29 @@ function renderPanel() {
         entry = { row, nameEl, cv, cntEl, ageEl };
         agentRowCache.set(a.source, entry);
       }
-      entry.row.className = "ag" + (a.thinking ? "" : " off");
+      const activity = sources.find((x) => x.source === a.source);
+      const waiting = wList.some((w) => w.source === a.source);
+      const running = activity?.turn || activity?.openTools > 0 || sList.some((s) => s.source === a.source && (s.turn || s.openTools));
+      entry.row.className = "ag" + (running || waiting ? "" : " off");
       entry.row.style.color = safeColor(a.color);
       entry.nameEl.textContent = a.name || a.source;
       entry.cntEl.textContent = String(Number(a.events) || 0);
-      entry.ageEl.textContent = a.thinking ? "active" : fmtAgo(a.agoMs);
+      entry.ageEl.textContent = waiting ? "待确认" : running ? "进行中"
+        : a.running === false ? "未运行" : Number.isFinite(activity?.workAgoMs) ? fmtAgo(activity.workAgoMs)
+        : a.connected === false ? "未接入" : "—";
       if (pnAgents.children[i] !== entry.row) pnAgents.insertBefore(entry.row, pnAgents.children[i] || null);
-      drawSpark(entry.cv, mergeSeries(a.members), safeColor(a.color), { height: 16, dense: true });
+      drawSpark(entry.cv, agentSeries[a.source] || [], safeColor(a.color), { height: 16, dense: true });
     }
   }
 
-  // stats 行
-  const enabled = (agentsList || []).filter((a) => a.enabled !== false).length;
+  const calls = data.incomplete ? (data.toolCalls ? "≥" + data.toolCalls : "—") : data.toolCalls;
   document.getElementById("pn-stats").innerHTML =
-    `<span>EVENTS <b>${Number(totalEvents) || 0}</b></span>` +
-    `<span>TOOLS·今日 <b>${tools.length}</b></span>` +   // 口径：今日累计（byType 才是 60s 窗口）
-    `<span>AGENTS <b>${enabled}</b></span>`;
+    `<span>今日事件 <b>${data.events}</b></span>` +
+    `<span>今日工具调用 <b>${calls}</b></span>` +
+    `<span>客户端 <b>${list.length}</b></span>`;
 
-  // waiting_input 琥珀待确认提醒条
   if (pnWait) {
-    const wList = (typeof waitingInputs !== "undefined" ? waitingInputs : []).filter((w) => view === "all" || w.source === view);
-    const wSig = wList.map((w) => `${w.source}:${w.sessionId}:${w.title}:${w.message}`).join("|");
+    const wSig = wList.map((w) => `${w.source}:${w.sessionId}:${w.role}:${w.title}:${w.message}`).join("|");
     if (wSig !== lastWaitSig) {
       lastWaitSig = wSig;
       pnWait.classList.toggle("on", wList.length > 0);
@@ -136,9 +105,8 @@ function renderPanel() {
 
   // 多 Agent 协同会话树（存在子会话/角色标签或 ≥2 个活跃会话时显示）
   if (pnSwarmWrap && pnSwarm) {
-    const sList = (typeof activeSessions !== "undefined" ? activeSessions : []).filter((s) => view === "all" || s.source === view);
     const showSwarm = sList.length >= 2 || sList.some((s) => s.parentSessionId || s.role);
-    const swSig = showSwarm ? sList.map((s) => `${s.source}:${s.sessionId}:${s.parentSessionId}:${s.role}:${s.phase}:${s.percent}:${s.waiting}`).join("|") : "";
+    const swSig = showSwarm ? sList.map((s) => `${s.source}:${s.sessionId}:${s.parentSessionId}:${s.role}:${s.phase}:${s.workspace}:${colorOf(s.source)}:${s.percent}:${s.waiting}`).join("|") : "";
     if (swSig !== lastSwarmSig) {
       lastSwarmSig = swSig;
       pnSwarmWrap.classList.toggle("on", showSwarm);
@@ -161,10 +129,11 @@ function renderPanel() {
 
   // tools
   const tmax = Math.max(1, ...tools.map((t) => t.count));
-  const toolsSig = tools.slice(0, 5).map((t) => `${t.name}:${t.count}`).join("|");
+  const toolsSig = JSON.stringify([tools, data.incomplete]);
   if (toolsSig !== lastToolsSig) {
     lastToolsSig = toolsSig;
-    pnTools.innerHTML = tools.length ? "" : `<div class="empty">暂无工具调用</div>`;
+    pnTools.innerHTML = data.incomplete ? '<div class="empty">部分旧记录无法归属，未计入</div>'
+      : tools.length ? "" : '<div class="empty">暂无工具调用记录</div>';
     for (const t of tools.slice(0, 5)) {
       const row = document.createElement("div");
       row.className = "tool";
@@ -175,51 +144,39 @@ function renderPanel() {
     }
   }
 
-  // context：每个 agent 一行（模型 + 占用率；合并组取最新有数据的成员）
-  const pickToken = (members) => {
-    let best = null;
-    for (const m of members) {
-      const tk = tokens[m];
-      if (tk && (!best || (tk.at || 0) > (best.at || 0))) best = tk;
-    }
-    return best;
-  };
-  const ctxPairs = list.map((a) => [a, pickToken(a.members)]).filter(([, tk]) => !!tk);
-  const ctxSig = ctxPairs.map(([a, tk]) => `${a.source}:${tk.used}:${tk.window}:${tk.pct}:${tk.model}`).join("|") +
-    "|" + (usage ? `${usage.totalTokens}:${usage.cacheHitRate}:${usage.estCostUsd}` : "");
+  const ctxPairs = list.map((a) => [a, tokens[a.source]]).filter(([, t]) => t && (t.used != null || t.pct != null || t.window));
+  const ctxSig = JSON.stringify([ctxPairs.map(([a, t]) => [a.name, a.color, t]), usage, list.length]);
   if (ctxSig !== lastCtxSig) {
     lastCtxSig = ctxSig;
-    pnCtx.innerHTML = "";
-    if (!ctxPairs.length) pnCtx.innerHTML = `<div class="empty">暂无上下文计量</div>`;
+    pnCtx.innerHTML = ctxPairs.length ? "" : '<div class="empty">暂无上下文计量</div>';
     for (const [a, t] of ctxPairs) {
-      const pct = Math.max(0, Math.min(1, Number(t.pct) || 0));
       const row = document.createElement("div");
       row.className = "crow";
       row.style.color = safeColor(a.color);
-      const usedTxt = t.used != null && t.window
-        ? `${Math.round(t.used / 1000)}k/${Math.round(t.window / 1000)}k`
-        : (t.model || "");
-      row.innerHTML =
-        `<span class="dot"></span>` +
-        `<span class="nm">${escHtml(a.name || a.source)}</span>` +
-        `<span class="md">${escHtml(usedTxt)}</span>` +
-        `<span class="pc">${(pct * 100).toFixed(0)}%</span>`;
+      const used = t.used != null ? fmtTokens(t.used) + (t.window ? "/" + fmtTokens(t.window) : " tok")
+        : t.conversations ? `${t.conversations} 会话峰值` : t.model || "—";
+      const mark = t.estimated && t.pct != null ? "≈" : "";
+      row.innerHTML = '<span class="dot"></span>' +
+        `<span class="nm">${escHtml(a.name || a.source)} · ${t.at ? panelTime(t.at) : "—"}</span>` +
+        `<span class="md">${escHtml(used)}</span><span class="pc">${mark}${escHtml(percentText(t.pct))}</span>`;
       pnCtx.appendChild(row);
     }
-    if (typeof usage === "object" && usage && usage.totalTokens > 0) {
-      const fmtTok = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n);
-      const hit = Math.round((usage.cacheHitRate || 0) * 100);
-      const cost = Number(usage.estCostUsd || 0).toFixed(2);
-      const sum = document.createElement("div");
-      sum.className = "empty";
-      sum.style.cssText = "margin-top:4px;color:rgba(255,255,255,.55);display:flex;justify-content:space-between";
-      sum.innerHTML = `<span>TODAY ${escHtml(fmtTok(usage.totalTokens))} tok · ${hit}% cache</span><span>~$${escHtml(cost)}</span>`;
-      pnCtx.appendChild(sum);
+    const summary = document.getElementById("pn-usage");
+    if (!usage) summary.textContent = "今日暂无 Token 计量";
+    else {
+      const method = usage.analyzedAt ? "今日账本 " + panelTime(usage.analyzedAt) : "今日采集";
+      const cache = usage.cacheRate == null ? "" : " · 缓存 " + Math.round(usage.cacheRate * 100) + "%";
+      const cost = usage.cost > 0 && usage.cost < .01 ? "<" + usage.symbol + "0.01" : usage.symbol + usage.cost.toFixed(2);
+      summary.textContent = `${method} · 已计量 ${usage.measured}/${list.length} · ${usage.estimated ? "含估算 " : ""}${fmtTokens(usage.total)} tok${cache} · 估费 ${cost}`;
     }
   }
+  renderText(data.texts, data.captureText);
+}
 
-  // mini dots
-  const lit = (sources || []).filter((x) => x.agoMs < 12000 && x.lastType !== "status");
+function renderMini() {
+  miniRate.textContent = rate.toFixed(1);
+  drawSpark(miniSpark, series, "#ffffff", { height: 26 });
+  const lit = TDLogic.activeSources(sources, UI.lightsWindowSec * 1000);
   miniDots.innerHTML = lit.slice(0, 6).map((x) => `<span class="dot" style="background:${safeColor(colorOf(x.source))}"></span>`).join("");
 }
 

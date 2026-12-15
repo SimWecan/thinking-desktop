@@ -10,6 +10,7 @@ export function register(router, ctx) {
         ts: e.ts,
         text: e.text ?? "",
         kind: e.kind,
+        ...(e.test ? { test: true } : {}),
         ...(e.workspace ? { workspace: e.workspace } : {}),
       }));
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -38,6 +39,7 @@ export function register(router, ctx) {
           ts: Number(e.ts) || Date.now(),
           text: String(e.text).slice(0, 6000),
           kind: e.kind ? String(e.kind) : undefined,
+          ...(e.test ? { test: true } : {}),
           ...(e.workspace ? { workspace: String(e.workspace).slice(0, 24) } : {}),
         }))
         .sort((a, b) => a.ts - b.ts)

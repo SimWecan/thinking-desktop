@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${TD_VERSION:-$(node -p "require('$ROOT/package.json').version")}"
-STAGE="$(mktemp -d /tmp/td-pkg-XXXX)"
+STAGE="$(mktemp -d "${TMPDIR:-$ROOT}/td-pkg-XXXX")"
 PAYLOAD="$STAGE/payload"
 SCRIPTS="$STAGE/scripts"
 INSTALL_ROOT="Applications/Thinking Desktop"     # pkg 内目标路径（/ 前缀由 pkgbuild 补）

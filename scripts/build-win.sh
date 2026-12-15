@@ -7,7 +7,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${TD_VERSION:-$(node -p "require('$ROOT/package.json').version")}"
-STAGE="$(mktemp -d /tmp/td-win-XXXX)"
+STAGE="$(mktemp -d "${TMPDIR:-$ROOT}/td-win-XXXX")"
 OUT="$ROOT/dist/Thinking-Desktop-$VERSION-win.zip"
 
 echo "==> 版本 $VERSION · 组装 Windows 源码包"

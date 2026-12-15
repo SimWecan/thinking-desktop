@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thinking Desktop — 控制台</title>
-<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261210">
-<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261210">
+<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261215">
+<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261215">
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
   :root {
@@ -273,8 +273,9 @@
   .bind-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .bind-cell .icon-prev {
     width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--line);
-    object-fit: contain; background: #05060a; flex: none;
+    overflow: hidden; background: #05060a; flex: none;
   }
+  .icon-prev img, .crop-preview img, #cropStage img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .bind-cell .icon-prev.empty { display: grid; place-items: center; color: var(--faint); font-size: 9px; }
   .mini {
     background: none; border: 1px solid var(--line); color: var(--faint); font: inherit; font-size: 9px;
@@ -286,6 +287,7 @@
     cursor: pointer; flex: none;
   }
   .hex { font-size: 9px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .mini.hex { color: var(--dim); padding: 3px 5px; }
 
   /* ---------- 思考流回溯 ---------- */
   .hist-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
@@ -308,6 +310,29 @@
   .ops { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .note { color: var(--faint); font-size: 10px; letter-spacing: 1px; margin-top: 10px; }
 
+  /* ---------- 动图裁切 ---------- */
+  #cropDialog { width: min(510px, 94vw); padding: 18px; color: var(--paper); background: var(--panel); border: 1px solid var(--line-2); }
+  #cropDialog::backdrop { background: rgba(0,0,0,.72); }
+  #cropDialog h3 { font-size: 13px; margin: 0 0 16px; overflow-wrap: anywhere; }
+  .crop-body { display: flex; gap: 20px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  #cropStage, .crop-preview { overflow: hidden; background: repeating-conic-gradient(#232326 0 25%, #18181a 0 50%) 0 0/16px 16px; }
+  #cropStage { position: relative; width: min(288px, 58vh, 78vw); aspect-ratio: 1; touch-action: none; cursor: grab; user-select: none; }
+  #cropStage:active { cursor: grabbing; }
+  #cropFrame { position: absolute; border: 1px solid white; box-shadow: 0 0 0 400px #000a; }
+  #cropFrame i { position: absolute; width: 18px; height: 18px; border: solid white; cursor: nwse-resize; }
+  #cropFrame [data-corner=nw] { top: 0; left: 0; border-width: 3px 0 0 3px; }
+  #cropFrame [data-corner=ne] { top: 0; right: 0; border-width: 3px 3px 0 0; cursor: nesw-resize; }
+  #cropFrame [data-corner=sw] { bottom: 0; left: 0; border-width: 0 0 3px 3px; cursor: nesw-resize; }
+  #cropFrame [data-corner=se] { right: 0; bottom: 0; border-width: 0 3px 3px 0; }
+  .crop-tools { width: 150px; display: grid; gap: 10px; color: var(--dim); font-size: 11px; }
+  .crop-preview { width: 72px; height: 72px; border-radius: 16px; }
+  #cropZoom { width: 100%; margin: 0; accent-color: var(--paper); }
+  #cropPercent { float: right; color: var(--paper); }
+  .crop-tools button { justify-self: start; color: var(--dim); padding: 4px 8px; }
+  #cropDialog .btn:disabled, #palOk:disabled { opacity: .45; cursor: default; }
+  .field-error { font-size: 11px; margin-top: 6px; color: var(--paper); }
+  .field-error:empty { display: none; }
+
   /* ---------- 调色盘 & 文件夹弹窗 ---------- */
   .palette-pop, .fs-pop { position: fixed; inset: 0; display: none; place-items: center; background: rgba(0,0,0,.62); z-index: 20; }
   .palette-pop.show, .fs-pop.show { display: grid; }
@@ -319,8 +344,9 @@
     background: linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); border-radius: 2px; }
   #hueSlider::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 16px; background: #fff; border: 1px solid #000; cursor: pointer; }
   .pal-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-  .pal-row input[type=text] { flex: 1; background: #0c0d11; color: var(--paper); border: 1px solid var(--line);
-    padding: 4px 8px; font: inherit; font-size: 11px; }
+  .pal-row input[type=text] { flex: 1; min-width: 0; background: #0c0d11; color: var(--paper); border: 1px solid var(--line-2);
+    padding: 5px 8px; font: inherit; font-size: 13px; }
+  #palHex[aria-invalid=true] { border-color: var(--paper); }
   .pal-swatches { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; margin-top: 10px; }
   .pal-swatches i { aspect-ratio: 1; border-radius: 2px; cursor: pointer; border: 1px solid rgba(255,255,255,.18); }
   .pal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
@@ -504,7 +530,7 @@
 <body>
 
 <header>
-  <img class="logo" src="/icon/thinking-desktop.svg?v=261210" alt="">
+  <img class="logo" src="/icon/thinking-desktop.svg?v=261215" alt="">
   <div class="tt">THINKING DESKTOP <span class="thin" data-i18n="consoleSuffix">· 控制台</span></div>
   <span class="ver" id="ver">—</span>
   <span class="ver" id="verUpdate" style="display:none;cursor:pointer;color:#7dd3fc;border-color:rgba(125,211,252,.4)"></span>
@@ -748,15 +774,42 @@
   </section>
 </main>
 
-<div class="palette-pop" id="palettePop">
+<dialog id="cropDialog" aria-labelledby="cropTitle">
+  <h3 id="cropTitle"><span data-i18n="cropTitle">自由裁切</span> · <span id="cropTarget"></span></h3>
+  <div class="crop-body">
+    <div id="cropStage" tabindex="0" aria-describedby="cropHint">
+      <img id="cropImage" alt="" draggable="false">
+      <div id="cropFrame">
+        <i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i>
+      </div>
+    </div>
+    <div class="crop-tools">
+      <span data-i18n="cropPreview">图标预览</span>
+      <div class="crop-preview"><img id="cropSample" alt=""></div>
+      <label for="cropZoom"><span data-i18n="cropZoom">缩放</span><output id="cropPercent"></output></label>
+      <input id="cropZoom" type="range" min="25" max="400" value="100">
+      <span id="cropHint" data-i18n="cropHint">拖动图片定位，拖动四角裁切，滚轮缩放。</span>
+      <button class="mini" id="cropReset" data-i18n="cropReset">重置</button>
+    </div>
+  </div>
+  <div id="cropError" class="field-error" role="alert"></div>
+  <div class="pal-actions">
+    <button class="btn ghost" id="cropCancel" data-i18n="cancel">取消</button>
+    <button class="btn" id="cropApply" data-i18n="cropApply">导入并应用</button>
+  </div>
+</dialog>
+
+<div class="palette-pop" id="palettePop" role="dialog" aria-labelledby="palTarget">
   <div class="palette-box">
     <h3><span data-i18n="particleColor">粒子颜色</span> · <span id="palTarget">—</span></h3>
     <canvas id="svCanvas" width="272" height="132"></canvas>
     <input type="range" id="hueSlider" min="0" max="360" value="265">
     <div class="pal-row">
       <span class="swatch" id="palPreview"></span>
-      <input type="text" id="palHex" spellcheck="false" placeholder="#8B5CF6">
+      <label for="palHex">HEX</label>
+      <input type="text" id="palHex" spellcheck="false" autocomplete="off" placeholder="#8B5CF6" aria-describedby="palError">
     </div>
+    <div id="palError" class="field-error" role="alert"></div>
     <div class="pal-swatches" id="palSwatches"></div>
     <div class="pal-actions">
       <button class="btn ghost" id="palCancel" data-i18n="cancel">取消</button>
@@ -912,11 +965,13 @@
   </div>
 </div>
 
-<script src="/lib/ring-geom.js?v=261210"></script>
-<script src="/lib/color.js?v=261210"></script>
-<script src="/console/i18n.js?v=261210"></script>
-<script src="/console/preview.js?v=261210"></script>
-<script src="/console/clients.js?v=261210"></script>
-<script src="/console/main.js?v=261210"></script>
+<script src="/lib/ring-geom.js?v=261215"></script>
+<script src="/lib/color.js?v=261215"></script>
+<script src="/lib/icon-crop.js"></script>
+<script src="/console/i18n.js?v=261215"></script>
+<script src="/console/preview.js?v=261215"></script>
+<script src="/console/icon-editor.js"></script>
+<script src="/console/clients.js?v=261215"></script>
+<script src="/console/main.js?v=261215"></script>
 </body>
 </html>

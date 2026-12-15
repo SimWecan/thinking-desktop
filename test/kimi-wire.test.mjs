@@ -147,3 +147,26 @@ test("半行与 UTF-8 多字节跨块写入不丢行", async () => {
   assert.equal(events.length, 1);
   assert.equal(events[0].payload.text, "你好世界测试半行");
 });
+
+test("旧会话跨越多个读取块，过滤旧时间戳直到文件末尾并接收新用量", async (t) => {
+  const { rmSync } = await import("node:fs");
+  const { root, file } = wireFixture();
+  const c = new KimiWireConnector({ dir: root });
+  t.after(() => { c.stop(); rmSync(root, { recursive: true, force: true }); });
+  const events = [];
+  c.onEvent = (ev) => events.push(ev);
+  c.start();
+  const old = Date.now() - 86400000;
+  const row = (time) => ({ type: "usage.record", time, usage: { inputOther: 3, output: 1 } });
+  writeFileSync(file, JSON.stringify(row(old)) + "\n" + JSON.stringify({ padding: "a".repeat(2 ** 20) }) + "\n");
+  append(file, { padding: "b".repeat(2 ** 20) });
+  append(file, row(old / 1000));
+  append(file, row(new Date(old).toISOString()));
+  append(file, row(Date.now()));
+  c._scan();
+  c._drain();
+  c._drain();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "token");
+  assert.equal(events[0].payload.input, 3);
+});

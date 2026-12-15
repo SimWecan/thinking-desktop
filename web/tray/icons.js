@@ -30,6 +30,21 @@ function iconUrl(source, scale = 1) {
 }
 */
 
+// 轮询时不反复重启动图。保留加载失败的 img，以便导入后从字母占位切回图片。
+function showLogo(el, img, agent) {
+  const key = encodeURIComponent(agent.icon || agent.source);
+  const src = agent.iconUrl || `/icon/${key}.png`;
+  if (img.dataset.src === src) return;
+  img.dataset.src = src;
+  el.classList.remove("no-icon");
+  img.onerror = () => el.classList.add("no-icon");
+  img.onload = () => el.classList.remove("no-icon");
+  TDIcon.apply(img, agent.iconCrop);
+  if (agent.iconUrl) img.removeAttribute("srcset");
+  else img.srcset = `/icon/${key}@2x.png 2x`;
+  img.src = src;
+}
+
 function build() {
   reportHeight();
 
@@ -37,7 +52,8 @@ function build() {
   const groups = new Map();
   for (const a of agents) {
     if (!a.enabled) continue;
-    const key = a.icon || a.source;
+    // 上传独立商标后不再与同厂商其他通道合并。
+    const key = a.iconUrl ? "custom:" + a.source : a.icon || a.source;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(a);
   }
@@ -51,40 +67,23 @@ function build() {
     let el = icons.get(key);
     if (!el) {
       el = document.createElement("div");
-      el.className = "icon " + motionClass(primary.anim);
-      el.dataset.src = key;
       el.innerHTML =
         `<div class="fx"><i class="aura"></i><i class="ring"></i>` +
         `<div class="orbit"><i></i><i class="b"></i></div><i class="ping"></i></div>` +
         `<span class="logoWrap">` +
-        `<img class="logo" alt="" src="${primary.iconUrl || `/icon/${key}.png`}"` +
-        (primary.iconUrl ? "" : ` srcset="/icon/${key}@2x.png 2x"`) + ` draggable="false">` +
+        `<img class="logo" alt="" draggable="false"><span class="mono"></span>` +
         `<span class="tilefx"><i class="glow"></i><i class="tide"></i><i class="scan"></i><i class="sheen"></i><i class="meteor"></i><i class="meteor"></i><i class="cursor"></i></span>` +
         `</span>`;
-      // 没有本地商标图时才用中性字母牌（不伪造 logo）
-      const img = el.querySelector("img");
-      img.addEventListener("error", () => {
-        img.remove();
-        const mono = document.createElement("span");
-        mono.className = "mono";
-        mono.textContent = primary.short || key.slice(0, 2).toUpperCase();
-        const wrap = el.querySelector(".logoWrap");
-        if (wrap) wrap.insertBefore(mono, wrap.firstChild);
-        else el.insertBefore(mono, el.firstChild);
-      }, { once: true });
-      el.onclick = async () => { await select(primary.source); expanded = false; build(); };
       tray.appendChild(el);
       icons.set(key, el);
     }
-    // 自定义图标/动图优先（用户上传的品牌动画）
-    const iconSrc = primary.iconUrl || `/icon/${key}.png`;
-    const logoImg = el.querySelector("img.logo");
-    if (logoImg && logoImg.dataset.src !== iconSrc) {
-      logoImg.dataset.src = iconSrc;
-      logoImg.src = iconSrc;
-      if (primary.iconUrl) logoImg.removeAttribute("srcset");
-      else logoImg.srcset = `/icon/${key}@2x.png 2x`;
+    if (el.dataset.src !== primary.source) {
+      el.dataset.src = primary.source;
+      el.className = "icon " + motionClass(primary.anim);
+      el.onclick = async () => { await select(primary.source); expanded = false; build(); };
     }
+    el.querySelector(".mono").textContent = primary.short || primary.source.slice(0, 2).toUpperCase();
+    showLogo(el, el.querySelector("img.logo"), primary);
     el.style.setProperty("--c", primary.color);
     // 状态分层：思考中 > 未接入（无检测通道）> 未运行（进程探测器确认软件没开）> 静态
     const offline = list.every((a) => a.connected === false);
@@ -111,14 +110,7 @@ function build() {
     const img = composite.querySelector(".solo");
     const mono = composite.querySelector(".solo-mono");
     mono.textContent = solo.short || soloIcon.slice(0, 2).toUpperCase();
-    if (img.dataset.src !== soloIcon) {
-      img.dataset.src = soloIcon;
-      composite.classList.remove("no-icon");
-      img.onerror = () => composite.classList.add("no-icon");
-      img.src = solo.iconUrl || `/icon/${soloIcon}.png`;
-      if (solo.iconUrl) img.removeAttribute("srcset");
-      else img.srcset = `/icon/${soloIcon}@2x.png 2x`;
-    }
+    showLogo(composite, img, solo);
   } else {
     composite.classList.remove("no-icon");
     composite.classList.toggle("think", agents.some((a) => a.enabled && a.thinking));
