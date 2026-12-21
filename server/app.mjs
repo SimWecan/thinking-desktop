@@ -5,6 +5,7 @@
  * routes 不互相引用，组装逻辑只在这里发生一次。
  */
 import { createServer } from "node:http";
+import { createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import fs from "node:fs";
 import { join } from "node:path";
 
@@ -76,14 +77,100 @@ function makeCpuPercent() {
   };
 }
 
-export function start({ root, port }) {
+// 独立运行时可直接监听；由端口守护入口启动时，onReady 接收首次原子发布的状态。
+const guardUrl = new URL("./core/port-guard.mjs", import.meta.url);
+const { monitorPort } = fs.existsSync(guardUrl) ? await import(guardUrl) : {};
+
+// 固定签名协议：UTF-8 JSON 数组，实例 ID 为本次启动的 Ed25519 公钥（SPKI/base64url）。
+function endpointBytes(e) {
+  return Buffer.from(JSON.stringify(["thinking-desktop/runtime/v1", e.instanceId, e.activePort,
+    e.preferredPort, e.fallbackReason, e.migratedAt, e.migrationEpoch, e.previousPort]));
+}
+
+/** trustedId 必须取自此前可信的本机实例，不能直接信任待校验消息附带的公钥。 */
+export function verifyRuntimeEndpoint(endpoint, trustedId) {
+  if (!trustedId || endpoint?.instanceId !== trustedId || typeof endpoint.instanceSignature !== "string") return false;
+  // JSON 数组会把缺失值编码成 null，故须先检查可空字段确实存在。
+  if (endpoint.fallbackReason === undefined || endpoint.migratedAt === undefined || endpoint.previousPort === undefined) return false;
+  try {
+    const key = createPublicKey({ key: Buffer.from(trustedId, "base64url"), format: "der", type: "spki" });
+    const signature = Buffer.from(endpoint.instanceSignature, "base64url");
+    return key.asymmetricKeyType === "ed25519" && signature.toString("base64url") === endpoint.instanceSignature
+      && verify(null, endpointBytes(endpoint), key, signature);
+  } catch { return false; }
+}
+
+function createRuntimeAnnouncements() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const instanceId = publicKey.export({ type: "spki", format: "der" }).toString("base64url");
+  let snapshot;
+  const subscribers = new Set();
+
+  function publish(runtime, migratedAt = null) {
+    const endpoint = {
+      instanceId, activePort: runtime.activePort, preferredPort: runtime.preferredPort,
+      fallbackReason: runtime.fallbackReason ?? null, migratedAt,
+      migrationEpoch: runtime.epoch, previousPort: runtime.previousPort ?? null,
+    };
+    endpoint.instanceSignature = sign(null, endpointBytes(endpoint), privateKey).toString("base64url");
+    snapshot = Object.freeze(endpoint);
+  }
+
+  // 保留普通消息的 onmessage 协议，迁移使用独立的 EventSource 命名事件。
+  function streamHub() {
+    const hub = createStreamHub();
+    const subscribe = hub.subscribe;
+    hub.subscribe = (req, res, state) => {
+      subscribe(req, res, state);
+      subscribers.add(res);
+      res.once("close", () => subscribers.delete(res));
+    };
+    return hub;
+  }
+
+  function migrate(event, listener) {
+    const next = event?.payload;
+    const address = listener?.address();
+    if (event?.type !== "port_migrated" || event.source !== "thinking-desktop" ||
+        !next || next.pid !== process.pid || next.previousPort !== snapshot.activePort ||
+        next.preferredPort !== snapshot.preferredPort || next.activePort === next.previousPort ||
+        !Number.isSafeInteger(next.epoch) || next.epoch <= snapshot.migrationEpoch ||
+        address?.address !== "127.0.0.1" || address.port !== next.activePort) return false;
+    const ts = event.ts ?? Date.now();
+    if (!Number.isSafeInteger(ts) || ts <= 0 ||
+        (next.fallbackReason !== null && typeof next.fallbackReason !== "string")) return false;
+    publish(next, ts);
+    const type = "runtime.port_migrated";
+    const message = { source: "thinking-desktop", type, ts: snapshot.migratedAt, payload: snapshot };
+    // 保留 T2 普通 message 帧；按白名单重建，避免把回调中的内部属性带到客户端。
+    const { previousPort, activePort, preferredPort, fallbackReason, epoch, pid } = next;
+    const legacy = { source: message.source, type: event.type, ts, payload: {
+      previousPort, activePort, preferredPort, fallbackReason, epoch, pid,
+    } };
+    const frame = `data: ${JSON.stringify(legacy)}\n\nevent: ${type}\ndata: ${JSON.stringify(message)}\n\n`;
+    for (const res of subscribers) {
+      try { res.write(frame); } catch { subscribers.delete(res); }
+    }
+    return true;
+  }
+  function read(expectedId, expectedSignature) {
+    if (expectedId !== undefined && expectedId !== instanceId) return null;
+    if (expectedSignature !== undefined &&
+        !verifyRuntimeEndpoint({ ...snapshot, instanceSignature: expectedSignature }, instanceId)) return null;
+    return snapshot;
+  }
+  return { publish, streamHub, migrate, read };
+}
+
+export function start({ root, port, prepareIcons = buildIcons, monitor = monitorPort }) {
   const version = JSON.parse(fs.readFileSync(join(root, "package.json"), "utf8")).version;
   const connectorsOff = process.env.THINKING_DESKTOP_CONNECTORS === "off";
 
   const security = createSecurity({ root });
   const store = createStore({ root, fs });
-  const hub = createStreamHub();
-  const agentChanges = createStreamHub(); // 托盘只订阅外观变动，不接收会话事件
+  const announcements = createRuntimeAnnouncements();
+  const hub = announcements.streamHub();
+  const agentChanges = announcements.streamHub(); // 托盘只订阅外观变动和端口公告
   const agents = new AgentRegistry(root);
   const zstdBin = resolveZstdBin();
   const zstdAvailable = !!zstdBin;
@@ -229,10 +316,11 @@ export function start({ root, port }) {
     root, fs, cookie: security.COOKIE, ingestToken: security.INGEST_TOKEN, version,
     store, hub, agentChanges, agents, ui, connectors, zstdAvailable, connectorsOff, usageAnalyzer, refreshConnectors: startConnectors,
     cpuPercent: makeCpuPercent(),
+    runtimeEndpoint: announcements.read,
   };
   for (const r of ROUTES) r.register(router, ctx);
 
-  const server = createServer(async (req, res) => {
+  const handleRequest = async (req, res) => {
     try {
       const url = new URL(req.url, "http://127.0.0.1");
       const blocked = security.guard(req, res, {
@@ -256,18 +344,48 @@ export function start({ root, port }) {
         res.end();
       }
     }
-  });
+  };
+  const listeners = new WeakSet();
+  function createListener() {
+    const listener = createServer(handleRequest);
+    listeners.add(listener);
+    return listener;
+  }
+  const server = createListener();
+  let guard;
+  function onReady(runtime) {
+    if (runtime.pid !== process.pid || runtime.activePort !== server.address()?.port || guard) {
+      throw new Error("运行端点与本机监听不匹配");
+    }
+    announcements.publish(runtime);
+    guard = monitor?.({
+      root, server, runtime, createListener,
+      broadcast(event) {
+        // T2 切换成功后同步调用，拒绝其他应用实例的监听与旧世代通知。
+        return listeners.has(guard.server) && announcements.migrate(event, guard.server);
+      },
+    });
+  }
 
   // 优雅退出（launchd 发 SIGTERM / 开发终端 Ctrl-C 发 SIGINT）：停连接器 + 落盘统计/文本/历史
   let shuttingDown = false;
-  const shutdown = () => {
+  const stop = () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    process.off("SIGTERM", shutdown);
+    process.off("SIGINT", shutdown);
+    clearInterval(geminiTick);
+    clearInterval(backoffTimer);
+    clearInterval(logRotateTimer);
     for (const c of connectors) { try { c.stop?.(); } catch {} }
     store.flushOnExit();
     hub.close();
     agentChanges.close();
-    try { server.close(); } catch {}
+    if (guard) return guard.stop();
+    server.close();
+  };
+  const shutdown = () => {
+    stop();
     process.exit(0);
   };
   process.on("SIGTERM", shutdown);
@@ -276,10 +394,13 @@ export function start({ root, port }) {
   rotateLog(root);
   const logRotateTimer = setInterval(() => rotateLog(root), 60 * 60_000);
   logRotateTimer.unref?.();
-  buildIcons(root, (m) => console.log(m));   // 从已安装 App 提取官方图标（异步，不阻塞服务）
+  prepareIcons(root, (m) => console.log(m));
 
-  server.listen(port, "127.0.0.1", () => {
-    console.log(`Thinking Desktop → http://127.0.0.1:${port}`);
+  const preferredPort = (port?.port ?? port) || 7799;
+  server.listen(port?.port ?? port, "127.0.0.1", () => {
+    const activePort = server.address().port;
+    announcements.publish({ activePort, preferredPort, fallbackReason: null, epoch: Date.now() });
+    console.log(`Thinking Desktop → http://127.0.0.1:${activePort}`);
     console.log(`  /       预览（加 ?debug=1 显示状态面板）`);
     console.log(`  /wall   壁纸地址（Lively / Wallpaper Engine 使用）`);
     console.log(`  /stream SSE 事件流 · /state JSON 状态 · /health 自检`);
@@ -287,5 +408,5 @@ export function start({ root, port }) {
     console.log(`zstd: ${zstdAvailable ? "ok" : "缺失（DSH 会话截流不可用）"}`);
   });
 
-  return { server, store, hub, agents };
+  return { get server() { return guard?.server ?? server; }, onReady, stop, store, hub, agents };
 }

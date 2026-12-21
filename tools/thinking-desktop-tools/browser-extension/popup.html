@@ -48,6 +48,12 @@
     <button id="test">测试连接</button>
   </div>
   <div id="msg"></div>
+  <div class="sec">自动发现服务端口</div>
+  <div class="note" id="runtimeStatus">请选择安装目录下的 data/runtime.json，仅需此文件的读取权限。</div>
+  <div class="row">
+    <button id="chooseRuntime">授权端口文件</button>
+    <button id="forgetRuntime" hidden>移除授权文件</button>
+  </div>
 
   <div class="sec">启用监测的网页 AI（默认全部关闭）</div>
   <div class="sites" id="sites"></div>
@@ -58,7 +64,8 @@
     <span>允许上报简短思考摘要（默认仅信号）</span>
   </label>
 
-  <div class="note" id="meta">仅连接本机 127.0.0.1:7799，使用只写作用域令牌，绝不读取 Cookie 或其他标签页。</div>
+  <div class="note" id="meta">仅连接本机 127.0.0.1，使用只写作用域令牌，绝不读取 Cookie 或其他标签页。</div>
+  <script src="runtime.js"></script>
   <script src="sites.js"></script>
   <script src="popup.js"></script>
 </body>

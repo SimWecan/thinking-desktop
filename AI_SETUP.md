@@ -4,7 +4,7 @@
 > 本文档用于指导你在完成 Thinking Desktop 安装后，**顺手完成本机客户端探查、通道绑定、隐私边界确认、Token 账本同步与控制台打开**，让用户打开软件即可直接便捷使用，无需手工逐项排查。
 >
 > **安全与隐私红线**：
-> 1. 仅操作本机回环服务 `http://127.0.0.1:7799`，严禁将本机令牌或日志发送到任何外部地址。
+> 1. 仅操作经当前安装的 `data/runtime.json` 与健康接口确认的本机回环服务 `http://127.0.0.1:<activePort>`，严禁将本机令牌或日志发送到任何外部地址。
 > 2. 所有写接口必须携带本机令牌头 `x-td-token`（从 `data/.token` 读取），切勿在聊天回复中打印完整令牌。
 > 3. **正文采集隐私默认关闭**：自动绑定客户端时默认设 `captureText: false`（仅采状态、工具活动度与 Token 数值用量）；仅在用户明确同意或主动要求展示思考文本时才设 `captureText: true`。
 
@@ -21,29 +21,100 @@
   > 若已安装旧版需要强制覆盖升级（保留现有配置与历史）：
   > `curl -fsSL https://software.terrafin.top/downloads/install-online.sh | bash -s -- --force`
 
-- **Windows（PowerShell，安装到 `%LOCALAPPDATA%\ThinkingDesktop`）**：
+- **Windows（PowerShell，安装到 `%LOCALAPPDATA%\Thinking Desktop`）**：
   ```powershell
   irm https://software.terrafin.top/downloads/install-online.ps1 | iex
   ```
 
-安装完成后，验证本机服务已就绪：
+### 发现本机端口
+
+以下步骤适用于已集成动态端口功能的版本。服务优先监听 `127.0.0.1:7799`。如果首选端口被占用，服务会改用系统分配的空闲端口。不要停止占用端口的进程。启动和后台迁移成功后，服务会原子替换安装目录下的 `data/runtime.json`。
+
+| 字段 | 用途 |
+|---|---|
+| `pid` | 本次启动的服务进程号，热迁移时保持不变 |
+| `preferredPort` | 首选端口，默认 7799，可在启动服务时通过 `THINKING_DESKTOP_PORT` 指定 |
+| `activePort` | 实际监听端口，只用这个整数与固定主机 `127.0.0.1` 拼接地址 |
+| `fallbackReason` | 正常绑定时为 `null`，启动冲突通常为 `EADDRINUSE` |
+| `epoch` | 端口公告版本，迁移后递增，对应接口的 `migrationEpoch` |
+
+先使用以下命令检查地址。非默认安装请将根目录改为实际路径，确保公告与令牌来自同一安装。探测时不传令牌，不跟随重定向。后文的 `$TD_BASE` 表示校验后的本机地址。
+
+**macOS（bash 或 zsh）**
+
 ```bash
-curl -fsS http://127.0.0.1:7799/health
-curl -fsS http://127.0.0.1:7799/version
+TD_ROOT="$HOME/Applications/Thinking Desktop"
+td_base() {
+  node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    const read = () => JSON.parse(readFileSync(process.argv[1], "utf8"));
+    const r = read();
+    const p = r.activePort;
+    if (!Number.isInteger(p) || p < 1 || p > 65535 ||
+        !Number.isSafeInteger(r.pid) || r.pid < 1 ||
+        !Number.isSafeInteger(r.epoch) || r.epoch < 0) throw Error("Invalid runtime.json");
+    const base = "http://127.0.0.1:" + p;
+    const res = await fetch(base + "/health", { redirect: "error", signal: AbortSignal.timeout(3000) });
+    const h = res.ok && await res.json();
+    const now = read();
+    if (!h.ok || h.activePort !== p || h.migrationEpoch !== r.epoch ||
+        now.pid !== r.pid || now.activePort !== p || now.epoch !== r.epoch) throw Error("Endpoint changed or unavailable");
+    console.log(base);
+  ' "$TD_ROOT/data/runtime.json"
+}
+TD_BASE=$(td_base) && curl --noproxy '*' -fsS "$TD_BASE/version"
 ```
-确认 `/health` 返回 JSON 中含 `ok: true`（或有效 `uptimeMs` 与 `connectors`）。
+
+**Windows（PowerShell）**
+
+```powershell
+$TdRoot = Join-Path $env:LOCALAPPDATA 'Thinking Desktop'
+function Get-ThinkingDesktopBase {
+    $file = Join-Path $TdRoot 'data\runtime.json'
+    $r = Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $p = $r.activePort
+    if (($p -isnot [int] -and $p -isnot [long]) -or $p -lt 1 -or $p -gt 65535 -or
+        $r.pid -lt 1 -or $null -eq $r.epoch -or $r.epoch -lt 0) { throw 'Invalid runtime.json' }
+    $base = "http://127.0.0.1:$p"
+    $h = Invoke-RestMethod "$base/health" -TimeoutSec 3 -MaximumRedirection 0 -ErrorAction Stop
+    $now = Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if ($h.ok -ne $true -or $h.activePort -ne $p -or $h.migrationEpoch -ne $r.epoch -or
+        $now.pid -ne $r.pid -or $now.activePort -ne $p -or $now.epoch -ne $r.epoch) {
+        throw 'Endpoint changed or unavailable'
+    }
+    return $base
+}
+$TD_BASE = Get-ThinkingDesktopBase
+Invoke-RestMethod "$TD_BASE/version" -MaximumRedirection 0
+```
+
+### 迁移与排查
+
+- **文件不存在或无法解析**。检查服务是否启动、是否选对安装目录，稍后重新打开文件读取。旧版服务可能没有公告。不要自行创建公告，也不要向猜测的端口发送令牌。
+- **连接失败或公告不一致**。重新运行 `TD_BASE=$(td_base)` 或 `$TD_BASE = Get-ThinkingDesktopBase`。比对 `GET $TD_BASE/api/runtime/endpoint` 与 `GET $TD_BASE/health` 的 `activePort`、`migrationEpoch` 和 `instanceId`。检查 `migratedAt`、`previousPort` 及 `fallbackReason`。例如 `LISTENER_CLOSED` 表示原监听关闭，`HEALTH_CHECK_FAILED` 表示连续健康检查失败。仍不一致时暂停写入，核对公告中的进程和监听地址。
+- **端口占用**。macOS 可运行 `lsof -nP -iTCP:7799 -sTCP:LISTEN`。Windows 可运行 `Get-NetTCPConnection -LocalPort 7799 -State Listen`。再用实际端口重复检查，确认监听进程与 `pid` 相符。不要把其他服务的健康响应当作本机实例的证明。
+- **页面断线**。Web 页面通过 SSE 的 `runtime.port_migrated` 事件切换端口，保留原路径、查询串和锚点。自建客户端应先从可信本机端点固定 `instanceId`，校验公告签名并拒绝旧版本。若旧监听已关闭且错过事件，重新读取文件并打开最新控制台地址。
+- **工具仍访问旧端口**。MCP、Hook 和 VS Code 可通过 `THINKING_DESKTOP_ROOT` 指定安装根目录。检查并清除过期的 `THINKING_DESKTOP_URL` 或 `thinkingDesktopTools.endpoint` 覆盖值。浏览器扩展首次使用需在扩展页授权读取单个 `data/runtime.json` 文件，权限失效时重新授权。不要授权令牌文件。只读请求可在重新发现后重试，写请求先确认旧请求是否已生效，避免重复。
 
 ---
 
 ## 第二步：读取本机令牌并探测已安装的 AI 客户端
 
-1. 确定安装目录与本机令牌文件（**不要把令牌输出到对话里**）：
-   - macOS：`TOKEN_FILE="$HOME/Applications/Thinking Desktop/data/.token"`
-   - Windows：`$TokenFile = "$env:LOCALAPPDATA\ThinkingDesktop\data\.token"`
-
-2. 调用 `/agents?refresh=1` 获取本机 AI 安装探测结果：
+1. 下文的 bash 示例使用上一步定义的 `td_base`。每次写入前重新发现地址，通过标准输入提供请求头，避免令牌出现在命令行参数中。请关闭 shell 调试跟踪。Windows 在每次写入前调用 `Get-ThinkingDesktopBase`，使用同目录的 `data\.token` 提供请求头，并禁用重定向。
    ```bash
-   curl -fsS "http://127.0.0.1:7799/agents?refresh=1"
+   td_post() {
+     local base token
+     base=$(td_base) || return 1
+     token=$(cat "$TD_ROOT/data/.token") || return 1
+     test -n "$token" || return 1
+     printf 'x-td-token: %s\n' "$token" | curl --noproxy '*' -fsS -H @- \
+       -H 'Content-Type: application/json' --data "$2" "$base$1"
+   }
+   ```
+
+2. 调用 `/agents?refresh=1` 获取本机 AI 安装探测结果。
+   ```bash
+   TD_BASE=$(td_base) && curl --noproxy '*' -fsS "$TD_BASE/agents?refresh=1"
    ```
    返回的 `agents` 数组中每项包含：
    - `source`：客户端标识
@@ -78,14 +149,10 @@ curl -fsS http://127.0.0.1:7799/version
 
 ## 第四步：一键自动绑定已检测到的 AI 客户端
 
-对 `agents` 列表中 `installed === true` 且尚未启用的客户端，逐个调用 `POST http://127.0.0.1:7799/agents` 启用（服务端会自动重建后台连接器，无需手动重启）：
+对 `agents` 列表中 `installed === true` 且尚未启用的客户端，逐个调用 `POST $TD_BASE/agents` 启用（服务端会自动重建后台连接器，无需手动重启）：
 
 ```bash
-TOKEN=$(cat "$HOME/Applications/Thinking Desktop/data/.token")
-curl -fsS -X POST http://127.0.0.1:7799/agents \
-  -H "Content-Type: application/json" \
-  -H "x-td-token: $TOKEN" \
-  -d '{"source":"<SOURCE_ID>","enabled":true,"captureText":false}'
+td_post /agents '{"source":"<SOURCE_ID>","enabled":true,"captureText":false}'
 ```
 
 ### 关键配置建议
@@ -95,9 +162,9 @@ curl -fsS -X POST http://127.0.0.1:7799/agents \
   - 默认传 `false`（安全优先：DeepSeek Harness、Antigravity、Claude Code、Grok Build、Cline 在 `captureText: false` 下仍能实时驱动壁纸并记录精确 Token 账单，不读取对话正文）。
   - 仅在用户明确要求「显示思考文本 / 思考流回溯」时，对本地落盘客户端设为 `captureText: true`。
 - **网页版 AI 补充（MiMo / 智谱清言 / Z.ai / Grok / 豆包 / ChatGPT / Gemini / Claude / DeepSeek / Kimi）**：
-  - 若用户主要在浏览器使用网页版 AI，提示用户在控制台「系统 · 集成」加载内置的 **Browser Companion（Chrome / Edge MV3 扩展）** 并复制只写配对令牌即可无感联动。
+  - 若用户主要在浏览器使用网页版 AI，提示用户在控制台「系统 · 集成」加载内置的 **Browser Companion（Chrome / Edge MV3 扩展）**，配置只写配对令牌并授权读取端口公告。
 - **进阶 MCP / Hooks 联动**：
-  - 可调用 `GET http://127.0.0.1:7799/tools/config` 查看 Thinking Desktop Tools 配置状态；支持一键写入 **Antigravity / Claude Desktop / Cursor MCP** 与 **Claude Code Hooks**（注：Grok Build CLI 会自动兼容读取 `~/.claude.json` 与 `.cursor/mcp.json` 中的 MCP Server）。
+  - 可调用 `GET $TD_BASE/tools/config` 查看 Thinking Desktop Tools 配置状态；支持一键写入 **Antigravity / Claude Desktop / Cursor MCP** 与 **Claude Code Hooks**（注：Grok Build CLI 会自动兼容读取 `~/.claude.json` 与 `.cursor/mcp.json` 中的 MCP Server）。
 
 ---
 
@@ -105,45 +172,36 @@ curl -fsS -X POST http://127.0.0.1:7799/agents \
 
 1. **一键逆向同步近 7 日 Token 账本**（让用户打开控制台即可看到今日 / 本周 / 近 7 日消耗与按客户端明细）：
    ```bash
-   curl -fsS -X POST http://127.0.0.1:7799/stats/analyze \
-     -H "Content-Type: application/json" \
-     -H "x-td-token: $TOKEN" \
-     -d '{"scope":"bound","days":7,"sync":true}'
+   td_post /stats/analyze '{"scope":"bound","days":7,"sync":true}'
    ```
 
 2. **按用户偏好可选配置（用户未提则保持默认）**：
    - **切换结算币种（人民币 `CNY` ¥ 或美元 `USD` `$`）**：
      ```bash
-     curl -fsS -X POST http://127.0.0.1:7799/stats/pricing \
-       -H "Content-Type: application/json" \
-       -H "x-td-token: $TOKEN" \
-       -d '{"currency":"CNY","usdToCny":7.25}'
+     td_post /stats/pricing '{"currency":"CNY","usdToCny":7.25}'
      ```
    - **开启省电模式（仅需要思考文本与 Token 账本、不需要桌面壁纸时）**：
      ```bash
-     curl -fsS -X POST http://127.0.0.1:7799/wallpaper \
-       -H "Content-Type: application/json" \
-       -H "x-td-token: $TOKEN" \
-       -d '{"enabled":false}'
+     td_post /wallpaper '{"enabled":false}'
      ```
 
 ---
 
 ## 第六步：打开控制台并向用户交付配置摘要
 
-1. 控制台地址：`http://127.0.0.1:7799/console`。
+1. 重新获取 `TD_BASE`，打开 `$TD_BASE/console`。交付时将变量替换成实际回环地址。
 2. **完成后向用户简明汇报**：
    - 当前安装版本号与服务健康状态；
    - 本机自动检测到并已启用的 AI 客户端清单（注明默认仅采集状态与 Token 计量；若检测到纯闭源桌面端如豆包 / 智谱清言 / ChatGPT / Claude Desktop，顺便提示可搭配 Browser Companion 扩展或 MCP Server 补齐网页端与精确用量）；
    - 今日 / 本周 Token 账本同步概况（注明哪些为精确账单 L1、哪些为元数据/上下文估算 L2）；
-   - 控制台直达链接 `http://127.0.0.1:7799/console`。
+   - 控制台直达链接 `$TD_BASE/console`。
 
 ---
 
 ## Quick Reference (English Summary for AI Assistants)
 
-1. Run the official OS installer (`install-online.sh` on macOS / `install-online.ps1` on Windows) and verify `GET http://127.0.0.1:7799/health`.
-2. Read the local token from `data/.token` (never print it) and call `GET http://127.0.0.1:7799/agents?refresh=1`.
+1. Run the official OS installer (`install-online.sh` on macOS / `install-online.ps1` on Windows) and read `data/runtime.json` in that installation. Build `$TD_BASE` from `http://127.0.0.1:` and the integer `activePort` (1–65535). Check `GET $TD_BASE/health` without credentials or redirects. Require `ok: true` and matching `activePort` and `migrationEpoch` (file field `epoch`). Reopen the file after a failure or `runtime.port_migrated` event. Never send tokens to an unverified fallback port.
+2. Read the local token from `data/.token` (never print it) and call `GET $TD_BASE/agents?refresh=1`.
 3. Built-in preset sources include verified channels (`deepseek-harness`, `kimi-desktop`, `gemini-desktop`, `antigravity`, `chatgpt-desktop`, `codex`) and spec-adapted channels (`anthropic`, `claude-desktop`, `mimo-desktop`, `glm-desktop`, `grok-desktop`, `doubao-desktop`, `cursor`, `cline`, `ollama`).
-4. For each detected client with `installed: true`, enable it via `POST http://127.0.0.1:7799/agents` (`x-td-token` header) with `{"source":"<id>","enabled":true,"captureText":false}` (add `"path"` if sessions live in a non-default directory; set `captureText: true` only when the user explicitly requests thought text).
-5. Sync the 7-day Token Ledger via `POST http://127.0.0.1:7799/stats/analyze` with `{"scope":"bound","days":7,"sync":true}`, optionally mention Browser Companion (supports ChatGPT, Gemini, Claude, DeepSeek, Kimi, MiMo, GLM/Z.ai, Grok, Doubao, Perplexity) for web-only clients, and share `http://127.0.0.1:7799/console`.
+4. For each detected client with `installed: true`, enable it via `POST $TD_BASE/agents` (`x-td-token` header) with `{"source":"<id>","enabled":true,"captureText":false}` (add `"path"` if sessions live in a non-default directory; set `captureText: true` only when the user explicitly requests thought text).
+5. Sync the 7-day Token Ledger via `POST $TD_BASE/stats/analyze` with `{"scope":"bound","days":7,"sync":true}`, optionally mention Browser Companion (supports ChatGPT, Gemini, Claude, DeepSeek, Kimi, MiMo, GLM/Z.ai, Grok, Doubao, Perplexity) for web-only clients, and share `$TD_BASE/console`.

@@ -216,7 +216,7 @@ try {
   {
     const v = await api("/version");
     const vt = v.ok ? (await v.text()).trim() : "";
-    check("P0", "/version 返回版本号", v.ok && /^\d+\.\d+\.\d+$/.test(vt), vt || `status=${v.status}`);
+    check("P0", "/version 返回版本号", v.ok && /^(?:\d{6}|\d+\.\d+\.\d+)$/.test(vt), vt || `status=${v.status}`);
     const l = await api("/logs?lines=50");
     let lcount = -1, lerr = "";
     if (l.ok) { try { lcount = (await l.json()).lines.length; } catch (e) { lerr = String(e); } }

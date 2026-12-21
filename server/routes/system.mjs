@@ -10,6 +10,25 @@ import { restartTarget, openExternalUrl, setWallpaperRunning, isWallpaperRunning
 
 export function register(router, ctx) {
   const { store, connectors, zstdAvailable, root, connectorsOff } = ctx;
+  const runtimeHeaders = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+
+  // 首次发现可不带头；已固定实例或端点签名的客户端可拒绝误连和过期公告。
+  function readEndpoint(req, res) {
+    const endpoint = ctx.runtimeEndpoint?.(req.headers?.["x-td-instance-id"], req.headers?.["x-td-instance-signature"]);
+    if (!endpoint) {
+      const status = ctx.runtimeEndpoint ? 409 : 503;
+      res.writeHead(status, runtimeHeaders);
+      res.end(JSON.stringify({ ok: false, error: status === 409 ? "instance mismatch" : "endpoint unavailable" }));
+    }
+    return endpoint;
+  }
+
+  router.add("GET", "/api/runtime/endpoint", ({ req, res }) => {
+    const endpoint = readEndpoint(req, res);
+    if (!endpoint) return;
+    res.writeHead(200, runtimeHeaders);
+    res.end(JSON.stringify({ ok: true, ...endpoint }));
+  });
 
   // 重启服务 / 壁纸宿主：macOS 由 launchd kickstart 执行；若壁纸处于关闭省电态，"both" 仅重启服务
   router.add("POST", "/restart", async ({ res, readJson }) => {
@@ -91,7 +110,9 @@ export function register(router, ctx) {
   });
 
   // 自检：每个 AI 桌面端的连接方式 + 最后一次真实事件（区分「注册了」和「真的接到数据」）
-  router.add("GET", "/health", ({ res }) => {
+  router.add("GET", "/health", ({ req, res }) => {
+    const endpoint = ctx.runtimeEndpoint ? readEndpoint(req, res) : {};
+    if (!endpoint) return;
     const sources = store.state({ agents: ctx.agents, ui: ctx.ui.get(), presence: collectPresence(ctx.connectors) }).sources;
     const byName = new Map();
     const structured = store.getStructuredChannels?.(90_000) || {};
@@ -116,9 +137,10 @@ export function register(router, ctx) {
     }
     const w = store.clientsDebug.get("wall") || {};
     const g = w.haloGeom || {};
-    res.writeHead(200, { "Content-Type": "application/json" });
+    res.writeHead(200, runtimeHeaders);
     res.end(JSON.stringify({
       ok: true,
+      ...endpoint,
       uptimeMs: Math.round(process.uptime() * 1000),
       rssMb: Math.round(process.memoryUsage().rss / 1048576),
       mem: (() => { const m = process.memoryUsage(); return {

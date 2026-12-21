@@ -181,12 +181,15 @@
   <footer>
     <span>Thinking Desktop</span>
     <span class="sp"></span>
-    <span><a href="http://127.0.0.1:7799/console" data-i18n="footerConsole">打开本机控制台</a></span>
-    <span><a href="http://127.0.0.1:7799/config" data-i18n="footerConfig">完整配置</a></span>
+    <span><a href="/console" data-i18n="footerConsole">打开本机控制台</a></span>
+    <span><a href="/config" data-i18n="footerConfig">完整配置</a></span>
   </footer>
 </div>
 
 <script>
+if (!["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) {
+  document.querySelectorAll("footer a").forEach(link => { link.hidden = true; });
+}
 /* ====== 下载页配置：自托管时只改这一行 ====== */
 const ASSET_BASE = "https://github.com/SimWecan/thinking-desktop/releases/latest/download";
 const RELEASES_PAGE = "https://github.com/SimWecan/thinking-desktop/releases/latest";
@@ -220,7 +223,7 @@ const TXT = {
     promptAsk: "请先判断我的操作系统，然后只执行对应的一条命令（不要做其它修改）：",
     promptMac: "macOS：",
     promptWin: "Windows（PowerShell）：",
-    promptAfter: "安装完成后，请阅读安装目录下的 AI_SETUP.md，调用 http://127.0.0.1:7799/agents?refresh=1 安全绑定已检测到的 AI 客户端（默认 captureText: false，不要打印本机令牌），再调用 /stats/analyze 同步近 7 日 Token 账本。",
+    promptAfter: "安装完成后，请阅读安装目录下的 AI_SETUP.md，从 data/runtime.json 读取 activePort 后调用本机该端口的 /agents?refresh=1 安全绑定已检测到的 AI 客户端（默认 captureText: false，不要打印本机令牌），再调用 /stats/analyze 同步近 7 日 Token 账本。",
     promptFallback: "如果你不能执行终端命令，请把对应系统的那条命令原样发给我，我自己执行。",
     promptReport: "完成后请告诉我：检测到并启用了哪些 AI 客户端、近 7 日 Token 账本概况、服务是否正常、控制台地址。",
     baseHint: "安装脚本与安装包都在：{base}（自托管时把页面顶部的 ASSET_BASE 改成你的下载目录）。",
@@ -253,7 +256,7 @@ const TXT = {
     promptAsk: "First determine my operating system, then run only the matching command (change nothing else):",
     promptMac: "macOS:",
     promptWin: "Windows (PowerShell):",
-    promptAfter: "After installation, follow AI_SETUP.md in the install folder to detect and enable installed AI clients via http://127.0.0.1:7799/agents?refresh=1 (keep captureText: false, never print the local token) and sync the 7-day Token Ledger via /stats/analyze.",
+    promptAfter: "After installation, follow AI_SETUP.md in the install folder to detect and enable installed AI clients via /agents?refresh=1 on the loopback port specified by activePort in data/runtime.json (keep captureText: false, never print the local token) and sync the 7-day Token Ledger via /stats/analyze.",
     promptFallback: "If you cannot run terminal commands, send me the matching command and I will run it myself.",
     promptReport: "When done, tell me which AI clients were detected and bound, the 7-day Token Ledger summary, service health, and the console URL.",
     baseHint: "Installer + packages are served from: {base} (for self-hosting, change ASSET_BASE at the top of this page).",

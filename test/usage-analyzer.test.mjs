@@ -323,6 +323,16 @@ test("createUsageAnalyzer：scope 过滤、与实时 liveUsage 融合去重、co
     assert.equal(h1.data.days.length, 7);
     assert.ok(h1.data.days.at(-1).totalTokens >= 30900);
     assert.ok(h1.data.week.totalTokens >= 30900);
+    const reference = "/stats/codex-heatmap";
+    const history = "/stats/history?days=7&scope=all&includeMonth=1";
+    const before = (await callRoute("GET", history)).data.month;
+    await callRoute("POST", reference, { date: today, tokens: 123456 });
+    const after = (await callRoute("GET", history)).data;
+    assert.deepEqual(after.codexHeatmap, { [today]: 123456 });
+    assert.equal(after.month.totalTokens, before.totalTokens);
+    assert.equal(after.month.estCost, before.estCost);
+    await callRoute("POST", reference, { date: today, tokens: null });
+    assert.deepEqual((await callRoute("GET", history)).data.codexHeatmap, {});
     store.flushOnExit();
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -706,6 +716,76 @@ test("Codex 归档与原件去重，跨天重放、缓存及推理不重复，Ch
   const metered = analyzer.analyze({ date, liveUsage: { "chatgpt-desktop": { input: 10, output: 2, turns: 1 } } });
   assert.equal(metered.bySource["chatgpt-desktop"].total, 12);
   assert.ok(!metered.chatgptUnmetered);
+});
+
+test("Codex 缺本轮用量时取相邻累计差值，跨日不结转，重播和计数回退不重复", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "td-codex-counter-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "session.jsonl");
+  const range = dayRange("2026-12-15");
+  const event = (offset, n) => JSON.stringify({
+    type: "event_msg", timestamp: new Date(range.startMs + offset).toISOString(),
+    payload: { type: "token_count", info: {
+      total_token_usage: { input_tokens: 100*n, cached_input_tokens: 70*n,
+        output_tokens: 10*n, reasoning_output_tokens: 5*n, total_tokens: 110*n },
+    } },
+  });
+  writeFileSync(file, [event(-1, 10), event(0, 11), event(1, 11), event(2, 10),
+    event(3, 12), event(4, 1), event(5, 2), event(86400000, 3)].join("\n"));
+  const u = parseCodexSessionFile(file, range);
+  assert.deepEqual([u.input, u.cacheRead, u.output, u.exactTurns], [90, 210, 30, 3]);
+});
+
+test("Codex 独立归档按本地日入账，同一 rollout 移动与压缩不双计，标明自动审查", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "td-codex-archive-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sessions = join(root, "sessions"), archive = join(root, "archived_sessions");
+  mkdirSync(sessions);
+  mkdirSync(archive);
+  const date = localDayKey();
+  const { startMs } = dayRange(date);
+  const event = (ms) => JSON.stringify({
+    type: "event_msg", timestamp: new Date(ms).toISOString(),
+    payload: { type: "token_count", info: { last_token_usage: {
+      input_tokens: 100, cached_input_tokens: 70, output_tokens: 10,
+    } } },
+  });
+  const id = "00000000-1111-2222-3333-444444444444.jsonl";
+  writeFileSync(join(sessions, "rollout-" + id), event(startMs));
+  writeFileSync(join(archive, "archived-" + id), event(startMs));
+  writeFileSync(join(archive, "review.jsonl"), [
+    JSON.stringify({ type: "turn_context", payload: { model: "codex-auto-review" } }),
+    event(startMs - 1000), event(startMs + 1000),
+  ].join("\n"));
+  const analyzer = createUsageAnalyzer({ root, agents: { bindings: { codex: { enabled: true } } },
+    paths: { "codex-sessions": sessions, "codex-archive": archive } });
+  const d = analyzer.analyze({ date });
+  assert.equal(d.bySource.codex.total, 220);
+  assert.deepEqual(d.codexLocal, { reviewTokens: 110, archivedTokens: 110 });
+  const prev = analyzer.analyze({ date: localDayKey(startMs - 1000) });
+  assert.equal(prev.bySource.codex.total, 110);
+  fs.unlinkSync(join(sessions, "rollout-" + id));
+  const moved = analyzer.analyze({ date, refresh: true });
+  assert.equal(moved.totalTokens, 220);
+  assert.equal(moved.codexLocal.archivedTokens, 220);
+});
+
+test("Codex 超过 48 MiB 的长会话保留文件首尾用量，分块不截断记录", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "td-codex-large-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "long.jsonl");
+  const range = dayRange("2026-12-15");
+  const event = JSON.stringify({
+    type: "event_msg", timestamp: new Date(range.startMs).toISOString(),
+    payload: { type: "token_count", info: { last_token_usage: {
+      input_tokens: 100, cached_input_tokens: 70, output_tokens: 10,
+    } } },
+  });
+  writeFileSync(file, event + "\n");
+  fs.truncateSync(file, 49 * 1024 * 1024 - 41);
+  fs.appendFileSync(file, "\n" + event);
+  const u = parseCodexSessionFile(file, range);
+  assert.deepEqual([u.input, u.cacheRead, u.output, u.exactTurns], [60, 140, 20, 2]);
 });
 
 test("Kimi 仅完整匹配旧版首块之后的跨日重放时排除实时累计，保留真实历史与新增", () => {

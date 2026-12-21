@@ -1,43 +1,14 @@
 /**
  * Thinking Desktop Tools — VS Code / Cursor / Windsurf 扩展（零外部依赖）
  *
- * - 监听任务（Build/Test）、终端 Shell 执行与调试会话，向本机 http://127.0.0.1:7799/api/v1/events 推送状态信号；
+ * - 监听任务（Build/Test）、终端 Shell 执行与调试会话，向本机 /api/v1/events 推送状态信号；
  * - 状态栏快捷切换上报开关、切换壁纸视图、打开控制台；
  * - 优先使用只写作用域令牌 data/.ingest-token，本机离线时静默降级，绝不阻塞编辑器。
  */
 "use strict";
 
-const fs = require("fs");
-const path = require("path");
-const os = require("os");
 const vscode = require("vscode");
-
-function readLocalToken(filename) {
-  const candidates = [
-    path.join(os.homedir(), "Applications", "Thinking Desktop", "data", filename),
-    path.join("/Applications", "Thinking Desktop", "data", filename),
-  ];
-  if (process.env.LOCALAPPDATA) {
-    candidates.push(path.join(process.env.LOCALAPPDATA, "Thinking Desktop", "data", filename));
-  }
-  for (const p of candidates) {
-    try {
-      const v = fs.readFileSync(p, "utf8").trim();
-      if (v) return v;
-    } catch { /* ignore */ }
-  }
-  return "";
-}
-
-function safeBaseUrl(raw) {
-  try {
-    const u = new URL(String(raw || "http://127.0.0.1:7799").trim());
-    if (u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]") {
-      return u.origin;
-    }
-  } catch { /* ignore */ }
-  return "http://127.0.0.1:7799";
-}
+const { tokenFor, withEndpoint } = require("./runtime.cjs");
 
 function detectSource(configured) {
   if (configured && configured !== "auto") return configured;
@@ -77,26 +48,17 @@ function activate(context) {
   }
 
   async function postJson(apiPath, body, { useAdmin = false } = {}) {
-    const base = safeBaseUrl(cfg().get("endpoint"));
-    const token = useAdmin
-      ? readLocalToken(".token")
-      : (String(cfg().get("ingestToken") || "").trim() || readLocalToken(".ingest-token") || readLocalToken(".token"));
-    if (!token) return false;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1200);
-    try {
-      const res = await fetch(`${base}${apiPath}`, {
-        method: "POST",
+    const result = await withEndpoint(cfg().get("endpoint"), 1200, async (target, signal) => {
+      const token = useAdmin ? tokenFor(target, false)
+        : (String(cfg().get("ingestToken") || "").trim() || tokenFor(target, true));
+      if (!token) return { ok: false, status: 403 };
+      return fetch(target.origin + apiPath, {
+        method: "POST", redirect: "error", signal,
         headers: { "Content-Type": "application/json", "X-TD-Token": token },
         body: JSON.stringify(body),
-        signal: ctrl.signal,
       });
-      return res.ok;
-    } catch {
-      return false;
-    } finally {
-      clearTimeout(timer);
-    }
+    });
+    return result.ok;
   }
 
   function push(type, extra = {}) {
@@ -132,9 +94,12 @@ function activate(context) {
       updateBar("idle");
       vscode.window.showInformationMessage(`Thinking Desktop Tools 已${paused ? "暂停上报" : "恢复上报"}`);
     }),
-    vscode.commands.registerCommand("thinkingDesktopTools.openConsole", () => {
-      const base = safeBaseUrl(cfg().get("endpoint"));
-      vscode.env.openExternal(vscode.Uri.parse(`${base}/console`));
+    vscode.commands.registerCommand("thinkingDesktopTools.openConsole", async () => {
+      const result = await withEndpoint(cfg().get("endpoint"), 1200, async target => ({
+        ok: true, url: target.origin + "/console",
+      }));
+      if (!result.ok) return vscode.window.showWarningMessage("无法连接 Thinking Desktop，请检查服务和端口公告。");
+      vscode.env.openExternal(vscode.Uri.parse(result.url));
     }),
     vscode.commands.registerCommand("thinkingDesktopTools.switchView", async () => {
       const pick = await vscode.window.showQuickPick(

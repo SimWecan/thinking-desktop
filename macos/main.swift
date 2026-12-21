@@ -1,6 +1,6 @@
 /**
  * Thinking Desktop — macOS 桌面壁纸宿主
- * 把壁纸页 (http://127.0.0.1:7799/wall) 以桌面窗口层级（desktopWindow level）
+ * 把壁纸页 (/wall) 以桌面窗口层级（desktopWindow level）
  * 铺在所有屏幕上：位于桌面图标之后、不抢焦点、不接收鼠标事件。
  * 用法：由 build-wallpaper.sh 编译为 .app 后 open 启动。
  */
@@ -9,7 +9,75 @@ import Cocoa
 import WebKit
 import UserNotifications
 
-let WALL_URL = "http://127.0.0.1:7799/wall?hostpopup=1"   // 看板交给原生弹窗，页内不再画
+// 两个 .app 分别由单文件编译。按路径重读，兼容服务晚启动和原子替换文件。
+struct RuntimeEndpoint: Decodable, Equatable {
+    let pid: Int
+    let activePort: Int
+    let epoch: Int64
+    var origin: String { "http://127.0.0.1:\(activePort)" }
+
+    static let file = Bundle.main.bundleURL.resolvingSymlinksInPath()
+        .deletingLastPathComponent().appendingPathComponent("data/runtime.json")
+    static func read() -> RuntimeEndpoint? {
+        guard let data = try? Data(contentsOf: file),
+              let value = try? JSONDecoder().decode(Self.self, from: data),
+              value.pid > 0, value.epoch >= 0, (1...65535).contains(value.activePort) else { return nil }
+        return value
+    }
+}
+
+final class EndpointMonitor: NSObject, URLSessionTaskDelegate {
+    private(set) var current: RuntimeEndpoint?
+    private var checking = false
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 2
+        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+    }()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func start(onChange: @escaping () -> Void) {
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in self.poll(onChange) }
+        RunLoop.main.add(timer, forMode: .common)
+        poll(onChange)
+    }
+
+    private func poll(_ onChange: @escaping () -> Void) {
+        guard !checking, let next = RuntimeEndpoint.read(), next != current else { return }
+        if let old = current, old.pid == next.pid, next.epoch <= old.epoch { return }
+        checking = true
+        session.dataTask(with: URL(string: next.origin + "/health")!) { data, response, _ in
+            defer { self.checking = false }
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let data = data,
+                  let health = try? JSONDecoder().decode(Health.self, from: data),
+                  health.matches(next), RuntimeEndpoint.read() == next else { return }
+            self.current = next
+            onChange()
+        }.resume()
+    }
+
+    private struct Health: Decodable {
+        let ok: Bool
+        let activePort: Int?
+        let migrationEpoch: Int64?
+        let wallpaper: Wallpaper?
+        struct Wallpaper: Decodable { let enabled: Bool }
+
+        func matches(_ endpoint: RuntimeEndpoint) -> Bool {
+            // 兼容尚未加入端点公告的服务，拒绝仅返回 ok 的其他本地应用。
+            if activePort == nil && migrationEpoch == nil { return ok && wallpaper != nil }
+            return ok && activePort == endpoint.activePort && migrationEpoch == endpoint.epoch
+        }
+    }
+}
+let endpoint = EndpointMonitor()
 
 // 单实例守卫：launchd KeepAlive 与手动启动可能并存，重复实例会叠两层壁纸窗口、双倍渲染。
 // 注意不能用 NSRunningApplication（launchd 直启二进制时不走 LaunchServices，统计不到旧实例），
@@ -80,7 +148,7 @@ let axTargets: [(source: String, bundles: [String])] = [
 
 /// 从本地服务同步已授权「绑定 + 正文采集」的来源集合；未显式授权时绝不读取闭源端窗口文本
 func pollAxAllowedSources() {
-    guard let base = URL(string: WALL_URL), let url = URL(string: "/agents", relativeTo: base) else { return }
+    guard let current = endpoint.current, let url = URL(string: current.origin + "/agents") else { return }
     URLSession.shared.dataTask(with: url) { data, _, _ in
         guard let data = data,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -93,7 +161,11 @@ func pollAxAllowedSources() {
                 next.insert(src)
             }
         }
-        DispatchQueue.main.async { axAllowedSources = next }
+        let allowed = next
+        DispatchQueue.main.async {
+            guard endpoint.current == current else { return }
+            axAllowedSources = allowed
+        }
     }.resume()
 }
 
@@ -116,7 +188,8 @@ func axPoll() {
     for t in axTargets where !allowed.contains(t.source) {
         axLast.removeValue(forKey: t.source)
     }
-    guard !activeTargets.isEmpty, !axBusy else { return }
+    guard !activeTargets.isEmpty, !axBusy, let current = endpoint.current,
+          jsTarget?.ready == true else { return }
     axBusy = true
     let prevMap = axLast
 
@@ -137,8 +210,10 @@ func axPoll() {
         }
         DispatchQueue.main.async {
             axBusy = false
+            guard current == endpoint.current else { return }
             let targetView = windows.first?.contentView as? WallpaperView
-            for u in updates {
+            guard targetView?.ready == true else { return }
+            for u in updates where axAllowedSources.contains(u.source) {
                 axLast[u.source] = u.full
                 guard let payload = u.payload else { continue }
                 let json = (try? JSONSerialization.data(withJSONObject: [payload], options: []))
@@ -284,11 +359,7 @@ func makeHoverPanel() -> NSPanel {
     wv.autoresizingMask = [.width, .height]
     wv.setValue(false, forKey: "drawsBackground")
     if #available(macOS 12.0, *) { wv.underPageBackgroundColor = .clear }
-    let panelURL = URL(string: "http://127.0.0.1:7799/wall?panel=1")!
-    let nav = ReloadingNav(url: panelURL)   // navigationDelegate 是弱引用，必须自己持有
-    wv.navigationDelegate = nav
-    hoverPanelNav = nav
-    wv.load(URLRequest(url: panelURL, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30))
+    hoverPanelNav = ReloadingNav(wv, path: "/wall?panel=1")
     panel.contentView = wv
     return panel
 }
@@ -323,34 +394,49 @@ func hideHoverPanel() {
 ///   页面里的 JS 看门狗也随之失效——只能靠宿主实现 webViewWebContentProcessDidTerminate 后重载；
 /// - 开机竞态（服务还没起来）导致首次加载失败时，2s 后重试，直到加载成功。
 final class ReloadingNav: NSObject, WKNavigationDelegate {
-    let url: URL
-    private var loaded = false
-    init(url: URL) { self.url = url }
+    static let pages = NSHashTable<ReloadingNav>.weakObjects()
+    private weak var view: WKWebView?
+    private let path: String
+    private var navigation: WKNavigation?
+    private(set) var loaded = false
+
+    init(_ view: WKWebView, path: String) {
+        self.view = view
+        self.path = path
+        super.init()
+        view.navigationDelegate = self
+        Self.pages.add(self)
+        load()
+    }
+
+    func load() {
+        guard let view = view, let current = endpoint.current,
+              let url = URL(string: current.origin + path) else { return }
+        loaded = false
+        navigation = view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30))
+    }
 
     func webView(_ wv: WKWebView, didFinish nav: WKNavigation!) {
+        guard nav === navigation else { return }
         loaded = true
-        hoverLogLine("page loaded \(url.path)")
-    }
-    func webView(_ wv: WKWebView, didFail nav: WKNavigation!, withError e: Error) { retry(wv, e) }
-    func webView(_ wv: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError e: Error) { retry(wv, e) }
-
-    func webViewWebContentProcessDidTerminate(_ wv: WKWebView) {
-        loaded = false
-        hoverLogLine("webcontent terminated → reload \(url.path)")
-        wv.reload()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak wv] in
-            guard let self = self, let wv = wv, !self.loaded, wv.url == nil else { return }
-            wv.load(URLRequest(url: self.url))
+        hoverLogLine("page loaded \(path)")
+        if self === hoverPanelNav, hoverPanel?.isVisible == true {
+            wv.evaluateJavaScript("window.__tdPanelVisible && window.__tdPanelVisible(true)")
         }
     }
+    func webView(_ wv: WKWebView, didFail nav: WKNavigation!, withError e: Error) { retry(nav) }
+    func webView(_ wv: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError e: Error) { retry(nav) }
 
-    private func retry(_ wv: WKWebView, _ e: Error) {
-        if loaded { return }
-        let ns = e as NSError
-        if ns.code == NSURLErrorCancelled { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak wv] in
-            guard let self = self, let wv = wv, !self.loaded else { return }
-            wv.load(URLRequest(url: self.url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30))
+    func webViewWebContentProcessDidTerminate(_ wv: WKWebView) {
+        hoverLogLine("webcontent terminated → reload \(path)")
+        load()
+    }
+
+    private func retry(_ nav: WKNavigation?) {
+        guard let nav = nav, nav === navigation else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self = self, self.navigation === nav, !self.loaded else { return }
+            self.load()
         }
     }
 }
@@ -415,6 +501,10 @@ final class WallpaperView: NSView {
     private var webView: WKWebView?
     private var geomBridge: GeomBridge?
     private var nav: ReloadingNav?   // 强引用：WKWebView.navigationDelegate 是 weak
+    var ready: Bool {
+        guard nav?.loaded == true, let url = webView?.url, let current = endpoint.current else { return false }
+        return url.scheme == "http" && url.host == "127.0.0.1" && url.port == current.activePort && url.path == "/wall"
+    }
     /// 环带几何缓存（页面坐标）：命中判定在 Swift 侧完成，只在状态翻转时跨进程调 JS
     var geom: (cx: CGFloat, cy: CGFloat, r: CGFloat, ro: CGFloat, z: CGFloat)?
     var hoverRing = false
@@ -444,15 +534,7 @@ final class WallpaperView: NSView {
         wv.autoresizingMask = [.width, .height]
         // 常驻壁纸页：强制绕过本地缓存，改完前端重启宿主即生效
         let role = isPrimary ? "primary" : "secondary"
-        let wallURL = URL(string: "\(WALL_URL)&screen=\(screenIndex)&role=\(role)")!
-        let nav = ReloadingNav(url: wallURL)   // WebContent 崩溃 / 服务未就绪时自动重载
-        wv.navigationDelegate = nav
-        self.nav = nav
-        let req = URLRequest(
-            url: wallURL,
-            cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
-            timeoutInterval: 30)
-        wv.load(req)
+        nav = ReloadingNav(wv, path: "/wall?hostpopup=1&screen=\(screenIndex)&role=\(role)")
         addSubview(wv)
         webView = wv
     }
@@ -586,13 +668,14 @@ func rebuildWindows(force: Bool = false) {
 }
 
 func pollDisplayMode() {
-    guard let base = URL(string: WALL_URL), let url = URL(string: "/ui", relativeTo: base) else { return }
+    guard let current = endpoint.current, let url = URL(string: current.origin + "/ui") else { return }
     URLSession.shared.dataTask(with: url) { data, _, _ in
         guard let data = data,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let mode = obj["displayMode"] as? String,
               ["all", "primary", "follow-active"].contains(mode) else { return }
         DispatchQueue.main.async {
+            guard endpoint.current == current else { return }
             if mode != displayMode {
                 displayMode = mode
                 hoverLogLine("displayMode -> \(mode)")
@@ -605,8 +688,6 @@ func pollDisplayMode() {
 }
 
 rebuildWindows(force: true)
-pollDisplayMode()
-pollAxAllowedSources()
 
 // 屏幕插拔时重建窗口
 final class ScreenWatcher: NSObject {
@@ -681,8 +762,7 @@ RunLoop.main.add(displayModeTimer, forMode: .common)
 
 // 右上角托盘：可展开的 agent 切换图标（独立浮窗，接收点击）
 // 复用 ReloadingNav：支持启动重试与 WebContent 进程被回收后自动重载
-let trayURL = URL(string: "http://127.0.0.1:7799/tray.html")!
-let trayNav = ReloadingNav(url: trayURL)
+var trayNav: ReloadingNav?
 // HTML 通过 window.webkit.messageHandlers.tray 上报内容高度，宿主据此调整浮窗大小
 final class TrayBridge: NSObject, WKScriptMessageHandler {
     weak var panel: NSPanel?
@@ -746,20 +826,12 @@ private func makeTray() -> NSPanel {
     trayBridge = bridge
     let wv = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
     wv.autoresizingMask = [.width, .height]
-    wv.navigationDelegate = trayNav
     if ProcessInfo.processInfo.environment["THINKING_DESKTOP_DEBUG"] == "1" {
         if #available(macOS 13.3, *) { wv.isInspectable = true }
     }
     wv.setValue(false, forKey: "drawsBackground")
     if #available(macOS 12.0, *) { wv.underPageBackgroundColor = .clear }  // 透明底：让桌面透出来，白色图标才可见
-    let req = URLRequest(
-        url: trayURL,
-        cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
-        timeoutInterval: 30)
-    // 等 runloop 起来后再发请求，避免启动竞态导致白屏
-    DispatchQueue.main.async {
-        wv.load(req)
-    }
+    trayNav = ReloadingNav(wv, path: "/tray.html")
     panel.contentView = wv
     panel.orderFrontRegardless()
     bridge.panel = panel
@@ -782,4 +854,11 @@ NSWorkspace.shared.notificationCenter.addObserver(
     object: nil, queue: .main) { _ in syncTrayVisibility() }
 syncTrayVisibility()
 
+endpoint.start {
+    axAllowedSources.removeAll()
+    axLast.removeAll()
+    for page in ReloadingNav.pages.allObjects { page.load() }
+    pollDisplayMode()
+    pollAxAllowedSources()
+}
 app.run()

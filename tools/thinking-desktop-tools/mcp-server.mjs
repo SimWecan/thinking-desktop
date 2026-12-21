@@ -6,7 +6,8 @@
  * 支持 Antigravity / Claude Code / Claude Desktop / Cursor / Codex / Cline 等任意 MCP 客户端。
  *
  * 启动：node tools/thinking-desktop-tools/mcp-server.mjs
- * 环境变量：THINKING_DESKTOP_URL（默认 http://127.0.0.1:7799）、TD_TOKEN（默认自动读取 data/.token）
+ * 每次调用自动读取 data/runtime.json。可用 THINKING_DESKTOP_ROOT 指定安装目录，
+ * THINKING_DESKTOP_URL 指定回环地址，TD_TOKEN 覆盖 data/.token。
  */
 
 import { readFileSync, realpathSync } from "node:fs";
@@ -20,9 +21,9 @@ const REPO_ROOT = dirname(dirname(TOOL_DIR));
 
 function loadVersion() {
   try {
-    return JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version || "261215";
+    return JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version || "261221";
   } catch {
-    return "261215";
+    return "261221";
   }
 }
 
@@ -246,7 +247,7 @@ function errText(message) {
 }
 
 function offlineHint(client, r) {
-  return `Thinking Desktop local service (${client.baseUrl}) is unreachable (${r.error || `HTTP ${r.status}`}). Ensure Thinking Desktop is running on this machine.`;
+  return `Thinking Desktop local service (${client.baseUrl || "invalid runtime.json"}) is unreachable (${r.error || `HTTP ${r.status}`}). Check data/runtime.json in the Thinking Desktop installation.`;
 }
 
 export function createMcpHandler(client = createTdClient()) {

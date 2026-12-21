@@ -13,6 +13,45 @@ const sandbox = { window: {} };
 vm.runInNewContext(code, sandbox);
 const { shouldStandby, winddownCalm, hasBusy, activeSources, normalizeSeries, agentBars } = sandbox.window.TDLogic;
 
+test("账本日历筛选 Codex 后按端口着色，账号对照与本地用量和费用分离", () => {
+  const read = (name) => readFileSync(new URL("../web/console/" + name + ".js", import.meta.url), "utf8");
+  const main = read("main"), dict = read("i18n");
+  const nodes = {};
+  const document = {
+    getElementById(id) {
+      return nodes[id] ??= { dataset: {}, style: {}, classList: { contains: () => true },
+        querySelectorAll: () => [], addEventListener(k, fn) { this[k] = fn; } };
+    },
+    querySelectorAll: () => [],
+  };
+  const day = { date: "2026-12-15", totalTokens: 2000000, bySource: {
+    codex: { input: 90000, cacheRead: 900000, output: 10000, total: 1000000, estCost: 10 },
+    ollama: { total: 1000000 },
+  } };
+  const other = { date: "2026-12-14", totalTokens: 500000, bySource: { ollama: { total: 500000 } } };
+  const ctx = vm.createContext({ document, URLSearchParams, location: { search: "?lang=zh" },
+    ledgerData: { today: day, monthKey: "2026-12", monthDays: [other, day],
+      codexHeatmap: { [other.date]: 300000, [day.date]: 400000 } },
+    currentLocalMonthKey: () => "2026-12", bindCache: [], usageScope: "bound", usagePeriod: "today",
+    selectedLedgerDate: day.date, selectedLedgerSource: "codex" });
+  vm.runInContext(dict.slice(0, dict.indexOf("let logEmpty")) +
+    main.slice(main.indexOf("function fmtTok("), main.indexOf("function renderUsagePanel(")) +
+    main.slice(main.indexOf("function hmLevel("), main.indexOf("async function loadLedgerMonth(")), ctx);
+  ctx.renderLedgerModal();
+  assert.match(nodes.ledgerHeatmap.innerHTML, /1\.00M/);
+  assert.doesNotMatch(nodes.ledgerHeatmap.innerHTML, /2\.00M|500\.0k/);
+  nodes.codexHeatmapMode.checked = true;
+  nodes.codexHeatmapMode.change();
+  assert.match(nodes.ledgerHeatmap.innerHTML, /≈30\.0万/);
+  assert.match(nodes.ledgerHeatmap.innerHTML, /≈40\.0万/);
+  assert.equal(nodes.lmTotal.textContent, "1.00M");
+  assert.equal(nodes.lmCost.textContent, "~$10.00");
+  ctx.selectedLedgerDate = other.date;
+  ctx.renderLedgerModal();
+  assert.equal(nodes.lmTotal.textContent, "—");
+  assert.match(nodes.codexComparison.textContent, /300,000/);
+});
+
 test("动态静默：空闲占过渡窗口的比例匀速爬升，窗口末到达 1", () => {
   const now = 1_000_000;
   assert.equal(winddownCalm({ now, workAt: now, busyUntil: 0, winddown: 30000 }), 0);

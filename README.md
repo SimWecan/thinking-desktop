@@ -2,7 +2,7 @@
 
 把本机所有大模型桌面端软件的「思考过程」具像化为一张实时桌面壁纸。
 
-> **隐私优先（`v261215` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
+> **隐私优先（`v261221` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
 
 > 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html> · AI 一键安装配置指南：[AI_SETUP.md](./AI_SETUP.md) · 联系开发者：<https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0>
 
@@ -33,6 +33,7 @@
   - **右上角托盘**：壁纸运行时桌面右上角出现可展开图标条（透明悬浮，仅图标、无底色）；默认为**综合形态**（多 agent 并行时多粒子特效同时展示，任一 agent 思考时综合环加速旋转），点击展开为已绑定 agent 的图标——图标直接从本机安装的 .app 提取**官方商标图**（提取不到的显示字母牌，不伪造 logo）：空闲时静止微淡，思考时按厂商专属内容动效（**商标本身绝不重绘**）：DeepSeek 鲸鱼从静止变为大幅上下腾跃、Kimi 黑色商标背景里闪过白色流星、Gemini 四芒星整体闪烁、ChatGPT 线条间光持续流动、Claude 周围光晕呼吸、Codex 终端光标闪烁
   - **单一/综合切换**：单击综合图标展开侧栏；点任意厂商图标即切换为该 agent 的单一粒子形态并**收回侧栏**；收回后综合按钮直接显示**当前选中的厂商图标**（全部形态时显示三环标记）；再点综合图标回到综合形态并收回（右键可只展开/收起）
 - **Windows 原生宿主**：`win/` 提供 .NET 8 + WebView2 原生壁纸宿主（置底、点击穿透、托盘浮窗）与 `install.ps1` 自启安装脚本。该宿主尚未通过 Windows 真机验证，应先使用浏览器/Lively 的隔离预览；Windows 路径探测与 macOS 分开处理，未验证前不承诺与 Wallpaper Engine 共存。
+- **端口自适应与热迁移**：服务优先绑定 `127.0.0.1:7799`，被占用时自动改用空闲端口，并把实际地址与代数原子写入 `data/runtime.json`。后台持续巡检原监听，发现端口失效时先启动并自检新监听、再原子切换公告，已打开的壁纸、托盘、控制台和扩展会按迁移事件无感重连。MCP / Hook / IDE 扩展与浏览器扩展从同一份公告自动发现端口；原生 macOS / Windows 宿主同样按公告寻址并校验健康响应，端口变化后自动重载页面。详见 [AI_SETUP.md](./AI_SETUP.md) 的「发现本机端口」。
 - **零第三方依赖**：服务端仅使用 Node.js 标准库（DSH 会话解码复用系统 `zstd` 命令）
 - **可自检**：`npm run links` / `/health` 给出每个 AI 桌面端的连接通道、事件数、最后事件时间、是否仍在工作（`busy/turn/openTools`）与闭源端实时 CPU，能直接区分「connector 注册了」「connector 真的接到数据」「agent 还在跑只是暂时没有新事件」
 - **壁纸化**：macOS 原生桌面级 WebView 宿主（见下）；Windows 可用 Lively Wallpaper 加载 `/wall`
@@ -80,6 +81,8 @@ curl -X POST -H "x-td-token: $TOKEN" http://127.0.0.1:7799/ingest -d '{"source":
 - **思考流回溯**：按日期、来源与关键词搜索/导出本地历史思考流（JSONL）。
 - **系统 · 集成**：内置**使用指南**入口（首次打开软件自动弹出 4 步配置引导，勾选「下次更新前不再弹出」后可随时在此重新查看）、直连 `software.terrafin.top` 检查并 SHA-256 校验更新、Thinking Desktop Tools 一键写入主流 AI 配置与扩展令牌配对、**Token 单价与结算币种配置**（支持 `$` USD / `¥` 人民币即时切换、参考汇率及按已接入 AI 分别自定义输入/缓存/输出单价，内置 DeepSeek / Kimi / Gemini / GPT / Claude / MiMo / GLM / Grok / 豆包 参考单价）、AX 读屏授权自检与「联系开发者」直达入口；顶栏与概览页另支持一键**开启 / 关闭壁纸展示（省电模式）**，关闭后释放桌面壁纸宿主与预览画布的 GPU/内存资源，仅保留思考流文本回溯与 Token 账本持续运行。
 
+**Codex 对账**　热力图账本中选择 Codex 可查看本地自然日的用量，包含归档和自动审查。缓存读取只计一次。勾选「Codex 账号热力图（手动）」后，选择日期并输入客户端显示的账号日用量（以 Token 为单位）。对照值单独保存在本机 `data/codex-heatmap.json`，未录入的日期留空，不参与本地用量和费用汇总。应用不读取 Codex 登录凭证。
+
 ## 一句话交给 AI 安装与配置
 
 如果你使用 Antigravity / Claude Code / Codex / Kimi / DeepSeek / Xiaomi MiMo / 智谱 GLM / Grok Build / 豆包 等 AI 桌面端或终端 Agent，可以直接前往 [官网下载页](https://software.terrafin.top/thinkingwallpaperdownload.html) 复制「一句话安装与配置指令」发给你的 AI，或让 AI 直接阅读本仓库的 [**AI 一键配置指南（AI_SETUP.md）**](./AI_SETUP.md)：AI 会自动完成下载、SHA-256 校验、探测并安全启用本机 AI 客户端、同步近 7 日 Token 账本并打开控制台，做到开箱即用。
@@ -121,11 +124,11 @@ web/tray.html        ← 右上角托盘：综合/单一形态切换 + 厂商动
 Lively Wallpaper / Wallpaper Engine / 原生宿主（macOS .app、Windows win/）
 ```
 
-## 一句话安装（下载用户 · 最新 `v261215`）
+## 一句话安装（下载用户 · 最新 `v261221`）
 
 把下面这段直接交给任意 AI 桌面端或终端 Agent（DeepSeek / Kimi / ChatGPT / Claude / Gemini Antigravity / Xiaomi MiMo / 智谱 GLM / Grok Build / 豆包…）：
 
-> 帮我安装或升级 Thinking Desktop（最新版本 v261215）：把本机 AI 桌面端的思考过程变成实时桌面壁纸与 Token 账本。
+> 帮我安装或升级 Thinking Desktop（最新版本 v261221）：把本机 AI 桌面端的思考过程变成实时桌面壁纸与 Token 账本。
 > 先判断我的操作系统，然后只执行对应的一条命令：
 > **macOS**：`curl -fsSL https://software.terrafin.top/downloads/install-online.sh | bash`（覆盖升级加 `-s -- --force`）
 > **Windows**：`irm https://software.terrafin.top/downloads/install-online.ps1 | iex`
@@ -138,7 +141,9 @@ Lively Wallpaper / Wallpaper Engine / 原生宿主（macOS .app、Windows win/�
 
 ```bash
 # 需要 Node.js 22.5+
-node server/index.mjs          # 启动数据服务，监听 127.0.0.1:7799
+node server/index.mjs          # 启动数据服务，优先监听 127.0.0.1:7799
+# 若 7799 已被占用，会改用空闲端口并把实际地址写入 data/runtime.json；
+# 下文 curl 示例假设 7799 空闲，端口被占用时请使用该文件里的 activePort。
 
 # 浏览器打开 http://127.0.0.1:7799 预览效果（?debug=1 打开状态面板）
 
@@ -218,7 +223,7 @@ macos/install.sh
 | Gemini / Antigravity *(真机实测)* | `antigravity` 尾随 `transcript.jsonl` + `gemini-desktop` 监听 `ChatInfo2.store` 元数据与主进程 CPU（双通道解耦） | 回合 / 推理 / 工具 / 精确 Token（Antigravity）与零正文元数据估算（Gemini 普通聊天） |
 | DeepSeek Harness *(真机实测)* | `~/.dsh/sessions/<workspace>/session-*/session.v4.jsonl.zstd` 解码 + 进程守护 | 推理 / 工具 / 精确 Token / 状态 |
 | Kimi 桌面端 *(真机实测)* | 并行尾随**所有活跃** `wire.jsonl`（15 分钟窗口）+ `kimi-agent` JSON stores | 真实输出 / 截流摘要 / 工具 / 精确 Token 与状态 |
-| ChatGPT / Codex *(真机实测)* | ChatGPT 进程+CPU；Codex 轮询 `~/.codex/logs_*.sqlite` 元数据 + `sessions/**/*.jsonl` 账本 | 工具 / 报错 / 工作强度 / Codex 精确 Token |
+| ChatGPT / Codex *(真机实测)* | ChatGPT 进程+CPU，Codex 轮询日志元数据，按本地日汇总 `sessions` 和 `archived_sessions` | 工具 / 报错 / 工作强度 / 本机会话 Token（含自动审查） |
 | Claude Code / Claude Desktop | `~/.claude/projects` + `~/.config/claude/projects`（含 `subagents/` 隐私结构化尾随）· Claude Hooks · Desktop 进程+CPU+MCP | 工具 / 思考信号 / 精确 Token（含 `requestId` 去重） |
 | Grok / Grok Build (xAI) | `~/.grok/sessions/**/chat_history.jsonl` & `events.jsonl` 实时尾随 + 进程/CPU + `grok.com` 扩展 | 回合 / 工具 / 推理信号 / 精确优先+上下文估算 Token |
 | Xiaomi MiMo / MiMo Code | `MiMo Desktop.app` 进程+CPU + `mimocode` 数据目录探针/账本 + `aistudio.xiaomimimo.com` 扩展 | 工作强度 / 可选正文 / 结构化或逆向估算 Token |

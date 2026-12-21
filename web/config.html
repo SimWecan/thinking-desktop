@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thinking Desktop — 配置</title>
-<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261215">
-<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261215">
+<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261221">
+<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261221">
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
   body { min-height: 100vh; font-size: 13px; line-height: 1.65; }
@@ -216,7 +216,9 @@
   </div>
 </div>
 
-<script src="/lib/color.js?v=261215"></script>
+<script src="/runtime.js"></script>
+<script>TDRuntime.subscribe("/stream");</script>
+<script src="/lib/color.js?v=261221"></script>
 <script src="/lib/icon-crop.js"></script>
 <script>
 "use strict";

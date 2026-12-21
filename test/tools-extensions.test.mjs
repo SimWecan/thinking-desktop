@@ -151,7 +151,7 @@ test("Browser Companion 与 VS Code 扩展清单完整性校验", () => {
   const extManifest = JSON.parse(readFileSync(join(process.cwd(), "tools", "thinking-desktop-tools", "browser-extension", "manifest.json"), "utf8"));
   assert.equal(extManifest.manifest_version, 3);
   assert.deepEqual(extManifest.permissions, ["storage"]);
-  assert.ok(extManifest.host_permissions.includes("http://127.0.0.1:7799/*"));
+  assert.deepEqual(extManifest.host_permissions.filter(p => p.startsWith("http:")), ["http://127.0.0.1/*"]);
   assert.equal(extManifest.host_permissions.includes("<all_urls>"), false);
 
   const vsPkg = JSON.parse(readFileSync(join(process.cwd(), "tools", "thinking-desktop-tools", "vscode-extension", "package.json"), "utf8"));

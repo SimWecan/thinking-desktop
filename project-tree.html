@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>Thinking Desktop · 工程进度树</title>
+  <style>
+    :root { --bg:#080d14; --panel:#111a28; --line:rgba(164,194,218,.16); --text:#eef4f8; --muted:#93a7b8; --mint:#6ee7c0; --blue:#72b7ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; padding:28px 20px 60px; }
+    .wrap { max-width:980px; margin:0 auto; }
+    header { border:1px solid var(--line); background:var(--panel); border-radius:16px; padding:18px 22px; margin-bottom:20px; }
+    h1 { margin:0 0 6px; font-size:20px; }
+    .sub { color:var(--muted); font-size:13px; margin:0 0 12px; }
+    .bar { height:8px; border-radius:999px; background:rgba(255,255,255,.07); overflow:hidden; }
+    .bar > i { display:block; height:100%; width:100%; background:linear-gradient(90deg,var(--mint),var(--blue)); }
+    ul { list-style:none; padding-left:22px; margin:10px 0; border-left:1px dashed var(--line); }
+    .wrap > ul { padding-left:0; border-left:0; }
+    .node { border:1px solid var(--line); background:var(--panel); border-radius:12px; padding:11px 14px; margin:8px 0; }
+    .node-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .node-title { display:inline-flex; align-items:center; gap:7px; }
+    .task-check { width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center; color:var(--muted); flex:0 0 16px; }
+    .task-check svg { width:16px; height:16px; display:block; }
+    .pill { font-size:11px; padding:1px 8px; border-radius:999px; border:1px solid var(--line); }
+    .goal { margin:6px 0 0; color:var(--muted); font-size:13px; }
+    .foot { margin-top:7px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:11.5px; color:var(--muted); }
+    code { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; background:rgba(114,183,255,.1); padding:1px 6px; border-radius:5px; color:#cfe6ff; }
+    .meta { opacity:.85; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Thinking Desktop · 工程进度树</h1>
+      <p class="sub">任务「T6 · 端口避让、后台热迁移全链路测试与文档更新」已通过审批并标为完成 · 来源：ProjectShow 审批中心 · 真实叶进度：6/6 (100%)</p>
+      <div class="bar"><i></i></div>
+    </header>
+    <ul>
+  <li data-task-id="phase_td_port_core" data-parent-id="" data-status="done" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段 1 · 端口探测、动态避让与后台冲突自愈核心</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">为 Thinking Desktop 实现启动端口探测（7799 优先、占用时自动避让空闲端口）、runtime.json 原子落盘、后台长驻端口冲突巡检与无感热迁移引擎。</p>
+      <div class="foot"><code>server/**</code> <code>test/**</code> </div>
+    </div>
+<ul>
+  <li data-task-id="td_port_01_guard_core" data-parent-id="phase_td_port_core" data-status="done" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T1 · 端口探测、7799 优先绑定与空闲端口避让核心</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">新建 server/core/port-guard.mjs 并在 server/index.mjs 接入：启动时优先探测 127.0.0.1:7799，未占用则按默认端口运行，被占用时自动避让绑定空闲端口并原子写入 data/runtime.json（含 pid、activePort、preferredPort、fallbackReason、epoch）。</p>
+      <div class="foot"><code>server/core/port-guard.mjs</code> <code>server/index.mjs</code> <code>server/config.mjs</code> <code>test/**</code> </div>
+    </div>
+
+  </li>
+  <li data-task-id="td_port_02_monitor_hot_migrate" data-parent-id="phase_td_port_core" data-status="done" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T2 · 后台长驻端口冲突巡检与无感热迁移引擎</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">在 port-guard.mjs 中实现后台周期巡检与监听异常/冲突检测；冲突发生时先绑定新空闲端口并通过 /health 自检，再原子更新 runtime.json 与广播迁移事件，最后优雅排空旧监听避免中断用户使用。</p>
+      <div class="foot"><code>server/core/port-guard.mjs</code> <code>server/index.mjs</code> <code>server/app.mjs</code> <code>test/**</code> <span class="meta">依赖：td_port_01_guard_core</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_port_03_runtime_endpoint" data-parent-id="phase_td_port_core" data-status="done" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T3 · 运行时端点公告 API 与 SSE 迁移事件广播</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">扩展 /health 与 /api/runtime/endpoint 接口返回 activePort、preferredPort、fallbackReason、migratedAt 与 migrationEpoch；热迁移时推送 runtime.port_migrated SSE 事件并校验本机实例签名。</p>
+      <div class="foot"><code>server/app.mjs</code> <code>server/routes/system.mjs</code> <code>test/**</code> <span class="meta">依赖：td_port_02_monitor_hot_migrate</span></div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+  <li data-task-id="phase_td_port_clients" data-parent-id="" data-status="done" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段 2 · 全链路客户端动态寻址、无感重连与验证</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">去除 macOS/Windows 宿主、Web 控制台、MCP 工具及 IDE/浏览器扩展对 7799 端口的硬编码，接入 runtime.json 动态发现与热迁移自动重连，并完成端到端回归测试。</p>
+      <div class="foot"><code>macos/**</code> <code>win/**</code> <code>web/**</code> <code>tools/**</code> <code>test/**</code> <code>AI_SETUP.md</code> </div>
+    </div>
+<ul>
+  <li data-task-id="td_port_04_native_hosts" data-parent-id="phase_td_port_clients" data-status="done" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T4 · macOS 与 Windows 原生宿主动态发现端口与重连</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">改造 macos/main.swift、macos/console/main.swift 与 win/ThinkingDesktopWallpaper/**，去除 7799 硬编码；启动及运行期监听 data/runtime.json 变化并在端口迁移时平滑切换 WebView 与 API 目标地址。</p>
+      <div class="foot"><code>macos/main.swift</code> <code>macos/console/main.swift</code> <code>win/ThinkingDesktopWallpaper/**</code> <span class="meta">依赖：td_port_03_runtime_endpoint</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_port_05_web_and_mcp" data-parent-id="phase_td_port_clients" data-status="done" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T5 · Web 前端、MCP 工具与浏览器/VSCode 扩展动态寻址</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">更新 web/** 前端 SSE 自动重连与端口迁移切换逻辑；改造 tools/thinking-desktop-tools/client.mjs、mcp-server.mjs 及 VSCode/浏览器扩展从 runtime.json 自动读取真实端口并在请求失败时重新探测。</p>
+      <div class="foot"><code>web/**</code> <code>tools/thinking-desktop-tools/client.mjs</code> <code>tools/thinking-desktop-tools/mcp-server.mjs</code> <code>tools/thinking-desktop-tools/vscode-extension/**</code> <code>tools/thinking-desktop-tools/browser-extension/**</code> <code>test/**</code> <span class="meta">依赖：td_port_03_runtime_endpoint</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_port_06_tests_and_docs" data-parent-id="phase_td_port_clients" data-status="done" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T6 · 端口避让、后台热迁移全链路测试与文档更新</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">编写自动化测试覆盖 7799 空闲默认绑定、7799 被占用自动避让、后台模拟冲突触发热迁移与客户端无感切换，并更新 AI_SETUP.md 说明动态端口发现与排查方法。</p>
+      <div class="foot"><code>test/**</code> <code>AI_SETUP.md</code> <span class="meta">依赖：td_port_04_native_hosts, td_port_05_web_and_mcp</span></div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+</ul>
+  </div>
+  <script type="application/json" id="projectshow-tree">
+{
+  "mode": "replace",
+  "projectId": "prj_b8681bb3",
+  "projectName": "Thinking Desktop",
+  "summary": "任务「T6 · 端口避让、后台热迁移全链路测试与文档更新」已通过审批并标为完成",
+  "generatedBy": "ProjectShow 审批中心",
+  "updatedAt": "2026-12-21T08:34:37.963Z",
+  "tasks": [
+    {
+      "id": "phase_td_port_core",
+      "parentId": null,
+      "title": "阶段 1 · 端口探测、动态避让与后台冲突自愈核心",
+      "status": "done",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [],
+      "goal": "为 Thinking Desktop 实现启动端口探测（7799 优先、占用时自动避让空闲端口）、runtime.json 原子落盘、后台长驻端口冲突巡检与无感热迁移引擎。",
+      "nonGoals": [
+        "不修改现有壁纸渲染引擎与数据存储格式"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "logs/**"
+      ],
+      "contextFiles": [
+        "server/index.mjs",
+        "server/config.mjs",
+        "server/app.mjs"
+      ],
+      "allowedPaths": [
+        "server/**",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ]
+    },
+    {
+      "id": "td_port_01_guard_core",
+      "parentId": "phase_td_port_core",
+      "title": "T1 · 端口探测、7799 优先绑定与空闲端口避让核心",
+      "status": "done",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [],
+      "goal": "新建 server/core/port-guard.mjs 并在 server/index.mjs 接入：启动时优先探测 127.0.0.1:7799，未占用则按默认端口运行，被占用时自动避让绑定空闲端口并原子写入 data/runtime.json（含 pid、activePort、preferredPort、fallbackReason、epoch）。",
+      "nonGoals": [
+        "暂不改动原生宿主与浏览器扩展"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "logs/**"
+      ],
+      "contextFiles": [
+        "server/index.mjs",
+        "server/config.mjs",
+        "server/app.mjs"
+      ],
+      "allowedPaths": [
+        "server/core/port-guard.mjs",
+        "server/index.mjs",
+        "server/config.mjs",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ]
+    },
+    {
+      "id": "td_port_02_monitor_hot_migrate",
+      "parentId": "phase_td_port_core",
+      "title": "T2 · 后台长驻端口冲突巡检与无感热迁移引擎",
+      "status": "done",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "td_port_01_guard_core"
+      ],
+      "goal": "在 port-guard.mjs 中实现后台周期巡检与监听异常/冲突检测；冲突发生时先绑定新空闲端口并通过 /health 自检，再原子更新 runtime.json 与广播迁移事件，最后优雅排空旧监听避免中断用户使用。",
+      "nonGoals": [
+        "不强制杀死占用默认端口的外部进程"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "logs/**"
+      ],
+      "contextFiles": [
+        "server/core/port-guard.mjs",
+        "server/index.mjs"
+      ],
+      "allowedPaths": [
+        "server/core/port-guard.mjs",
+        "server/index.mjs",
+        "server/app.mjs",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ]
+    },
+    {
+      "id": "td_port_03_runtime_endpoint",
+      "parentId": "phase_td_port_core",
+      "title": "T3 · 运行时端点公告 API 与 SSE 迁移事件广播",
+      "status": "done",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "td_port_02_monitor_hot_migrate"
+      ],
+      "goal": "扩展 /health 与 /api/runtime/endpoint 接口返回 activePort、preferredPort、fallbackReason、migratedAt 与 migrationEpoch；热迁移时推送 runtime.port_migrated SSE 事件并校验本机实例签名。",
+      "nonGoals": [
+        "不破坏现有 /health 字段兼容性"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "logs/**"
+      ],
+      "contextFiles": [
+        "server/app.mjs",
+        "server/routes/system.mjs",
+        "server/core/port-guard.mjs"
+      ],
+      "allowedPaths": [
+        "server/app.mjs",
+        "server/routes/system.mjs",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ]
+    },
+    {
+      "id": "phase_td_port_clients",
+      "parentId": null,
+      "title": "阶段 2 · 全链路客户端动态寻址、无感重连与验证",
+      "status": "done",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [],
+      "goal": "去除 macOS/Windows 宿主、Web 控制台、MCP 工具及 IDE/浏览器扩展对 7799 端口的硬编码，接入 runtime.json 动态发现与热迁移自动重连，并完成端到端回归测试。",
+      "nonGoals": [
+        "不改变现有壁纸交互功能与 MCP 工具业务语义"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "logs/**"
+      ],
+      "contextFiles": [
+        "macos/main.swift",
+        "tools/thinking-desktop-tools/mcp-server.mjs",
+        "AI_SETUP.md"
+      ],
+      "allowedPaths": [
+        "macos/**",
+        "win/**",
+        "web/**",
+        "tools/**",
+        "test/**",
+        "AI_SETUP.md"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ]
+    },
+    {
+      "id": "td_port_04_native_hosts",
+      "parentId": "phase_td_port_clients",
+      "title": "T4 · macOS 与 Windows 原生宿主动态发现端口与重连",
+      "status": "done",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "td_port_03_runtime_endpoint"
+      ],
+      "goal": "改造 macos/main.swift、macos/console/main.swift 与 win/ThinkingDesktopWallpaper/**，去除 7799 硬编码；启动及运行期监听 data/runtime.json 变化并在端口迁移时平滑切换 WebView 与 API 目标地址。",
+      "nonGoals": [
+        "不更改桌面壁纸窗口层级与渲染机制"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "logs/**"
+      ],
+      "contextFiles": [
+        "macos/main.swift",
+        "macos/console/main.swift",
+        "server/core/port-guard.mjs"
+      ],
+      "allowedPaths": [
+        "macos/main.swift",
+        "macos/console/main.swift",
+        "win/ThinkingDesktopWallpaper/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ]
+    },
+    {
+      "id": "td_port_05_web_and_mcp",
+      "parentId": "phase_td_port_clients",
+      "title": "T5 · Web 前端、MCP 工具与浏览器/VSCode 扩展动态寻址",
+      "status": "done",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "td_port_03_runtime_endpoint"
+      ],
+      "goal": "更新 web/** 前端 SSE 自动重连与端口迁移切换逻辑；改造 tools/thinking-desktop-tools/client.mjs、mcp-server.mjs 及 VSCode/浏览器扩展从 runtime.json 自动读取真实端口并在请求失败时重新探测。",
+      "nonGoals": [
+        "不改变 MCP 工具对外参数名"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "logs/**"
+      ],
+      "contextFiles": [
+        "tools/thinking-desktop-tools/mcp-server.mjs",
+        "tools/thinking-desktop-tools/client.mjs",
+        "AI_SETUP.md"
+      ],
+      "allowedPaths": [
+        "web/**",
+        "tools/thinking-desktop-tools/client.mjs",
+        "tools/thinking-desktop-tools/mcp-server.mjs",
+        "tools/thinking-desktop-tools/vscode-extension/**",
+        "tools/thinking-desktop-tools/browser-extension/**",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ]
+    },
+    {
+      "id": "td_port_06_tests_and_docs",
+      "parentId": "phase_td_port_clients",
+      "title": "T6 · 端口避让、后台热迁移全链路测试与文档更新",
+      "status": "done",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "td_port_04_native_hosts",
+        "td_port_05_web_and_mcp"
+      ],
+      "goal": "编写自动化测试覆盖 7799 空闲默认绑定、7799 被占用自动避让、后台模拟冲突触发热迁移与客户端无感切换，并更新 AI_SETUP.md 说明动态端口发现与排查方法。",
+      "nonGoals": [
+        "不引入外部网络依赖"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "logs/**"
+      ],
+      "contextFiles": [
+        "server/core/port-guard.mjs",
+        "tools/thinking-desktop-tools/mcp-server.mjs",
+        "AI_SETUP.md"
+      ],
+      "allowedPaths": [
+        "test/**",
+        "AI_SETUP.md"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ]
+    }
+  ]
+}
+  </script>
+</body>
+</html>

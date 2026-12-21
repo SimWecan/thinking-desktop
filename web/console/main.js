@@ -490,6 +490,14 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
         <span>${escHtml(t("uRowDetail", { in: fmtTok(r.input), cache: fmtTok(r.cacheRead), hit: rHit, out: fmtTok(r.output) }))}</span>
         <span>${escHtml(t("uRowTurns", { turns: r.turns || 0, files: r.filesScanned || 0 }))}</span>
       </div>
+      ${r.source === "codex" && active.date ? `<div class="u-row-sub">${escHtml(t("uCodexDaily", {
+        date: active.date, total: r.total.toLocaleString("en-US"),
+        fresh: (r.input + r.output).toLocaleString("en-US"), cache: r.cacheRead.toLocaleString("en-US"),
+      }))}</div>` : ""}
+      ${r.source === "codex" && active.codexLocal ? `<div class="u-row-sub">${escHtml(t("codexLocalParts", {
+        archive: active.codexLocal.archivedTokens.toLocaleString("en-US"),
+        review: active.codexLocal.reviewTokens.toLocaleString("en-US"),
+      }))}</div>` : ""}
     </div>`;
   }).join("") + note;
 }
@@ -596,6 +604,58 @@ function hmLevel(tokens, maxTok) {
   return 1;
 }
 
+function renderCodexComparison(data, day) {
+  const form = $("codexCompare");
+  const accountMode = $("codexHeatmapMode").checked;
+  const reading = data.codexHeatmap?.[day?.date];
+  form.hidden = !day || (!accountMode && (reading == null || (selectedLedgerSource && selectedLedgerSource !== "codex")));
+  if (form.hidden) return;
+  const input = $("codexReading");
+  if (form.dataset.date !== day.date) {
+    form.dataset.date = day.date;
+    input.value = reading ?? "";
+    $("codexSaveState").textContent = "";
+  }
+  $("codexClear").disabled = reading == null;
+  $("codexComparison").textContent = data.codexHeatmap === null ? t("codexFailed") : t("codexCompare", {
+    date: day.date, account: reading == null ? t("codexMissing") : "≈" + reading.toLocaleString("en-US"),
+    local: day.bySource?.codex?.total?.toLocaleString("en-US") ?? "—",
+  });
+}
+
+async function saveCodexReading(tokens) {
+  const form = $("codexCompare");
+  const date = form.dataset.date;
+  if (form.hidden || !date) return;
+  try {
+    const res = await fetch("/stats/codex-heatmap", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, tokens }),
+    });
+    if (!res.ok) throw Error("save failed");
+    for (const data of [ledgerData, lastUsageData]) {
+      if (data?.monthKey !== date.slice(0, 7)) continue;
+      data.codexHeatmap ??= {};
+      if (tokens === null) delete data.codexHeatmap[date];
+      else data.codexHeatmap[date] = tokens;
+    }
+    if (form.dataset.date === date) {
+      $("codexReading").value = tokens ?? "";
+      $("codexSaveState").textContent = t("codexSaved");
+    }
+    renderLedgerModal();
+  } catch { $("codexSaveState").textContent = t("codexFailed"); }
+}
+$("codexCompare")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const count = $("codexReading").valueAsNumber;
+  if (Number.isSafeInteger(count) && count >= 0) saveCodexReading(count);
+});
+$("codexClear")?.addEventListener("click", () => saveCodexReading(null));
+$("codexHeatmapMode")?.addEventListener("change", () => {
+  selectedLedgerSource = $("codexHeatmapMode").checked ? "codex" : "";
+  renderLedgerModal();
+});
+
 function renderLedgerModal() {
   const pop = $("ledgerPop");
   if (!pop || !pop.classList.contains("show")) return;
@@ -633,6 +693,20 @@ function renderLedgerModal() {
 
   const curCode = active.currency || today.currency || monthSum.currency || "USD";
   const curSym = symOf(active, symOf(today, curCode === "CNY" ? "¥" : "$"));
+  const rows = Object.entries(active.bySource || {})
+    .map(([source, u]) => ({ source, ...u }))
+    .sort((a, b) => (b.total || 0) - (a.total || 0));
+  // 点选本月该端口无记录的一天时，保留筛选，避免误显示其他端口的合计。
+  const accountMode = $("codexHeatmapMode").checked;
+  if (accountMode) selectedLedgerSource = "codex";
+  if (selectedLedgerSource && !rows.some((r) => r.source === selectedLedgerSource)) {
+    if (accountMode || monthDays.some((d) => d.bySource?.[selectedLedgerSource])) rows.push({ source: selectedLedgerSource, total: 0 });
+    else selectedLedgerSource = "";
+  }
+  renderCodexComparison(data, pickedDay || (isCurrentMonth ? today : monthDays.at(-1)));
+  const dayValue = (d) => selectedLedgerSource ? d.bySource?.[selectedLedgerSource] : d;
+  const dayTokens = (d) => accountMode ? data.codexHeatmap?.[d.date] ?? 0
+    : Number(selectedLedgerSource ? dayValue(d)?.total : d.totalTokens) || 0;
 
   if ($("ledgerRangeBadge")) {
     $("ledgerRangeBadge").textContent = pickedDay
@@ -664,7 +738,7 @@ function renderLedgerModal() {
     } else {
       const [yNum, mNum] = activeMonthKey.split("-").map(Number);
       const firstWeekday = (new Date(yNum, mNum - 1, 1).getDay() + 6) % 7; // Mon=0..Sun=6
-      const maxMonthTok = Math.max(1, ...monthDays.map((d) => Number(d.totalTokens) || 0));
+      const maxMonthTok = Math.max(1, ...monthDays.map(dayTokens));
       const todayDate = today.date || "";
       const weekStart = week.startDate || "";
       const d7Start = sum7.startDate || "";
@@ -672,7 +746,7 @@ function renderLedgerModal() {
       let html = "";
       for (let i = 0; i < firstWeekday; i++) html += `<div class="hm-pad" aria-hidden="true"></div>`;
       for (const d of monthDays) {
-        const tok = Number(d.totalTokens) || 0;
+        const tok = dayTokens(d);
         const isFuture = !!d.future;
         const lv = isFuture ? 0 : hmLevel(tok, maxMonthTok);
         const isToday = d.date === todayDate;
@@ -691,13 +765,17 @@ function renderLedgerModal() {
           isFuture ? "future" : "",
         ].filter(Boolean).join(" ");
         const topSources = Object.entries(d.bySource || {})
+          .filter(([src]) => !accountMode && (!selectedLedgerSource || src === selectedLedgerSource))
           .sort((a, b) => (b[1]?.total || 0) - (a[1]?.total || 0))
           .slice(0, 3)
           .map(([src]) => usageMetaForSource(src));
         const dotsHtml = topSources.map((m) => `<i style="background:${m.color}"></i>`).join("");
-        const tip = tok > 0
-          ? t("ledgerDayTip", { date: d.date, tok: fmtTok(tok), cost: fmtMoney(costOf(d), symOf(d, curSym)) })
-          : t("ledgerNoActivity", { date: d.date });
+        const label = selectedLedgerSource ? d.date + " · " + usageMetaForSource(selectedLedgerSource).name : d.date;
+        const ref = data.codexHeatmap?.[d.date];
+        const tip = accountMode ? label + " · " + (ref == null ? t("codexMissing") : "≈" + ref.toLocaleString("en-US"))
+          : tok > 0
+          ? t("ledgerDayTip", { date: label, tok: tok.toLocaleString("en-US"), cost: fmtMoney(costOf(dayValue(d)), symOf(dayValue(d), curSym)) })
+          : t("ledgerNoActivity", { date: label });
         const dayNum = Number(d.date.slice(8, 10)) || d.date.slice(8);
         html += `
         <button type="button" class="${cls}" data-date="${escHtml(d.date)}" ${isFuture ? "disabled" : ""} title="${escHtml(tip)}">
@@ -705,7 +783,7 @@ function renderLedgerModal() {
             <span class="hm-cell-day">${escHtml(dayNum)}</span>
             <span class="hm-cell-dots">${dotsHtml}</span>
           </div>
-          <span class="hm-cell-val">${tok > 0 ? escHtml(fmtTok(tok)) : (isFuture ? "" : "·")}</span>
+          <span class="hm-cell-val">${accountMode && ref != null ? "≈" + (LANG !== "en" && ref >= 10000 ? (ref / 10000).toFixed(1) + "万" : fmtTok(ref)) : tok > 0 ? escHtml(fmtTok(tok)) : (isFuture ? "" : "·")}</span>
         </button>`;
       }
       hmEl.innerHTML = html;
@@ -713,7 +791,6 @@ function renderLedgerModal() {
         node.addEventListener("click", () => {
           const dt = node.dataset.date;
           selectedLedgerDate = (selectedLedgerDate === dt) ? null : dt;
-          selectedLedgerSource = "";
           renderLedgerModal();
         });
       });
@@ -721,19 +798,13 @@ function renderLedgerModal() {
   }
 
   // 端口/客户端筛选标签（可点击查看单端口用量与费用）
-  const rows = Object.entries(active.bySource || {})
-    .map(([source, u]) => ({ source, ...u }))
-    .sort((a, b) => (b.total || 0) - (a.total || 0));
-  if (selectedLedgerSource && !rows.some((r) => r.source === selectedLedgerSource)) {
-    selectedLedgerSource = "";
-  }
   const tabsEl = $("ledgerSourceTabs");
   if (tabsEl) {
     if (!rows.length) {
       tabsEl.innerHTML = "";
     } else {
       const sumTot = Math.max(1, Number(active.totalTokens) || rows.reduce((s, r) => s + (r.total || 0), 0));
-      const allPill = `<button type="button" class="port-pill${selectedLedgerSource === "" ? " on" : ""}" data-source="">${escHtml(t("ledgerAllPorts"))} <span class="p-share">(${rows.length})</span></button>`;
+      const allPill = `<button type="button" class="port-pill${selectedLedgerSource === "" ? " on" : ""}" data-source="">${escHtml(t("ledgerAllPorts"))} <span class="p-share">(${Object.keys(active.bySource || {}).length})</span></button>`;
       const portPills = rows.map((r) => {
         const meta = usageMetaForSource(r.source);
         const share = Math.round(((r.total || 0) / sumTot) * 100);
@@ -744,6 +815,7 @@ function renderLedgerModal() {
       tabsEl.querySelectorAll(".port-pill").forEach((pill) => {
         pill.addEventListener("click", () => {
           selectedLedgerSource = pill.dataset.source || "";
+          if (selectedLedgerSource !== "codex") $("codexHeatmapMode").checked = false;
           renderLedgerModal();
         });
       });
@@ -776,7 +848,7 @@ function renderLedgerModal() {
     }
   }
   if ($("lmCostLbl")) $("lmCostLbl").textContent = t("uKpiCost", { cur: `${kpiSym} ${curCode}` });
-  if ($("lmTotal")) $("lmTotal").textContent = kpiTotal ? fmtTok(kpiTotal) : "0";
+  if ($("lmTotal")) $("lmTotal").textContent = kpiTotal ? fmtTok(kpiTotal) : pickedPort ? "—" : "0";
   if ($("lmInCache")) $("lmInCache").textContent = kpiTotal ? `${fmtTok(kpiIn)} / ${kpiHit}%` : "—";
   if ($("lmOut")) $("lmOut").textContent = kpiTotal ? fmtTok(kpiOut) : "0";
   if ($("lmCost")) $("lmCost").textContent = kpiTotal ? `~${fmtMoney(kpiCost, kpiSym)}` : fmtMoney(0, kpiSym);

@@ -1,5 +1,5 @@
 /** routes/stats.mjs — 今日统计导出/导入 + 客户端输出文件逆向 Token 用量分析（今日/本周/近7日/本月）+ 热力图历史账本 */
-import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import {
   summarizeUsage,
@@ -85,6 +85,38 @@ function syncStatsLedger(root, dayResults = []) {
 
 export function register(router, ctx) {
   const { store, root, usageAnalyzer, agents } = ctx;
+
+  // 客户端热力图显示账号服务的日汇总。人工录入的显示值独立保存，禁止混入本机用量或费用。
+  const referenceFile = join(root, "data", "codex-heatmap.json");
+  function references() {
+    try {
+      const rows = JSON.parse(readFileSync(referenceFile, "utf8"));
+      if (!rows || typeof rows !== "object" || Array.isArray(rows)) throw Error("invalid reference file");
+      return rows;
+    } catch (err) {
+      if (err.code === "ENOENT") return {};
+      throw err;
+    }
+  }
+  router.add("POST", "/stats/codex-heatmap", async ({ res, readJson }) => {
+    const { date, tokens } = await readJson() || {};
+    const parsed = new Date(date + "T00:00:00Z");
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(+parsed)
+        || parsed.toISOString().slice(0, 10) !== date || date > localDayKey()
+        || (tokens !== null && (!Number.isSafeInteger(tokens) || tokens < 0))) {
+      res.writeHead(400).end("invalid date or token count");
+      return;
+    }
+    try {
+      const rows = references();
+      if (tokens === null) delete rows[date];
+      else rows[date] = tokens;
+      mkdirSync(join(root, "data"), { recursive: true });
+      writeFileSync(referenceFile + ".tmp", JSON.stringify(rows), { mode: 0o600 });
+      renameSync(referenceFile + ".tmp", referenceFile);
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true }));
+    } catch { res.writeHead(500).end("cannot save reference"); }
+  });
 
   function buildPricingPayload() {
     const cfg = loadPricingConfig(root);
@@ -237,10 +269,19 @@ export function register(router, ctx) {
       ? result.monthDays.map((d) => ({ ...d, totalEvents: Number(map.get(d.date)?.totalEvents) || 0 }))
       : undefined;
     const syncedDates = (sync && !usageAnalyzer?.connectorsOff) ? syncStatsLedger(root, enrichedDays) : [];
+    let codexHeatmap = {};
+    if (enrichedMonthDays) {
+      try {
+        const refs = references();
+        for (const { date } of enrichedMonthDays) {
+          if (Number.isSafeInteger(refs[date]) && refs[date] >= 0) codexHeatmap[date] = refs[date];
+        }
+      } catch { codexHeatmap = null; }
+    }
     return {
       ...result,
       days: enrichedDays,
-      ...(enrichedMonthDays ? { monthDays: enrichedMonthDays } : {}),
+      ...(enrichedMonthDays ? { monthDays: enrichedMonthDays, codexHeatmap } : {}),
       today: enrichedDays[enrichedDays.length - 1] || result.today,
       syncedDates,
     };

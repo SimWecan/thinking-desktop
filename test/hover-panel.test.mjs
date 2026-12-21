@@ -205,7 +205,7 @@ test("弹窗首屏立即请求，隐藏时停更，重新打开不闪回旧值�
   let tick, requests = 0, offline = false;
   const page = vm.createContext({
     URLSearchParams, AbortController, performance,
-    location: { search: "?panel=1" }, addEventListener() {}, EventSource: class {},
+    location: { search: "?panel=1" }, addEventListener() {}, EventSource: class { addEventListener() {} },
     setInterval(fn) { tick = fn; }, setTimeout() {}, clearTimeout() {},
     halo: ids.halo, document: { getElementById: (id) => ids[id], body: node(), documentElement: node(),
       createElement: node, createDocumentFragment: node, createTextNode: (text) => ({ text }) },
@@ -219,7 +219,7 @@ test("弹窗首屏立即请求，隐藏时停更，重新打开不闪回旧值�
     },
   });
   page.window = page;
-  for (const name of ["lib/td-logic", "lib/panel", "wall/text", "wall/panel", "wall/main"]) {
+  for (const name of ["lib/td-logic", "lib/panel", "wall/text", "wall/panel", "runtime", "wall/main"]) {
     vm.runInContext(fs.readFileSync(new URL("../web/" + name + ".js", import.meta.url), "utf8"), page);
   }
   const settle = () => new Promise((resolve) => setImmediate(resolve));

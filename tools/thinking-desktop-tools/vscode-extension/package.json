@@ -35,8 +35,9 @@
         },
         "thinkingDesktopTools.endpoint": {
           "type": "string",
-          "default": "http://127.0.0.1:7799",
-          "description": "本机 Thinking Desktop 服务地址（仅允许回环地址）。"
+          "default": "",
+          "scope": "machine",
+          "description": "留空自动读取安装目录下的 data/runtime.json。手动地址仅允许本机回环地址。"
         },
         "thinkingDesktopTools.ingestToken": {
           "type": "string",

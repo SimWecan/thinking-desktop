@@ -13,3 +13,4 @@ config/pricing.json
 dist/
 GIF/
 Promotional video/
+.td-worktrees/

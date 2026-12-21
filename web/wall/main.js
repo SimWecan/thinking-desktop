@@ -242,9 +242,7 @@ function sendSourceLights() {
 
 
 // ---------------- SSE ----------------
-const es = new EventSource("/stream");
-es.onmessage = (ev) => {
-  const e = JSON.parse(ev.data);
+TDRuntime.subscribe("/stream", (e) => {
   if (e.type === "hello") {
     rate = e.state.rate; byType = e.state.byType; bySource = e.state.bySource; sources = e.state.sources || [];
     series = e.state.series || series;
@@ -300,8 +298,7 @@ es.onmessage = (ev) => {
   }
   if (e.type === "tool_call") energy = Math.min(energy + 0.3, 1.6);
   else energy = Math.min(energy + 0.14, 1.6);
-};
-es.onerror = () => { /* EventSource 自动重连 */ };
+});
 
 let loopTick = 0, lastDebugAt = 0, lastDebugKey = "", stateRequest = null;
 async function refreshState(force = false, forShot = false) {

@@ -146,7 +146,7 @@ async function poll(force = false) {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(true); });
 // 控制台与托盘可以位于不同宿主进程，导入后由服务通知立即刷新，保留轮询兜底。
-const changes = new EventSource("/agents/changes");
-changes.onmessage = (event) => { if (JSON.parse(event.data).type === "appearance") poll(true); };
+TDRuntime.subscribe("/stream");
+TDRuntime.subscribe("/agents/changes", (event) => { if (event.type === "appearance") poll(true); });
 poll(true);
 setInterval(() => poll(false), 1500);

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thinking Desktop — 控制台</title>
-<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261215">
-<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261215">
+<link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261221">
+<link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261221">
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
   :root {
@@ -444,6 +444,12 @@
   }
   .hm-nav { display: inline-flex; align-items: center; gap: 6px; }
   .hm-nav .mini { padding: 2px 8px; font-size: 11px; }
+  .hm-nav { flex-wrap: wrap; }
+  .hm-nav label, #codexCompare { color: var(--dim); font-size: 11px; }
+  #codexCompare:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  #codexComparison { flex-basis: 100%; margin: 0; }
+  #codexReading { width: 126px; font-variant-numeric: tabular-nums; }
+  #codexHeatmapMode { width: auto; vertical-align: middle; }
   .hm-month-lbl { font-size: 12px; font-weight: 600; color: var(--paper); letter-spacing: 1px; font-variant-numeric: tabular-nums; min-width: 76px; text-align: center; }
   .hm-legend {
     display: inline-flex; align-items: center; gap: 4px; font-size: 9px; color: var(--faint);
@@ -530,7 +536,7 @@
 <body>
 
 <header>
-  <img class="logo" src="/icon/thinking-desktop.svg?v=261215" alt="">
+  <img class="logo" src="/icon/thinking-desktop.svg?v=261221" alt="">
   <div class="tt">THINKING DESKTOP <span class="thin" data-i18n="consoleSuffix">· 控制台</span></div>
   <span class="ver" id="ver">—</span>
   <span class="ver" id="verUpdate" style="display:none;cursor:pointer;color:#7dd3fc;border-color:rgba(125,211,252,.4)"></span>
@@ -927,6 +933,7 @@
             <span class="hm-month-lbl" id="ledgerMonthLbl">—</span>
             <button type="button" class="mini" id="ledgerNextMonth" aria-label="Next month">›</button>
             <button type="button" class="mini" id="ledgerTodayMonth" data-i18n="ledgerThisMonth">回到本月</button>
+            <label><input type="checkbox" id="codexHeatmapMode"> <span data-i18n="codexAccountMap">Codex 账号热力图（手动）</span></label>
           </div>
           <div class="hm-legend" aria-label="Heatmap intensity legend">
             <span data-i18n="hmLess">少</span>
@@ -936,6 +943,13 @@
         </div>
         <div class="hm-wdays" id="ledgerWdays"></div>
         <div class="hm-grid" id="ledgerHeatmap" aria-label="Monthly token usage heatmap"></div>
+        <form id="codexCompare" hidden>
+          <div class="note" id="codexComparison" aria-live="polite"></div>
+          <label><span data-i18n="codexReading">账号日用量（Token）</span> <input id="codexReading" type="number" min="0" step="1" required></label>
+          <button class="mini" type="submit" data-i18n="codexSave">保存对照值</button>
+          <button class="mini" id="codexClear" type="button" data-i18n="codexRemove">移除对照值</button>
+          <span role="status" id="codexSaveState"></span>
+        </form>
       </div>
 
       <div class="usage-kpis">
@@ -965,13 +979,15 @@
   </div>
 </div>
 
-<script src="/lib/ring-geom.js?v=261215"></script>
-<script src="/lib/color.js?v=261215"></script>
+<script src="/runtime.js"></script>
+<script>TDRuntime.subscribe("/stream");</script>
+<script src="/lib/ring-geom.js?v=261221"></script>
+<script src="/lib/color.js?v=261221"></script>
 <script src="/lib/icon-crop.js"></script>
-<script src="/console/i18n.js?v=261215"></script>
-<script src="/console/preview.js?v=261215"></script>
+<script src="/console/i18n.js?v=261221"></script>
+<script src="/console/preview.js?v=261221"></script>
 <script src="/console/icon-editor.js"></script>
-<script src="/console/clients.js?v=261215"></script>
-<script src="/console/main.js?v=261215"></script>
+<script src="/console/clients.js?v=261221"></script>
+<script src="/console/main.js?v=261221"></script>
 </body>
 </html>

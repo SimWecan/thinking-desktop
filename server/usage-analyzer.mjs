@@ -11,7 +11,7 @@
  *      - Gemini Antigravity：`transcript.jsonl` → PLANNER_RESPONSE.{input_tokens, cache_read_tokens, output_tokens}
  *      - DeepSeek Harness：`session*.jsonl.zstd` → assistant/message.data.usage
  *      - Kimi Desktop：`wire.jsonl` → usage.record（inputOther/inputCacheRead/inputCacheCreation/output）
- *      - Codex：`~/.codex/sessions/**\/*.jsonl[.zst|.zstd]` → event_msg:token_count.last_token_usage（自动扣除 cached 重复计数）
+ *      - Codex：本机会话和独立归档的 token_count，按本地日聚合，独立于账号热力图。
  *      - Claude Code：`~/.claude/projects/**\/*.jsonl` → assistant.message.usage
  *      - Cline / Roo Code：`tasks/<id>/ui_messages.json` → api_req_started.{tokensIn, cacheReads, tokensOut}
  *   2) 逆向估算（estimated）：当客户端输出文件无显式 usage 字段（如旧版会话、纯输出日志、自定义目录）时，
@@ -24,7 +24,7 @@
  *   - connectorsOff=true（演示/E2E 隔离模式）自动停用磁盘扫描，仅返回内存 liveUsage。
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import * as zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -879,72 +879,128 @@ export function parseKimiContextUsageFallback(filePath, range) {
 function codexModel(previous, next) {
   return previous && next && previous !== next ? "codex-multiple" : next || previous;
 }
-export function parseCodexSessionFile(filePath, range, zstdBin = "zstd") {
-  const b = emptyBucket();
-  let raw = "";
-  let fileMtime = 0;
+// 顺序读取，避免大文件整份解码或被 48 MiB 上限静默跳过。只缓存单行，
+// 超长的附件行跨块丢弃，下一行仍可正常读取。
+function* codexLines(filePath, size, zstdBin) {
+  if (/\.zstd?$/.test(filePath)) {
+    if (size > MAX_JSONL_BYTES) return;
+    const raw = typeof zlib.zstdDecompressSync === "function"
+      ? zlib.zstdDecompressSync(readFileSync(filePath), { maxOutputLength: MAX_ZSTD_OUT_BYTES })
+      : execFileSync(zstdBin, ["-q", "-d", "-c", "--", filePath], {
+          maxBuffer: MAX_ZSTD_OUT_BYTES, timeout: 15_000, stdio: ["ignore", "pipe", "ignore"],
+        });
+    let start = 0;
+    while (start < raw.length) {
+      const end = raw.indexOf(10, start);
+      yield raw.toString("utf8", start, end < 0 ? raw.length : end);
+      if (end < 0) break;
+      start = end + 1;
+    }
+    return;
+  }
+  const block = Buffer.allocUnsafe(256 * 1024);
+  const fd = openSync(filePath, "r");
+  try {
+    let pending = [], bytes = 0;
+    for (let offset = 0; offset < size;) {
+      const n = readSync(fd, block, 0, Math.min(block.length, size - offset), offset);
+      if (!n) break;
+      offset += n;
+      const data = block.subarray(0, n);
+      for (let start = 0; start < n;) {
+        const end = data.indexOf(10, start);
+        const part = data.subarray(start, end < 0 ? n : end);
+        bytes += part.length;
+        const done = end >= 0 || offset === size;
+        if (bytes <= MAX_GENERIC_FILE_BYTES) {
+          if (!done) pending.push(Buffer.from(part));
+          else yield (pending.length ? Buffer.concat([...pending, part]) : part).toString("utf8");
+        }
+        if (done) { pending = []; bytes = 0; }
+        if (end < 0) break;
+        start = end + 1;
+      }
+    }
+  } finally { closeSync(fd); }
+}
+
+// 只有相邻的完整累计快照才能差分。缺少基线、计数器回退时不能把会话累计归到当日。
+function codexDelta(previous, total) {
+  if (!previous || !total) return null;
+  const diff = {};
+  for (const key of ["input_tokens", "cached_input_tokens", "output_tokens"]) {
+    if (!Number.isSafeInteger(previous[key]) || !Number.isSafeInteger(total[key])) return null;
+    diff[key] = total[key] - previous[key];
+    if (diff[key] < 0) return null;
+  }
+  if (diff.cached_input_tokens > diff.input_tokens) return null;
+  return extractExplicitUsage(diff);
+}
+
+function codexDays(filePath, zstdBin, archived = false, range = null) {
+  const days = new Map();
   try {
     const st = statSync(filePath);
-    if (st.size > MAX_JSONL_BYTES) return b;
-    fileMtime = st.mtimeMs;
-    if (/\.zstd?$/.test(filePath)) {
-      raw = typeof zlib.zstdDecompressSync === "function"
-        ? zlib.zstdDecompressSync(readFileSync(filePath), { maxOutputLength: MAX_ZSTD_OUT_BYTES }).toString("utf8")
-        : execFileSync(zstdBin, ["-q", "-d", "-c", "--", filePath], {
-            maxBuffer: MAX_ZSTD_OUT_BYTES, encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"],
-          });
-    } else {
-      raw = readFileSync(filePath, "utf8");
-    }
-  } catch { return b; }
+    collectCodexUsage(codexLines(filePath, st.size, zstdBin), st.mtimeMs, days, archived, range);
+  } catch { days.clear(); }
+  return days;
+}
 
-  const exactBucket = emptyBucket();
-  const estBucket = emptyBucket();
+function collectCodexUsage(lines, fileMtime, days, archived, range) {
   const tracker = createContextTracker(2400);
   let model = "codex";
+  let previous = null;
   const seenTotals = new Set();
 
-  for (const line of raw.split("\n")) {
-    if (!line.trim()) continue;
+  for (const line of lines) {
+    if (!line || (archived && !/"(?:token_count|turn_context|session_meta)"/.test(line))) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
+    if (!o || typeof o !== "object") continue;
     const ts = parseTs(o.timestamp ?? o.time, fileMtime);
-    const inRange = ts >= range.startMs && ts < range.endMs;
 
     if (o.type === "turn_context" && o.payload?.model) model = o.payload.model;
     if (o.type === "session_meta" && o.payload?.model) model = o.payload.model;
+    if (o.type !== "response_item" && !(o.type === "event_msg" && o.payload?.type === "token_count")) continue;
+    const date = range ? (ts >= range.startMs && ts < range.endMs ? "selected" : "outside") : localDayKey(ts);
+    if (!days.has(date)) days.set(date, { exactBucket: emptyBucket(), estBucket: emptyBucket() });
+    const { exactBucket, estBucket } = days.get(date);
 
-    if (o.type === "event_msg" && o.payload?.type === "token_count" && o.payload?.info?.last_token_usage) {
+    if (o.type === "event_msg" && o.payload?.info) {
       const info = o.payload.info;
       const tot = info.total_token_usage;
       const key = tot?.total_tokens != null || tot?.input_tokens != null ? `${tot.total_tokens}:${tot.input_tokens}:${tot.output_tokens}` : "";
       if (key && seenTotals.has(key)) continue; // 去重重复广播的 token_count 快照
       if (key) seenTotals.add(key);
-      const exact = extractExplicitUsage(info.last_token_usage);
+      const exact = extractExplicitUsage(info.last_token_usage) || codexDelta(previous, tot);
+      previous = tot;
       if (exact) {
         tracker.syncFromExact(exact);
-        if (inRange) addExact(exactBucket, exact, codexModel(exactBucket.model, model));
+        addExact(exactBucket, exact, codexModel(exactBucket.model, model));
+        if (model === "codex-auto-review") {
+          exactBucket.reviewTokens = (exactBucket.reviewTokens || 0) + exact.input + exact.cacheRead + exact.output;
+        }
       }
       continue;
     }
 
-    if (o.type === "response_item") {
+    if (!archived && o.type === "response_item") {
       const p = o.payload || {};
       if (p.type === "message") {
         const txt = contentToText(p.content);
         if (p.role === "user") tracker.addInputText(txt);
         else if (p.role === "assistant" && txt) {
-          const est = tracker.recordAssistantTurn(txt, inRange);
+          const est = tracker.recordAssistantTurn(txt);
           if (est) addEstimated(estBucket, est, model);
         }
       } else if (p.type === "reasoning") {
         const txt = contentToText(p.summary || p.content) || p.text || "";
         if (txt) {
-          const est = tracker.recordAssistantTurn(txt, inRange);
+          const est = tracker.recordAssistantTurn(txt);
           if (est) addEstimated(estBucket, est, model);
         }
       } else if (p.type === "custom_tool_call" || p.type === "function_call") {
-        const est = tracker.recordAssistantTurn(JSON.stringify(p), inRange);
+        const est = tracker.recordAssistantTurn(JSON.stringify(p));
         if (est) addEstimated(estBucket, est, model);
       } else if (p.type === "custom_tool_call_output" || p.type === "function_call_output") {
         tracker.addInputText(typeof p.output === "string" ? p.output : JSON.stringify(p.output || ""));
@@ -952,9 +1008,15 @@ export function parseCodexSessionFile(filePath, range, zstdBin = "zstd") {
     }
   }
 
-  const chosen = exactBucket.exactTurns > 0 ? exactBucket : estBucket;
-  if (chosen.turns > 0) chosen.filesScanned = 1;
-  return chosen;
+  for (const [date, { exactBucket, estBucket }] of days) {
+    const chosen = exactBucket.exactTurns > 0 ? exactBucket : estBucket;
+    if (chosen.turns > 0) chosen.filesScanned = 1;
+    days.set(date, chosen);
+  }
+}
+
+export function parseCodexSessionFile(filePath, range, zstdBin = "zstd") {
+  return codexDays(filePath, zstdBin, false, range).get("selected") || emptyBucket();
 }
 
 // ==================== 5. Claude Code ====================
@@ -1248,12 +1310,13 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
         APP_SUPPORT, "kimi-desktop", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions",
       ),
       "kimi-agent": join(APP_SUPPORT, "kimi-desktop", "kimi-agent"),
-      "codex-sessions": (() => {
+      ...(() => {
         const custom = String(bindings?.codex?.path || "").trim();
         if (custom && existsSync(custom)) {
-          try { if (statSync(custom).isDirectory()) return custom; } catch {}
+          try { if (statSync(custom).isDirectory()) return { "codex-sessions": custom }; } catch {}
         }
-        return join(HOME, ".codex", "sessions");
+        return { "codex-sessions": join(HOME, ".codex", "sessions"),
+          "codex-archive": join(HOME, ".codex", "archived_sessions") };
       })(),
       anthropic: (() => {
         const custom = String(bindings?.anthropic?.path || "").trim();
@@ -1378,20 +1441,28 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
     }
 
     // 4. Codex
-    if (want("codex") && p["codex-sessions"] && existsSync(p["codex-sessions"])) {
+    if (want("codex") && (p["codex-sessions"] || p["codex-archive"])) {
       const agg = emptyBucket();
-      const files = walkFiles(p["codex-sessions"], {
-        maxDepth: 5,
-        filter: (_fp, name, st) => /\.jsonl(?:\.zstd?)?$/.test(name) && st.mtimeMs >= range.startMs,
-      });
-      // 归档过程中原文件和压缩副本可能短暂共存，优先采用仍在追加的原文件。
+      // 归档移动、压缩期间，按 rollout UUID 去重，优先选择活动目录中的原件。
       const sessions = new Map();
-      for (const f of files) {
-        const key = f.path.replace(/\.zstd?$/, "");
-        if (key === f.path || !sessions.has(key)) sessions.set(key, f);
+      for (const archived of [false, true]) {
+        const dir = p[archived ? "codex-archive" : "codex-sessions"];
+        const files = walkFiles(dir, {
+          maxDepth: 5,
+          filter: (_fp, name, st) => /\.jsonl(?:\.zstd?)?$/.test(name) && st.mtimeMs >= range.startMs,
+        });
+        for (const f of files) {
+          const name = f.name.replace(/\.zstd?$/, "");
+          const key = name.match(/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i)?.[1] || f.path.replace(/\.zstd?$/, "");
+          const prior = sessions.get(key);
+          if (!prior || (archived === prior.archived && f.name === name)) sessions.set(key, { ...f, archived });
+        }
       }
       for (const f of sessions.values()) {
-        const part = cachedParse(range.date, f.path, (fp) => parseCodexSessionFile(fp, range, zstdBin));
+        const part = cachedParse("codex-days", f.path, (fp) => codexDays(fp, zstdBin, f.archived))?.get(range.date);
+        if (!part?.turns) continue;
+        if (f.archived) agg.archivedTokens = (agg.archivedTokens || 0) + part.input + part.cacheRead + part.output;
+        if (part.reviewTokens) agg.reviewTokens = (agg.reviewTokens || 0) + part.reviewTokens;
         const model = codexModel(agg.model, part?.model);
         mergeBucket(agg, part);
         agg.model = model;
@@ -1575,6 +1646,9 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       analyzedAt: scanned.at || Date.now(),
       durationMs: scanned.durationMs || 0,
       totalFilesScanned,
+      ...(merged.codex?.origin && merged.codex.origin !== "live" ? { codexLocal: {
+        archivedTokens: merged.codex.archivedTokens || 0, reviewTokens: merged.codex.reviewTokens || 0,
+      } } : {}),
       ...(kimiReplayExcluded ? { kimiReplayExcluded } : {}),
       ...(agents?.bindings?.["chatgpt-desktop"]?.enabled && !summary.bySource["chatgpt-desktop"]
         ? { chatgptUnmetered: true } : {}),

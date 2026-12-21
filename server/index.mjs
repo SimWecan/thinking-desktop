@@ -5,8 +5,9 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./app.mjs";
+import { DEFAULT_PORT, startWithPortGuard } from "./core/port-guard.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const port = Number(process.env.THINKING_DESKTOP_PORT) || 7799;
+const preferredPort = Number(process.env.THINKING_DESKTOP_PORT) || DEFAULT_PORT;
 
-start({ root, port });
+await startWithPortGuard(start, { root, preferredPort });

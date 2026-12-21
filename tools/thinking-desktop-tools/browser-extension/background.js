@@ -1,10 +1,11 @@
 /**
  * Thinking Desktop Tools — Browser Companion MV3 Service Worker
- * 仅向本机 http://127.0.0.1:7799/api/v1/events 转发受配对令牌保护的事件。
+ * 仅向本机 /api/v1/events 转发受配对令牌保护的事件。
  */
 
+importScripts("runtime.js");
+
 const DEFAULT_CFG = {
-  endpoint: "http://127.0.0.1:7799/api/v1/events",
   ingestToken: "",
   captureText: false,
   sites: {
@@ -34,16 +35,6 @@ async function loadConfig() {
   };
 }
 
-function isLocalEndpoint(raw) {
-  try {
-    const u = new URL(String(raw || ""));
-    return (u.protocol === "http:" || u.protocol === "https:") &&
-      (u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]");
-  } catch {
-    return false;
-  }
-}
-
 async function postEvents(events, { test = false } = {}) {
   const cfg = await loadConfig();
   if (!cfg.ingestToken) {
@@ -51,20 +42,9 @@ async function postEvents(events, { test = false } = {}) {
     stats.lastError = "未配置配对令牌";
     return { ok: false, status: 0, error: "unpaired" };
   }
-  const url = isLocalEndpoint(cfg.endpoint) ? cfg.endpoint : DEFAULT_CFG.endpoint;
-  const target = test ? `${url}?test=1` : url;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 1800);
   try {
-    const res = await fetch(target, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-TD-Token": cfg.ingestToken,
-      },
-      body: JSON.stringify(Array.isArray(events) ? { events } : events),
-      signal: ctrl.signal,
-    });
+    const body = JSON.stringify(Array.isArray(events) ? { events } : events);
+    const res = await postToRuntime(cfg, body, test);
     if (res.ok) {
       stats.status = "connected";
       stats.pushed += Array.isArray(events) ? events.length : 1;
@@ -77,10 +57,8 @@ async function postEvents(events, { test = false } = {}) {
     return { ok: false, status: res.status, error: stats.lastError };
   } catch (err) {
     stats.status = "offline";
-    stats.lastError = err?.name === "AbortError" ? "超时" : "本机服务未运行";
+    stats.lastError = err?.name === "TimeoutError" ? "超时" : "请检查本机服务及 runtime.json 授权";
     return { ok: false, status: 0, error: stats.lastError };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
