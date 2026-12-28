@@ -8,9 +8,16 @@ internal sealed class ConsoleForm : Form
 {
     private const string HostClassScript = """
         (() => {
-          const apply = () => document.documentElement?.classList.add('td-windows-console');
+          const apply = () => {
+            const root = document.documentElement;
+            if (!root) return;
+            root.classList.add('td-windows-console');
+            // 原生控制台默认 TerraFin 黑白深色主题（避免 Windows 浅色系统把白卡叠在 Mica 上半透明灰底）
+            if (root.getAttribute('data-theme') !== 'dark') root.setAttribute('data-theme', 'dark');
+          };
           apply();
-          document.addEventListener('DOMContentLoaded', apply, { once: true });
+          // document 阶段 <html> 尚未创建，用 MutationObserver 在首帧绘制前落属性，并防外部重置
+          new MutationObserver(apply).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme'] });
         })();
         """;
 
@@ -21,18 +28,43 @@ internal sealed class ConsoleForm : Form
     {
         this.endpoints = endpoints;
         Text = "Thinking Desktop 控制台";
-        StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1000, 660);
-        MinimumSize = new Size(720, 460);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        StartPosition = FormStartPosition.Manual;
+        ClientSize = new Size(1280, 800);
+        MinimumSize = new Size(720, 480);
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
         ShowInTaskbar = true;
         BackColor = Color.Black;
         ForeColor = Color.White;
+        Icon = Win32.LoadBrandIcon();
         NativeWindowStyle.Apply(this, NativeBackdrop.Mica);
 
-        Load += async (_, _) => await InitializeAsync();
+        Load += async (_, _) =>
+        {
+            ApplyInitialWindowBounds();
+            await InitializeAsync();
+        };
         FormClosed += (_, _) => DisposeView();
+    }
+
+    private bool initialBoundsApplied;
+
+    /// PerMonitorV2 下 ClientSize 为逻辑 DIP，对应 WebView2 CSS 视口；默认保证 ≥1080 CSS px 走桌面三栏布局。
+    private void ApplyInitialWindowBounds()
+    {
+        if (initialBoundsApplied || IsDisposed || !IsHandleCreated) return;
+        initialBoundsApplied = true;
+        var wa = Screen.FromHandle(Handle).WorkingArea;
+        int w = Math.Min(1360, Math.Max(1080, wa.Width - 48));
+        int h = Math.Min(860, Math.Max(680, wa.Height - 64));
+        if (wa.Width < 1080) w = Math.Max(720, wa.Width - 24);
+        if (wa.Height < 680) h = Math.Max(480, wa.Height - 48);
+        MinimumSize = new Size(Math.Min(720, w), Math.Min(480, h));
+        ClientSize = new Size(w, h);
+        Location = new Point(
+            wa.Left + Math.Max(0, (wa.Width - Width) / 2),
+            wa.Top + Math.Max(0, (wa.Height - Height) / 2));
     }
 
     private WebView2 CreateView()
@@ -40,7 +72,7 @@ internal sealed class ConsoleForm : Form
         return new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Color.Transparent,
+            DefaultBackgroundColor = Color.Black,
         };
     }
 

@@ -5,9 +5,13 @@
 import { spawn, spawnSync, execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, win32 as pathWin32 } from "node:path";
 
-const WIN_PS_CMD =
+// Windows PowerShell 5.1 默认按系统代码页（中文系统为 GBK）输出 stdout；强制 UTF-8 避免中文用户名/路径乱码。
+export const WIN_PS_UTF8_PREFIX =
+  "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;$OutputEncoding=[System.Text.Encoding]::UTF8;";
+
+export const WIN_PS_CMD = WIN_PS_UTF8_PREFIX +
   'Get-Process | ForEach-Object { $p = ""; try { $p = $_.Path } catch {}; if (-not $p) { $p = $_.ProcessName }; $c = if ($null -ne $_.CPU) { [math]::Round($_.CPU, 3) } else { 0 }; "$($_.Id) $c $p" }';
 
 /** 解析 `pid num comm` 格式行（macOS ps 与 Windows Get-Process 共用） */
@@ -63,7 +67,7 @@ export function sampleProcessListAsync() {
       ? ["-NoProfile", "-NonInteractive", "-Command", WIN_PS_CMD]
       : ["-A", "-o", "pid=,pcpu=,comm="];
     try {
-      execFile(bin, args, { encoding: "utf8", timeout: 3000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      execFile(bin, args, { encoding: "utf8", timeout: 3000, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
         if (err) { resolve(null); return; }
         resolve(formatPlatformRows(stdout));
       });
@@ -80,6 +84,7 @@ export function sampleProcessListRaw() {
       const out = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", WIN_PS_CMD], {
         encoding: "utf8",
         timeout: 3000,
+        windowsHide: true,
       });
       return out && out.status === 0 ? String(out.stdout || "") : null;
     }
@@ -134,8 +139,67 @@ export function openExternalUrl(raw) {
   }
 }
 
-/** 重启后台服务 / 壁纸宿主 */
-export function restartTarget(target = "both") {
+/**
+ * Windows 重启步骤计划（纯函数，便于离线测试）：
+ * 壁纸宿主直接结束并重启 exe；Node 服务通过安装时注册的计划任务在响应返回后延时重启。
+ */
+export function buildWindowsRestartPlan(target = "both", { root = "" } = {}) {
+  const steps = [];
+  const exe = root
+    ? pathWin32.join(root, "win", "ThinkingDesktopWallpaper", "bin", "Release", "net8.0-windows", "ThinkingDesktopWallpaper.exe")
+    : "";
+  const addWallpaper = () => {
+    steps.push({ kind: "wallpaper-stop", file: "taskkill", args: ["/IM", "ThinkingDesktopWallpaper.exe", "/F"] });
+    if (exe) steps.push({ kind: "wallpaper-start", file: exe, args: [], detached: true, cwd: root });
+  };
+  const addServer = () => {
+    steps.push({
+      kind: "server-restart-delayed",
+      file: "cmd.exe",
+      args: ["/d", "/c", 'timeout /t 1 /nobreak >nul & schtasks /End /TN "ThinkingDesktopServer" >nul 2>&1 & schtasks /Run /TN "ThinkingDesktopServer" >nul 2>&1'],
+      detached: true,
+    });
+  };
+  if (target === "wallpaper") addWallpaper();
+  else if (target === "server") addServer();
+  else { addWallpaper(); addServer(); }
+  return steps;
+}
+
+/** 重启后台服务 / 壁纸宿主（macOS 用 launchctl，Windows 用 schtasks + 宿主进程重启） */
+export function restartTarget(target = "both", { root = "" } = {}) {
+  if (process.platform === "win32") {
+    const steps = buildWindowsRestartPlan(target, { root });
+    const needServer = steps.some((s) => s.kind === "server-restart-delayed");
+    if (needServer) {
+      const q = spawnSync("schtasks", ["/Query", "/TN", "ThinkingDesktopServer"], { timeout: 3000, stdio: "ignore", windowsHide: true });
+      if (q.status !== 0) {
+        return { ok: false, target, restarting: 0, platform: "win32", error: "计划任务 ThinkingDesktopServer 未注册，请先运行 win\\install.ps1" };
+      }
+    }
+    let restarting = 0;
+    let missingWallExe = false;
+    for (const s of steps) {
+      try {
+        if (s.kind === "wallpaper-stop") {
+          spawnSync(s.file, s.args, { timeout: 3000, stdio: "ignore", windowsHide: true });
+        } else if (s.kind === "wallpaper-start") {
+          if (!existsSync(s.file)) { missingWallExe = true; continue; }
+          const p = spawn(s.file, s.args, { detached: true, stdio: "ignore", windowsHide: true, cwd: s.cwd || undefined });
+          p.unref();
+          restarting++;
+        } else if (s.kind === "server-restart-delayed") {
+          const p = spawn(s.file, s.args, { detached: true, stdio: "ignore", windowsHide: true });
+          p.unref();
+          restarting++;
+        }
+      } catch { /* 单步失败继续处理其余步骤 */ }
+    }
+    if (target === "wallpaper" && missingWallExe) {
+      return { ok: false, target, restarting: 0, platform: "win32", error: "壁纸宿主尚未编译，请先运行 win\\install.ps1" };
+    }
+    return { ok: true, target, restarting, platform: "win32" };
+  }
   if (process.platform !== "darwin") {
     return { ok: true, unsupported: true, target, restarting: 0 };
   }

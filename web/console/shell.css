@@ -1,4 +1,9 @@
 /* Console information architecture: sidebar, compact header and command palette. */
+/* Windows WebView2：原生控制台使用实色表面，避免半透明黑叠在浅色 Mica 上发灰 */
+html.td-windows-console body {
+  background: var(--td-surface-canvas) !important;
+  background-image: none !important;
+}
 .skip-link {
   position: fixed; left: 16px; top: 8px; z-index: 100;
   padding: 8px 12px; color: var(--td-text-inverse); background: var(--td-text-primary);
@@ -131,12 +136,12 @@ main {
   .head-spacer { display: none; }
   header .svc { margin-left: auto; }
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(110px, 20vh); }
-  .sidebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-right: 0; border-bottom: 1px solid var(--td-border-subtle); }
+  .sidebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-right: 0; border-bottom: 1px solid var(--td-border-subtle); }
   .nav-label { display: none; }
-  .tabs { flex-direction: row; padding: 6px 10px; overflow-x: auto; overflow-y: hidden; }
+  .tabs { flex-direction: row; align-items: center; padding: 6px 10px; overflow-x: auto; overflow-y: hidden; }
   .tab-btn { min-width: max-content; min-height: 34px; padding: 7px 10px; border-left-width: 1px; border-bottom: 2px solid transparent; }
   .tab-btn.on { border-left-color: var(--td-border-subtle); border-bottom-color: var(--td-text-primary); }
-  .connection-card { min-width: 210px; margin: 6px 10px 6px 0; padding: 6px 10px; }
+  .connection-card { min-width: 200px; max-width: 240px; align-self: center; margin: 4px 10px 4px 0; padding: 5px 10px; }
   .connection-title { margin-bottom: 2px; }
   #healthDetail, #healthChecked { display: none; }
 }

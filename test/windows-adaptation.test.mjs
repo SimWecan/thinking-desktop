@@ -1,0 +1,186 @@
+/**
+ * Windows 平台适配回归测试（离线可跑，无需 Windows / dotnet）：
+ * - PowerShell 5.1 中文乱码（无 BOM UTF-8 被按 GBK 解析）与安装进程文件锁
+ * - Node 进程采样的 PowerShell GBK stdout 乱码与 Windows 重启计划纯函数
+ * - 壁纸宿主 PerMonitorV2 / 物理像素铺满 / 去 WS_EX_LAYERED / 托盘不置顶
+ * - 控制台默认桌面三栏尺寸与深色 TerraFin 主题、窄屏对齐、MIME 与品牌图标
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  WIN_PS_CMD,
+  WIN_PS_UTF8_PREFIX,
+  parseProcessLines,
+  buildWindowsRestartPlan,
+} from "../server/platform/index.mjs";
+import { MIME } from "../server/routes/pages.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const readUtf8 = (rel) => readFileSync(join(ROOT, rel), "utf8");
+
+function assertBalancedBraces(src, label) {
+  let open = 0;
+  for (const ch of src) {
+    if (ch === "{") open++;
+    else if (ch === "}") open--;
+    assert.ok(open >= 0, `${label}: 出现未配对的 }`);
+  }
+  assert.equal(open, 0, `${label}: 大括号 {} 未配平（差额 ${open}）`);
+}
+
+test("PowerShell 脚本编码：UTF-8 BOM + CRLF + 显式 UTF-8 输出编码，中文 PowerShell 5.1 按 -File 读取不乱码", () => {
+  for (const rel of ["win/install.ps1", "scripts/install-online.ps1"]) {
+    const buf = readFileSync(join(ROOT, rel));
+    assert.ok(buf.length > 3, `${rel} 非空`);
+    assert.deepEqual(Array.from(buf.subarray(0, 3)), [0xef, 0xbb, 0xbf], `${rel} 必须带 UTF-8 BOM，防 PS 5.1 按 ANSI/GBK 解码`);
+    for (let i = 0; i < buf.length; i++) {
+      if (buf[i] === 0x0a) assert.equal(buf[i - 1], 0x0d, `${rel} 不得含裸 LF（必须 CRLF）`);
+    }
+    const text = buf.toString("utf8");
+    assert.ok(text.includes("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8"), `${rel} 必须设置控制台 UTF-8 输出编码`);
+    assert.ok(!text.includes("\uFFFD"), `${rel} 解码后不得含替换字符`);
+  }
+  assert.ok(readUtf8("win/install.ps1").includes("注册数据服务自启"), "中文 Write-Host 文案完整保留");
+});
+
+test("win/install.ps1：使用真实 node.exe 22.5+、编译前释放壁纸/服务进程文件锁并检查编译退出码", () => {
+  const s = readUtf8("win/install.ps1");
+  assert.ok(s.includes("Get-Command node.exe"), "优先解析 node.exe 而非 .cmd 包装器");
+  assert.ok(s.includes("$major -gt 22 -or ($major -eq 22 -and $minor -ge 5)"), "Node >= 22.5 版本门控");
+  assert.ok(s.includes("Get-CimInstance Win32_Process"), "按命令行精确识别本安装 node 进程，避免误杀无关 node");
+  assert.ok(s.includes("$serverMarker"), "只结束 CommandLine 含本安装 server\\index.mjs 的进程");
+
+  const idxWallStop = s.indexOf('Get-Process -Name "ThinkingDesktopWallpaper"');
+  const idxBuild = s.indexOf('dotnet build "$PSScriptRoot');
+  const idxWallStart = s.indexOf("Start-Process $wallExe");
+  assert.ok(idxWallStop > 0 && idxWallStop < idxBuild, "必须在 dotnet build 之前停止占用 exe 的壁纸宿主");
+  assert.ok(idxBuild < idxWallStart, "编译成功后再启动壁纸宿主");
+  assert.ok(s.indexOf("$LASTEXITCODE -ne 0") > idxBuild && s.indexOf("$LASTEXITCODE -ne 0") < idxWallStart,
+    "dotnet build 非零退出码必须在启动壁纸前拦截");
+});
+
+test("install-online.ps1：默认执行覆盖升级（保留数据），升级不改壁纸形态，完成打开原生控制台", () => {
+  const s = readUtf8("scripts/install-online.ps1");
+  assert.ok(s.includes('$SkipInstall = ($env:TD_SKIP_INSTALL -eq "1")'), "支持 TD_SKIP_INSTALL 显式跳过安装");
+  assert.ok(s.includes('$Force = ($env:TD_FORCE -eq "1")'), "兼容 TD_FORCE=1");
+  assert.ok(s.includes("if ($already -and $SkipInstall -and -not $Force)"), "不能仅因服务已在运行就默认跳过升级");
+
+  const idxStopWall = s.indexOf('Get-Process -Name "ThinkingDesktopWallpaper" -ErrorAction SilentlyContinue | Stop-Process');
+  const idxExpand = s.indexOf("Expand-Archive");
+  assert.ok(idxStopWall > 0 && idxStopWall < idxExpand, "解压覆盖前必须先停止运行中的壁纸进程");
+
+  assert.ok(s.includes("if (-not $already)"), "覆盖升级不得把用户壁纸形态重置为 all");
+  assert.ok(s.includes('"-console"') || s.includes('"--console"'), "安装完成后优先启动原生控制台");
+  assert.ok(s.includes('ArgumentList "--console"'), "通过 --console 参数拉起原生控制台");
+});
+
+test("PowerShell 进程采样 UTF-8 编码前缀 + 中文路径解析不乱码", () => {
+  assert.ok(WIN_PS_CMD.startsWith(WIN_PS_UTF8_PREFIX), "Get-Process 脚本必须先设置 Console.OutputEncoding=UTF8");
+  assert.ok(WIN_PS_UTF8_PREFIX.includes("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8"));
+  assert.ok(!WIN_PS_CMD.includes("chcp"), "不依赖会闪动的 chcp 切换，直接设 .NET 输出编码");
+
+  const lines = [
+    "101 12.5 C:\\Users\\张三\\AppData\\Local\\Kimi\\Kimi.exe",
+    "102 0.0 C:\\Users\\李四\\AppData\\Local\\Programs\\DeepSeek\\DeepSeek.exe",
+    "103 1.25 C:\\Program Files\\ChatGPT\\ChatGPT.exe",
+  ].join("\r\n") + "\r\n";
+  // 模拟 Node 以 utf8 解码 powershell UTF-8 stdout（修复前这里全是 U+FFFD 乱码）
+  const stdout = Buffer.from(lines, "utf8").toString("utf8");
+  assert.ok(!stdout.includes("\uFFFD"));
+  const rows = parseProcessLines(stdout);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].comm, "C:\\Users\\张三\\AppData\\Local\\Kimi\\Kimi.exe");
+  assert.equal(rows[1].comm, "C:\\Users\\李四\\AppData\\Local\\Programs\\DeepSeek\\DeepSeek.exe");
+  assert.equal(rows[2].pid, 103);
+  assert.equal(rows[2].cpu, 1.25);
+
+  const platformSrc = readUtf8("server/platform/index.mjs");
+  assert.ok(platformSrc.includes("windowsHide: true"), "后台 PowerShell 采样不得弹出黑色控制台窗口");
+});
+
+test("Windows 重启计划纯函数：单壁纸、单服务、全部三种目标步骤正确且路径含空格/中文安全", () => {
+  const root = "C:\\Users\\张三\\Thinking Desktop";
+  const wallOnly = buildWindowsRestartPlan("wallpaper", { root });
+  assert.deepEqual(wallOnly.map((s) => s.kind), ["wallpaper-stop", "wallpaper-start"]);
+  assert.deepEqual(wallOnly[0].args, ["/IM", "ThinkingDesktopWallpaper.exe", "/F"]);
+  assert.equal(wallOnly[1].cwd, root);
+  assert.ok(wallOnly[1].file.endsWith("ThinkingDesktopWallpaper.exe"));
+  assert.ok(wallOnly[1].file.startsWith(root + "\\win\\"), "宿主路径带根目录前缀（不在命令行字符串里拼接）");
+
+  const serverOnly = buildWindowsRestartPlan("server", { root });
+  assert.equal(serverOnly.length, 1);
+  assert.equal(serverOnly[0].kind, "server-restart-delayed");
+  assert.equal(serverOnly[0].file, "cmd.exe");
+  assert.ok(serverOnly[0].args.join(" ").includes('schtasks /End /TN "ThinkingDesktopServer"'));
+  assert.ok(serverOnly[0].args.join(" ").includes('schtasks /Run /TN "ThinkingDesktopServer"'));
+  assert.ok(serverOnly[0].args.join(" ").includes("timeout /t 1"), "延时 1 秒让 HTTP 响应先返回再重启自身");
+
+  const both = buildWindowsRestartPlan("both", { root });
+  assert.deepEqual(both.map((s) => s.kind), ["wallpaper-stop", "wallpaper-start", "server-restart-delayed"]);
+
+  const sysSrc = readUtf8("server/routes/system.mjs");
+  assert.ok(sysSrc.includes("restartTarget(target, { root })"), "/restart 路由必须把安装根目录传给重启逻辑");
+});
+
+test("静态资源 MIME：gif/webp/ico/json/css 均返回正确 Content-Type，WebView2 严格 MIME 不拒载", () => {
+  assert.equal(MIME[".gif"], "image/gif");
+  assert.equal(MIME[".webp"], "image/webp");
+  assert.equal(MIME[".ico"], "image/x-icon");
+  assert.equal(MIME[".json"], "application/json; charset=utf-8");
+  assert.equal(MIME[".css"], "text/css; charset=utf-8");
+  assert.equal(MIME[".js"], "text/javascript; charset=utf-8");
+});
+
+test("Windows 壁纸宿主：PerMonitorV2 清单、物理像素铺满、去 WS_EX_LAYERED、HTTRANSPARENT 穿透、托盘不置顶", () => {
+  const manifest = readUtf8("win/ThinkingDesktopWallpaper/app.manifest");
+  assert.match(manifest, /<dpiAwareness[^>]*>PerMonitorV2<\/dpiAwareness>/);
+  assert.match(manifest, /<dpiAware[^>]*>true\/pm<\/dpiAware>/);
+
+  const icoPath = join(ROOT, "win/ThinkingDesktopWallpaper/app.ico");
+  assert.ok(existsSync(icoPath), "必须提供品牌 app.ico");
+  const ico = readFileSync(icoPath);
+  assert.deepEqual(Array.from(ico.subarray(0, 4)), [0, 0, 1, 0], "ICO 文件头魔数正确");
+  assert.ok(ico.length > 50_000, "ICO 应含多分辨率图层");
+  assert.ok(readUtf8("win/ThinkingDesktopWallpaper/ThinkingDesktopWallpaper.csproj").includes("<ApplicationIcon>app.ico</ApplicationIcon>"));
+
+  const prog = readUtf8("win/ThinkingDesktopWallpaper/Program.cs");
+  assertBalancedBraces(prog, "Program.cs");
+  const progCodeOnly = prog.replace(/\/\/.*$/gm, "");
+  assert.ok(!progCodeOnly.includes("WS_EX_LAYERED"), "WallForm 不得再用与 WebView2 冲突的 WS_EX_LAYERED（仅注释说明不算）");
+  assert.ok(!prog.includes("TopMost = true"), "托盘与壁纸均不得 TopMost=true 压在其他应用之上");
+
+  const wallBlock = prog.slice(prog.indexOf("class WallForm : Form"), prog.indexOf("class TrayForm : Form"));
+  assert.ok(wallBlock.includes("HTTRANSPARENT"), "壁纸窗口必须返回 HTTRANSPARENT 实现鼠标穿透");
+  assert.ok(wallBlock.includes("ShowWithoutActivation => true"), "壁纸窗口不得抢占前台应用焦点");
+
+  assert.ok(prog.includes("GetPhysicalMonitorBounds") && prog.includes("GetMonitorInfo"), "显示器尺寸必须取自 Win32 物理像素");
+  assert.ok(prog.includes("SetThreadDpiAwarenessContext"), "SetWindowPos 必须在 PerMonitorV2 上下文执行");
+  assert.ok(prog.includes("ClientToScreen"), "WorkerW 子窗口坐标必须换算为 WorkerW 客户区原点偏移");
+  assert.ok(prog.includes("bounds.Width, bounds.Height"), "必须传入物理宽高而非 DIP 宽高");
+  assert.ok(prog.includes("Icon = Win32.LoadBrandIcon()"), "托盘图标使用品牌图标而非 SystemIcons.Application");
+});
+
+test("Windows 控制台与窄屏 CSS：默认 ≥1080 CSS px 三栏尺寸、深色主题锁定、实色背景、紧凑窄屏标签", () => {
+  const cs = readUtf8("win/ThinkingDesktopWallpaper/ConsoleForm.cs");
+  assertBalancedBraces(cs, "ConsoleForm.cs");
+  assert.ok(cs.includes("td-windows-console"), "保留 Windows 壳类名");
+  assert.ok(cs.includes("root.setAttribute('data-theme', 'dark')"), "原生 Windows 控制台默认深色 TerraFin 主题");
+  assert.ok(cs.includes("new MutationObserver(apply)"), "在首帧前通过 MutationObserver 落属性防浅色闪屏");
+  assert.ok(cs.includes("DefaultBackgroundColor = Color.Black"), "WebView2 初始化底色为黑，避免白闪");
+  assert.ok(cs.includes("ApplyInitialWindowBounds") && cs.includes("Math.Max(1080,"), "默认初始 CSS 宽度不低于 1080 以走桌面三栏");
+  assert.ok(cs.includes("Icon = Win32.LoadBrandIcon()"), "控制台窗口标题栏使用品牌图标");
+
+  const shellCss = readUtf8("web/console/shell.css");
+  assert.match(shellCss, /html\.td-windows-console body\s*\{\s*background:\s*var\(--td-surface-canvas\)\s*!important/);
+  const narrowBlock = shellCss.slice(shellCss.indexOf("@media (max-width: 960px)"), shellCss.indexOf("@media (max-width: 720px)"));
+  assert.match(narrowBlock, /\.tabs\s*\{[^}]*align-items:\s*center/, "窄屏横向标签栏垂直居中不拉伸成大色块");
+  assert.match(narrowBlock, /\.sidebar\s*\{[^}]*align-items:\s*center/, "窄屏侧边栏网格子项垂直居中");
+  assert.match(narrowBlock, /\.connection-card\s*\{[^}]*align-self:\s*center/, "连接卡片垂直居中");
+
+  const html = readUtf8("web/console.html");
+  assert.ok(!html.includes("html.td-windows-console body { background: rgba(0,0,0,.78)"), "移除半透明灰底规则");
+});

@@ -30,7 +30,7 @@ export function register(router, ctx) {
     res.end(JSON.stringify({ ok: true, ...endpoint }));
   });
 
-  // 重启服务 / 壁纸宿主：macOS 由 launchd kickstart 执行；若壁纸处于关闭省电态，"both" 仅重启服务
+  // 重启服务 / 壁纸宿主：macOS 用 launchctl，Windows 用 schtasks + 宿主进程；若壁纸处于关闭省电态，"both" 仅重启服务
   router.add("POST", "/restart", async ({ res, readJson }) => {
     const m = await readJson() || {};
     let target = String(m.target || "both");
@@ -40,7 +40,7 @@ export function register(router, ctx) {
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, target, restarting: 0, skipped: "wallpaper-disabled" }));
       return;
     }
-    const result = restartTarget(target);
+    const result = restartTarget(target, { root });
     console.log(`[restart] 收到重启请求: ${target}（restarting=${result.restarting}）`);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify(result));

@@ -34,7 +34,6 @@ internal static class Program
         }
 
         var walls = new List<WallForm>();
-        var workerW = Win32.FindWorkerW();
         ConsoleForm console = null;
 
         void ShowConsole()
@@ -59,10 +58,10 @@ internal static class Program
                 try { old.Close(); old.Dispose(); } catch { }
             }
             walls.Clear();
-            workerW = Win32.FindWorkerW();
             var idx = 0;
             foreach (var screen in Screen.AllScreens)
             {
+                var deviceName = screen.DeviceName;
                 var role = idx == 0 ? "primary" : "secondary";
                 var screenIdx = idx++;
                 var w = new WallForm
@@ -70,6 +69,8 @@ internal static class Program
                     FormBorderStyle = FormBorderStyle.None,
                     StartPosition = FormStartPosition.Manual,
                     Bounds = screen.Bounds,
+                    BackColor = Color.Black,
+                    Tag = deviceName,
                     ShowInTaskbar = false,
                     TopMost = false,
                 };
@@ -113,16 +114,12 @@ internal static class Program
                 }
 
                 w.Controls.Add(v);
-                w.Load += async (_, _) =>
+                var wallStarted = false;
+                w.Shown += async (_, _) =>
                 {
-                    if (workerW != IntPtr.Zero)
-                    {
-                        Win32.AttachToWorkerW(w.Handle, workerW, screen.Bounds);
-                    }
-                    else
-                    {
-                        Win32.ToBottom(w.Handle);
-                    }
+                    if (wallStarted) return;
+                    wallStarted = true;
+                    Win32.PlaceWall(w.Handle, deviceName);
                     await InitializeWallView(v);
                 };
                 w.Show();
@@ -144,7 +141,7 @@ internal static class Program
                 Screen.PrimaryScreen.WorkingArea.Top + 8,
                 64, 62),                      // 收起态高度；展开时由页面 postMessage 上报
             ShowInTaskbar = false,
-            TopMost = true,
+            TopMost = false,
             BackColor = KEY,
             TransparencyKey = KEY,
         };
@@ -217,7 +214,7 @@ internal static class Program
         using var notifyIcon = new NotifyIcon
         {
             Text = "Thinking Desktop",
-            Icon = SystemIcons.Application,
+            Icon = Win32.LoadBrandIcon(),
             ContextMenuStrip = trayMenu,
             Visible = true,
         };
@@ -236,12 +233,15 @@ internal static class Program
             });
         };
 
-        // 保活：未挂入 WorkerW 时周期性拉回桌面层（被其它程序压底时恢复）
+        // 保活：周期性校准物理像素边界与桌面层级（多屏 DPI 变化或桌面重建时自愈，不打断用户前台应用）
         var keep = new System.Windows.Forms.Timer { Interval = 5000 };
         keep.Tick += (_, _) =>
         {
-            if (workerW != IntPtr.Zero) return;
-            foreach (var w in walls) if (!w.IsDisposed) Win32.ToBottom(w.Handle);
+            foreach (var w in walls)
+            {
+                if (w.IsDisposed || !w.IsHandleCreated) continue;
+                Win32.PlaceWall(w.Handle, w.Tag as string ?? "");
+            }
         };
         keep.Start();
 
@@ -254,15 +254,28 @@ internal static class Program
 // ---------- 壁纸窗口：点击穿透 + 置底 ----------
 class WallForm : Form
 {
-    const int WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20;
+    const int WS_EX_TOOLWINDOW = 0x80, WS_EX_TRANSPARENT = 0x20;
+    const int WM_NCHITTEST = 0x0084, HTTRANSPARENT = -1;
     protected override CreateParams CreateParams
     {
         get
         {
             var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT;
             return cp;
         }
+    }
+    // 壁纸窗口永不抢占前台应用焦点
+    protected override bool ShowWithoutActivation => true;
+    // WebView2 是独立子 HWND，不支持宿主 WS_EX_LAYERED；用 HTTRANSPARENT 实现真正鼠标穿透
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCHITTEST)
+        {
+            m.Result = new IntPtr(HTTRANSPARENT);
+            return;
+        }
+        base.WndProc(ref m);
     }
 }
 
@@ -284,7 +297,7 @@ class TrayForm : Form
 static class Win32
 {
     public static readonly IntPtr HWND_BOTTOM = new(1);
-    const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10;
+    const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10, SWP_NOZORDER = 0x4;
     const uint SMTO_NORMAL = 0x0;
 
     delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -304,6 +317,21 @@ static class Win32
 
     public static void ToBottom(IntPtr handle) =>
         SetWindowPos(handle, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+    public static Icon LoadBrandIcon()
+    {
+        try
+        {
+            var exe = Application.ExecutablePath;
+            if (!string.IsNullOrEmpty(exe))
+            {
+                var icon = Icon.ExtractAssociatedIcon(exe);
+                if (icon != null) return icon;
+            }
+        }
+        catch { }
+        return (Icon)SystemIcons.Application.Clone();
+    }
 
     /// 获取桌面图标层背后的 WorkerW（Win10/11 标准壁纸挂载层，避免 Win+D 最小化壁纸）
     public static IntPtr FindWorkerW()
@@ -325,15 +353,98 @@ static class Win32
         return workerw;
     }
 
-    public static void AttachToWorkerW(IntPtr wallHandle, IntPtr workerW, Rectangle screenBounds)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct MONITORINFOEX
     {
-        SetParent(wallHandle, workerW);
-        // 多屏虚拟桌面可能存在负坐标（副屏在主屏左侧/上方），转成 WorkerW 客户区坐标
-        var vs = SystemInformation.VirtualScreen;
-        SetWindowPos(
-            wallHandle, IntPtr.Zero,
-            screenBounds.X - vs.X, screenBounds.Y - vs.Y,
-            screenBounds.Width, screenBounds.Height,
-            SWP_NOACTIVATE);
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szDevice;
+    }
+
+    delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
+    [DllImport("user32.dll")]
+    static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX lpmi);
+    [DllImport("user32.dll")]
+    static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll")]
+    static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetParent(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dwNewDpiContext);
+
+    static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new(-4);
+
+    /// Win32 物理像素显示器矩形（不受进程 DPI 缩放影响，多屏负坐标亦准确）
+    public static Rectangle GetPhysicalMonitorBounds(string deviceName)
+    {
+        Rectangle found = Rectangle.Empty;
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr hdc, ref RECT rcMon, IntPtr lParam) =>
+        {
+            var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            if (GetMonitorInfo(hMon, ref info) &&
+                (string.IsNullOrEmpty(deviceName) || string.Equals(info.szDevice, deviceName, StringComparison.OrdinalIgnoreCase)))
+            {
+                var r = info.rcMonitor;
+                found = new Rectangle(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        if (found.Width > 0 && found.Height > 0) return found;
+
+        // 回退：主显示器物理矩形
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr hdc, ref RECT rcMon, IntPtr lParam) =>
+        {
+            var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            if (GetMonitorInfo(hMon, ref info) && info.dwFlags == 1 /* MONITORINFOF_PRIMARY */)
+            {
+                var r = info.rcMonitor;
+                found = new Rectangle(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found.Width > 0 ? found : new Rectangle(0, 0, 1920, 1080);
+    }
+
+    /// 把壁纸窗口放入桌面层（优先 WorkerW 子窗口，回退 HWND_BOTTOM）并按物理像素铺满对应显示器。
+    /// 切到 PerMonitorV2 线程上下文再调用 SetWindowPos，避免 125%/150% DPI 下 DIP 被当物理像素导致窗口只有 2/3 大小。
+    public static IntPtr PlaceWall(IntPtr handle, string deviceName)
+    {
+        if (handle == IntPtr.Zero) return IntPtr.Zero;
+        var prev = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        try
+        {
+            var bounds = GetPhysicalMonitorBounds(deviceName);
+            var ww = FindWorkerW();
+            if (ww != IntPtr.Zero)
+            {
+                if (GetParent(handle) != ww) SetParent(handle, ww);
+                var origin = new POINT();
+                ClientToScreen(ww, ref origin);
+                SetWindowPos(handle, IntPtr.Zero,
+                    bounds.X - origin.X, bounds.Y - origin.Y,
+                    bounds.Width, bounds.Height,
+                    SWP_NOACTIVATE | SWP_NOZORDER);
+                return ww;
+            }
+            if (GetParent(handle) != IntPtr.Zero) SetParent(handle, IntPtr.Zero);
+            SetWindowPos(handle, HWND_BOTTOM, bounds.X, bounds.Y, bounds.Width, bounds.Height, SWP_NOACTIVATE);
+            return IntPtr.Zero;
+        }
+        finally
+        {
+            if (prev != IntPtr.Zero) SetThreadDpiAwarenessContext(prev);
+        }
     }
 }

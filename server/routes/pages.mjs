@@ -1,11 +1,16 @@
 /** routes/pages.mjs — 页面与静态资源：壁纸页（mtime 缓存）、页面别名、web/ 静态回退 */
 import { join, normalize, sep, extname } from "node:path";
 
-const MIME = {
+export const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
-  ".png": "image/png", ".jpg": "image/jpeg", ".mp3": "audio/mpeg",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon",
+  ".mp3": "audio/mpeg", ".mp4": "video/mp4",
+  ".woff2": "font/woff2",
   ".md": "text/plain; charset=utf-8",
   ".svg": "image/svg+xml",
 };

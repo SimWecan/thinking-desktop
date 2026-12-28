@@ -1,7 +1,9 @@
 ﻿# Thinking Desktop — Windows 在线安装（用户级，无需管理员）
 #
 # 给「一句话安装」用：下载源码包 → 装到 %LOCALAPPDATA%\Thinking Desktop → 注册登录自启
-# → 编译并启动壁纸宿主；不会自动绑定或读取本机 AI 客户端 → 打开控制台。
+# → 编译并启动壁纸宿主；不会自动绑定或读取本机 AI 客户端 → 打开原生控制台。
+# 默认每次都执行安装/覆盖升级（自动备份并还原 config/ 与 data/，保留绑定与历史）。
+# 如服务已在运行且本次只想进入配置，可设 $env:TD_SKIP_INSTALL="1"；TD_FORCE=1 兼容保留。
 #
 # 用法（PowerShell）：
 #   irm <下载页>/install-online.ps1 | iex
@@ -11,6 +13,10 @@
 # 可选环境变量：TD_RELEASE_BASE / TD_INSTALL_DIR / TD_NO_OPEN=1 / TD_SKIP_PREREQ=1
 
 $ErrorActionPreference = "Stop"
+try {
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  $OutputEncoding = [System.Text.Encoding]::UTF8
+} catch {}
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 
 $Base = if ($env:TD_RELEASE_BASE) { $env:TD_RELEASE_BASE } else { "https://software.terrafin.top/downloads" }
@@ -18,6 +24,8 @@ $Service = "http://127.0.0.1:7799"
 $InstallDir = if ($env:TD_INSTALL_DIR) { $env:TD_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Thinking Desktop" }
 $OpenConsole = ($env:TD_NO_OPEN -ne "1")
 $SkipPrereq = ($env:TD_SKIP_PREREQ -eq "1")
+$SkipInstall = ($env:TD_SKIP_INSTALL -eq "1")
+$Force = ($env:TD_FORCE -eq "1")
 $EnableClients = ($env:TD_ENABLE_CLIENTS -eq "1") # 采集许可必须显式给出
 $Tmp = Join-Path $env:TEMP ("td-install-" + [guid]::NewGuid().ToString("N"))
 
@@ -37,12 +45,14 @@ New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
 try {
   # ---------- 1. 已在运行：直接配置 ----------
   $already = ServiceUp
-  if ($already) {
-    Say "检测到 Thinking Desktop 服务已在运行，跳过下载与安装，直接进入配置。"
+  if ($already -and $SkipInstall -and -not $Force) {
+    Say "检测到 Thinking Desktop 服务已在运行且 TD_SKIP_INSTALL=1，跳过下载与安装，直接进入配置。"
   } else {
+    if ($already) { Say "检测到已有安装，执行覆盖升级（保留配置与历史数据）…" }
     # ---------- 2. 前置：Node.js 22.5+ / .NET 8 SDK ----------
     Step "1/5 检查 Node.js 与 .NET SDK…"
-    $node = Get-Command node -ErrorAction SilentlyContinue
+    $node = Get-Command node.exe -ErrorAction SilentlyContinue
+    if (-not $node) { $node = Get-Command node -ErrorAction SilentlyContinue }
     $nodeOk = $false
     if ($node) {
       $v = (& $node.Source -v).Trim()
@@ -58,7 +68,8 @@ try {
       if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Die "没有 winget；请先安装 Node.js 22.5+：https://nodejs.org/" }
       winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements
       RefreshPath
-      $node = Get-Command node -ErrorAction SilentlyContinue
+      $node = Get-Command node.exe -ErrorAction SilentlyContinue
+    if (-not $node) { $node = Get-Command node -ErrorAction SilentlyContinue }
       if (-not $node) { Die "Node.js 安装后仍找不到 node，请重开一个终端再运行本脚本" }
     }
     Say ("    node " + (& $node.Source -v))
@@ -102,6 +113,12 @@ try {
     }
 
     Step "3/5 安装到 $InstallDir…"
+    # 解压前先停壁纸宿主与计划任务，释放 Windows 文件占用锁
+    Get-Process -Name "ThinkingDesktopWallpaper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    if (Get-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue) {
+      Stop-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue
+    }
+    Start-Sleep -Milliseconds 500
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     # 升级时保留用户配置与数据：先备份，解压后覆盖回去
     $hasCfg = Test-Path (Join-Path $InstallDir "config")
@@ -156,12 +173,22 @@ try {
     Warn "  未检索到已安装的 AI 桌面端。装好 DSH / Kimi / Gemini / ChatGPT / Claude 后重新运行本脚本。"
   }
   if (-not $EnableClients) { Warn "默认未绑定任何客户端；如需授权采集，请设置 TD_ENABLE_CLIENTS=1 后重新运行。" }
-  try {
-    Invoke-RestMethod -Uri "$Service/view" -Method Post -Body '{"agent":"all"}' -ContentType "application/json" -WebSession $sess | Out-Null
-  } catch {}
+  # 覆盖升级时保留用户当前壁纸形态；仅全新安装默认切到综合形态
+  if (-not $already) {
+    try {
+      Invoke-RestMethod -Uri "$Service/view" -Method Post -Body '{"agent":"all"}' -ContentType "application/json" -WebSession $sess | Out-Null
+    } catch {}
+  }
 
   # ---------- 7. 打开控制台 ----------
-  if ($OpenConsole) { Start-Process "$Service/console" | Out-Null }
+  if ($OpenConsole) {
+    $nativeConsole = Join-Path $InstallDir "win\ThinkingDesktopWallpaper\bin\Release\net8.0-windows\ThinkingDesktopWallpaper.exe"
+    if (Test-Path $nativeConsole) {
+      Start-Process $nativeConsole -ArgumentList "--console" -WorkingDirectory $InstallDir | Out-Null
+    } else {
+      Start-Process "$Service/console" | Out-Null
+    }
+  }
 
   Write-Host ""
   Write-Host "Thinking Desktop 已安装并启动" -ForegroundColor White
