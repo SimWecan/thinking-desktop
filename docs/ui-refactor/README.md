@@ -4,6 +4,7 @@
 >
 > 基线版本：`261221`；基线提交：`f8f2a8d59e8713dbea4e2b474a399253c542f1d0`。
 > 设计约束见 [`.impeccable.md`](../../.impeccable.md)，验收场景见 [acceptance.md](acceptance.md)。
+> TD-UI3 的语义 Token、主题存储与数字排版实现见 [tokens.md](tokens.md)。
 
 ## 1. 审计方法与证据边界
 

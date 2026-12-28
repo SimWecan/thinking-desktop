@@ -1,65 +1,112 @@
+@import url("/ui/tokens.css");
+
 /**
- * terafin.css — TerraFin 黑白系列（Black & White）共享色卡与窗口件
- *
- * 设计约束：只用纯黑、纯白与两者之间的灰阶；色彩只作为「数据」出现
- * （各 agent 的代表色），从不进入窗口配色本身。
- *
- * 页面级差异（字号/间距/布局）通过 :root 变量覆盖，样式本身只有这一份。
- * 使用方：config.html（配置页）、console.html（控制台窗口）。
+ * TerraFin shared primitives and migration bridge.
+ * Page-specific layout remains local; semantic color, typography and states
+ * come from tokens.css on both native shells and in the browser Config view.
  */
 
-/* ---------- 色卡 ---------- */
-:root {
-  --ink:    #000000;   /* 纯黑 · 页面底 */
-  --paper:  #FFFFFF;   /* 纯白 · 主文字与焦点 */
-  --panel:  #0B0B0D;   /* 面板底 */
-  --raise:  #151518;   /* 抬升面 */
-  --line:   rgba(255,255,255,.12);   /* 发丝线 */
-  --line-2: rgba(255,255,255,.30);   /* 强调线 */
-  --dim:    #9C9CA3;   /* 次级文字 */
-  --faint:  #595960;   /* 弱化文字 */
-
-  /* 页面可覆盖的节标题参数 */
-  --sec-fs:     11px;
-  --sec-margin: 42px 0 14px;
-  --sec-gap:    14px;
-}
-
-/* ---------- 基底 ---------- */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
-  background: var(--ink); color: var(--paper);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  background: var(--td-surface-canvas);
+  color: var(--td-text-primary);
+  font-family: var(--td-font-data);
   background-image:
-    linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+    linear-gradient(var(--td-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--td-grid-line) 1px, transparent 1px);
   background-size: 56px 56px;
 }
 
-/* ---------- 服务状态点（配置页/控制台顶栏共用） ---------- */
-.svc { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 11px; letter-spacing: 1px; }
-.svc .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--paper); box-shadow: 0 0 8px rgba(255,255,255,.8); }
-.svc.down .dot { background: var(--faint); box-shadow: none; }
+:where(a, button, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--td-border-focus);
+  outline-offset: 3px;
+}
 
-/* ---------- 版本号 ---------- */
-.ver { color: var(--faint); font-size: 11px; letter-spacing: 2px; }
+/* Numeric metrics inherit tabular figures, including dynamically inserted rows. */
+.td-num, .td-cost, .td-duration, .td-token,
+.tiles, .usage-card, #ledgerPop, .pricing-card, table.ch,
+.agent .st, .uirow input[type="number"], #restartMsg, #uiMsg, .ver,
+.usage-foot, .logbar .sz {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
 
-/* ---------- 节标题：细字距 + 右侧发丝线 ---------- */
+.svc {
+  margin-left: auto; display: flex; align-items: center; gap: 8px;
+  color: var(--td-text-muted); font-size: var(--td-text-xs); letter-spacing: 1px;
+}
+.svc .dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--td-status-active); box-shadow: 0 0 8px var(--td-border-strong);
+}
+.svc.down .dot { background: var(--td-status-offline); box-shadow: none; }
+.ver { color: var(--td-text-muted); font-size: var(--td-text-xs); letter-spacing: 2px; }
+
 h2.sec {
-  font-size: var(--sec-fs); letter-spacing: 4px; color: var(--dim); font-weight: 400;
+  font-size: var(--sec-fs); letter-spacing: 4px; color: var(--td-text-muted); font-weight: 400;
   margin: var(--sec-margin); display: flex; align-items: center; gap: var(--sec-gap);
 }
-h2.sec::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+h2.sec::after { content: ""; flex: 1; height: 1px; background: var(--td-border-subtle); }
 h2.sec:first-child { margin-top: 0; }
-h2.sec .num { color: var(--faint); }
+h2.sec .num { color: var(--td-text-muted); }
 
-/* ---------- 按钮：透明底 + 强调线框，悬停反白 ---------- */
 .btn {
-  background: transparent; color: var(--paper); border: 1px solid var(--line-2);
-  padding: 7px 18px; font: inherit; font-size: 11px; letter-spacing: 2px; cursor: pointer;
-  transition: background .15s, color .15s;
+  background: transparent; color: var(--td-text-primary);
+  border: 1px solid var(--td-border-strong); border-radius: var(--td-radius-xs);
+  padding: 7px 18px; font: inherit; font-size: var(--td-text-xs); letter-spacing: 2px;
+  cursor: pointer; transition: background .15s, color .15s, border-color .15s;
 }
-.btn:hover { background: var(--paper); color: var(--ink); }
-.btn.ghost { border-color: var(--line); color: var(--dim); }
-.btn.ghost:hover { background: var(--raise); color: var(--paper); }
+.btn:hover { background: var(--td-text-primary); color: var(--td-text-inverse); }
+.btn.ghost { border-color: var(--td-border-subtle); color: var(--td-text-muted); }
+.btn.ghost:hover { background: var(--td-surface-raised); color: var(--td-text-primary); }
+.btn:disabled { color: var(--td-text-disabled); border-color: var(--td-border-subtle); cursor: not-allowed; }
+.btn:disabled:hover { background: transparent; color: var(--td-text-disabled); }
+
+/*
+ * Legacy Console migration bridge.
+ * console.html owns later inline styles, so these targeted rules intentionally
+ * use !important until that page is migrated in its own allowed work package.
+ */
+body > header { background: var(--td-surface-header) !important; }
+html.td-macos-console body, html.td-windows-console body {
+  background: var(--td-surface-header) !important;
+}
+.tabs { background: var(--td-surface-default) !important; }
+.right { background: var(--td-surface-default) !important; }
+.prev-stage, .agent-ic, #cropStage, .crop-preview {
+  background-color: var(--td-surface-inset) !important;
+}
+.prev-meta select, .usage-ops select, .pricing-fx input,
+.p-row select, .p-row input[type="number"], .bind-row select,
+.bind-row input[type="text"], .hist-bar select, .hist-bar input[type="text"],
+.pal-row input[type="text"] {
+  background: var(--td-surface-inset) !important;
+  color: var(--td-text-primary) !important;
+  border-color: var(--td-border-subtle) !important;
+}
+header .lang button.on, .usage-periods button.on {
+  background: var(--td-text-primary) !important;
+  color: var(--td-text-inverse) !important;
+}
+.palette-pop, .fs-pop { background: var(--td-surface-scrim) !important; }
+#cropDialog::backdrop { background: var(--td-surface-scrim); }
+#offline { background: var(--td-surface-scrim) !important; }
+#waitBanner {
+  color: var(--td-status-warning) !important;
+  background: var(--td-status-warning-surface) !important;
+  border-color: var(--td-status-warning) !important;
+}
+#dismissWaitBtn { color: var(--td-status-warning) !important; border-color: var(--td-status-warning) !important; }
+#ringWarn { color: var(--td-status-warning) !important; }
+#unregPlugins {
+  background: var(--td-status-info-surface) !important;
+  border-color: var(--td-status-info) !important;
+}
+#verUpdate { color: var(--td-status-info) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  .btn { transition: none; }
+  .agent.thinking .ic::after { animation: none; opacity: .75; }
+}
