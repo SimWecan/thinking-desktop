@@ -38,28 +38,33 @@ test("SqlitePollConnector：启动跳历史、增量消费，且日志轮换后�
       payload: (r) => ({ target: r.target }),
     });
     c.onEvent = (e) => got.push(e);
-    c.start();
-    c._poll();
-    assert.equal(got.length, 0, "启动前历史行不应回放");
+    try {
+      c.start();
+      c._poll();
+      assert.equal(got.length, 0, "启动前历史行不应回放");
 
-    // 正常追加第 4 行
-    const db1 = new DatabaseSync(file);
-    db1.prepare("INSERT INTO logs (level, target) VALUES (?, ?)").run("INFO", "live-4");
-    db1.close();
-    c._poll();
-    assert.equal(got.length, 1);
-    assert.equal(got[0].payload.target, "live-4");
+      // 正常追加第 4 行
+      const db1 = new DatabaseSync(file);
+      db1.prepare("INSERT INTO logs (level, target) VALUES (?, ?)").run("INFO", "live-4");
+      db1.close();
+      c._poll();
+      assert.equal(got.length, 1);
+      assert.equal(got[0].payload.target, "live-4");
 
-    // 模拟日志库轮换：删旧库建新库（新 inode，id 从 1 起算，低于旧库的 _lastId=4）
-    unlinkSync(file);
-    initDb(file, [["ERROR", "rotated-1"]]);
-    c._poll();
-    c.stop();
+      // 模拟日志库轮换：删旧库建新库（新 inode，id 从 1 起算，低于旧库的 _lastId=4）
+      unlinkSync(file);
+      initDb(file, [["ERROR", "rotated-1"]]);
+      c._poll();
+    } finally {
+      // 任何断言失败都先关闭数据库句柄，避免 Windows 目录删除 EPERM 掩盖真实断言结果
+      try { c.stop(); } catch {}
+    }
 
     assert.equal(got.length, 2, "轮换后 id=1 的新行不应被旧 _lastId=4 吞掉");
     assert.equal(got[1].type, "error");
     assert.equal(got[1].payload.target, "rotated-1");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    // Windows 上 SQLite 关闭/杀毒扫描后句柄释放有毫秒级延迟，允许有限重试防瞬时 EPERM
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
