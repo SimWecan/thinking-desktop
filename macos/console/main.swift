@@ -298,7 +298,7 @@ material.state = .active
 window.contentView = material
 
 let cfg = WKWebViewConfiguration()
-cfg.applicationNameForUserAgent = "ThinkingDesktopConsole/261221"
+cfg.applicationNameForUserAgent = "ThinkingDesktopConsole/261228"
 let hostClass = WKUserScript(source: """
     (() => {
       const apply = () => document.documentElement?.classList.add('td-macos-console');
