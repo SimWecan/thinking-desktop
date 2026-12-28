@@ -16,18 +16,56 @@
 })();
 
 let activeTab = "overview";
-function switchTab(name) {
+const tabButtons = [...document.querySelectorAll(".tab-btn[data-tab]")];
+const tabList = document.querySelector(".tabs[role='tablist']");
+
+function paintTabs(name) {
+  tabButtons.forEach((button) => {
+    const selected = button.dataset.tab === name;
+    button.classList.toggle("on", selected);
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    const pane = $("pane-" + button.dataset.tab);
+    if (pane) {
+      pane.setAttribute("role", "tabpanel");
+      pane.setAttribute("aria-labelledby", button.id);
+      pane.tabIndex = 0;
+      pane.classList.toggle("on", selected);
+      pane.hidden = !selected;
+    }
+  });
+}
+
+function switchTab(name, options = {}) {
+  if (!tabButtons.some((button) => button.dataset.tab === name)) return;
   activeTab = name;
-  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
-  document.querySelectorAll(".tab-pane").forEach((p) => p.classList.toggle("on", p.id === "pane-" + name));
+  paintTabs(name);
+  if (options.focus) $("tab-" + name)?.focus();
   if (name === "overview") { setTimeout(fitPreview, 20); if (typeof pollUsage === "function") pollUsage(); }
   if (name === "clients") renderBinds();
   if (name === "history") loadHistory();
   if (name === "system") { pollAx(); if (typeof loadPricingConfig === "function") loadPricingConfig(); }
 }
-document.querySelectorAll(".tab-btn").forEach((b) => {
-  b.onclick = () => switchTab(b.dataset.tab);
+
+tabButtons.forEach((button, index) => {
+  button.onclick = () => switchTab(button.dataset.tab);
+  button.onkeydown = (event) => {
+    let next = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabButtons.length;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabButtons.length) % tabButtons.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabButtons.length - 1;
+    if (next == null) return;
+    event.preventDefault();
+    switchTab(tabButtons[next].dataset.tab, { focus: true });
+  };
 });
+paintTabs(activeTab);
+const compactTabs = window.matchMedia("(max-width: 960px)");
+function syncTabOrientation() { tabList?.setAttribute("aria-orientation", compactTabs.matches ? "horizontal" : "vertical"); }
+if (compactTabs.addEventListener) compactTabs.addEventListener("change", syncTabOrientation);
+else compactTabs.addListener(syncTabOrientation);
+syncTabOrientation();
 
 let upSince = null, restarting = false;
 let wallpaperEnabled = true, wallpaperBusy = false;
@@ -150,6 +188,43 @@ function pushCpuSample(v) {
   x.stroke();
 }
 
+let connectionHealthState = "connecting";
+let lastHealthSnapshot = null;
+let lastHealthCheckAt = 0;
+
+function setTextIfChanged(id, value) {
+  const element = $(id);
+  const text = String(value ?? "");
+  if (element && element.textContent !== text) element.textContent = text;
+}
+
+function healthEndpoint(snapshot) {
+  const host = String(snapshot?.host || snapshot?.address || location.hostname || "127.0.0.1");
+  const port = Number(snapshot?.port || location.port || (location.protocol === "https:" ? 443 : 80));
+  const printableHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  return `${printableHost}:${Number.isFinite(port) && port > 0 ? port : "—"}`;
+}
+
+function renderConnectionHealth() {
+  const online = connectionHealthState === "ok";
+  const connecting = connectionHealthState === "connecting";
+  const endpoint = healthEndpoint(lastHealthSnapshot);
+  const port = endpoint.slice(endpoint.lastIndexOf(":") + 1);
+  $("svc")?.classList.toggle("down", connectionHealthState === "down");
+  $("connectionHealth")?.setAttribute("data-state", connectionHealthState);
+  setTextIfChanged("svcTxt", t(online ? "svcOk" : connecting ? "connecting" : "svcDown"));
+  setTextIfChanged("svcPort", port);
+  setTextIfChanged("healthState", t(online ? "svcOk" : connecting ? "healthChecking" : "svcDown"));
+  setTextIfChanged("healthEndpoint", endpoint);
+  setTextIfChanged("healthDetail", online
+    ? t("healthCheckOk", { n: Array.isArray(lastHealthSnapshot?.connectors) ? lastHealthSnapshot.connectors.length : 0 })
+    : t(connecting ? "healthUnknown" : "healthCheckFailed"));
+  setTextIfChanged("healthChecked", lastHealthCheckAt
+    ? t("healthCheckedAt", { time: new Date(lastHealthCheckAt).toLocaleTimeString(LANG === "en" ? "en-US" : "zh-CN", { hour12: false }) })
+    : "");
+}
+renderConnectionHealth();
+
 async function poll() {
   try {
     const [h, v, st] = await Promise.all([
@@ -169,9 +244,11 @@ async function poll() {
       }
     }
     $("down").classList.remove("show");
-    $("svc").classList.remove("down");
     svcState = "ok";
-    $("svcTxt").textContent = t("svcOk");
+    connectionHealthState = "ok";
+    lastHealthSnapshot = h;
+    lastHealthCheckAt = Date.now();
+    renderConnectionHealth();
     if (!upSince || Math.abs(h.uptimeMs - (Date.now() - upSince)) > 3000) upSince = Date.now() - h.uptimeMs;
     $("uptime").textContent = fmtUptime(h.uptimeMs);
     if ($("cpu")) $("cpu").textContent = (Number(h.cpuPct) || 0).toFixed(1);
@@ -208,9 +285,10 @@ async function poll() {
     }
   } catch {
     $("down").classList.add("show");
-    $("svc").classList.add("down");
     svcState = "down";
-    $("svcTxt").textContent = t("svcDown");
+    connectionHealthState = "down";
+    lastHealthCheckAt = Date.now();
+    renderConnectionHealth();
   }
 }
 
