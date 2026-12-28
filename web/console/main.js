@@ -1491,6 +1491,14 @@ let pricingCache = null;
 let pricingDraftCur = "USD";
 let pricingDraftFx = 7.25;
 let pricingDraftRates = {};
+let pricingEffectiveDirty = false;
+
+function currentLocalDayKey() {
+  const now = new Date();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${m}-${d}`;
+}
 
 function roundRate(n) {
   return Math.round((Number(n) || 0) * 10000) / 10000;
@@ -1607,6 +1615,8 @@ async function loadPricingConfig({ preserveDrafts = false } = {}) {
     pricingDraftFx = Number(pricingCache.usdToCny) || 7.25;
     if (!preserveDrafts) pricingDraftRates = {};
     if ($("pricingFx") && document.activeElement !== $("pricingFx")) $("pricingFx").value = String(pricingDraftFx);
+    const effInput = $("pricingEffectiveFrom");
+    if (effInput && !pricingEffectiveDirty && !effInput.value) effInput.value = currentLocalDayKey();
     renderPricingPanel();
   } catch {}
 }
@@ -1647,6 +1657,17 @@ window.onClientsChanged = async function onClientsChanged({ rescan = true } = {}
 async function savePricingConfig(reset = false) {
   const btn = $("pricingSave");
   const msg = $("pricingMsg");
+  const effEnabled = !reset && ($("pricingEffectiveEnabled") ? $("pricingEffectiveEnabled").checked : false);
+  const effRaw = String($("pricingEffectiveFrom")?.value || "").trim();
+  if (effEnabled && effRaw) {
+    const dm = effRaw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const dt = dm ? new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3])) : null;
+    const valid = !!(dt && dt.getFullYear() === Number(dm[1]) && dt.getMonth() === Number(dm[2]) - 1 && dt.getDate() === Number(dm[3]));
+    if (!valid) {
+      if (msg) { msg.style.color = "var(--td-status-danger)"; msg.textContent = t("pricingInvalidDate"); }
+      return;
+    }
+  }
   if (btn) { btn.disabled = true; btn.textContent = t("pricingSaving"); }
   try {
     const fxVal = Number($("pricingFx")?.value) || 7.25;
@@ -1668,6 +1689,7 @@ async function savePricingConfig(reset = false) {
         rates[src] = { input, cacheRead, output, currency: cur };
       });
       payload.rates = rates;
+      if (effEnabled && effRaw) payload.effectiveFrom = effRaw;
     }
 
     let r = await fetch("/stats/pricing", {
@@ -1689,10 +1711,16 @@ async function savePricingConfig(reset = false) {
     pricingDraftCur = d.currency === "CNY" ? "CNY" : "USD";
     pricingDraftFx = Number(d.usdToCny) || 7.25;
     pricingDraftRates = {};
+    pricingEffectiveDirty = false;
+    if ($("pricingEffectiveFrom")) $("pricingEffectiveFrom").value = d.effectiveFrom || currentLocalDayKey();
     renderPricingPanel();
     if (msg) {
       msg.style.color = "var(--td-status-success)";
-      msg.textContent = reset ? t("pricingResetDone") : t("pricingSaved", { sym: d.currencySymbol || "$" });
+      msg.textContent = reset
+        ? t("pricingResetDone")
+        : (d.effectiveFrom
+          ? t("pricingSavedFrom", { sym: d.currencySymbol || "$", date: d.effectiveFrom })
+          : t("pricingSaved", { sym: d.currencySymbol || "$" }));
       setTimeout(() => { if (msg) { msg.style.color = ""; msg.textContent = t("pricingNote"); } }, 3800);
     }
     // 立即按新单价与币种重算概览页 Token 账本
@@ -1760,6 +1788,8 @@ document.querySelectorAll("#pricingCurrencyGroup button").forEach((b) => {
   });
 });
 $("pricingFx")?.addEventListener("change", () => syncPricingCurrencyImmediate());
+$("pricingEffectiveFrom")?.addEventListener("input", () => { pricingEffectiveDirty = true; });
+$("pricingEffectiveFrom")?.addEventListener("change", () => { pricingEffectiveDirty = true; });
 $("pricingSave")?.addEventListener("click", () => savePricingConfig(false));
 $("pricingReset")?.addEventListener("click", () => savePricingConfig(true));
 loadPricingConfig();

@@ -216,6 +216,8 @@
     width: 62px; background: #0c0d11; color: var(--paper); border: 1px solid var(--line);
     padding: 3px 6px; font: inherit; font-size: 11px; text-align: right; font-variant-numeric: tabular-nums;
   }
+  .pricing-fx input[type="date"] { width: 126px; text-align: left; color-scheme: dark; }
+  .pricing-effective-bar { padding-top: 8px; border-top: 1px solid var(--line); }
   .pricing-table { border: 1px solid var(--line); background: rgba(255,255,255,.012); }
   .p-head, .p-row {
     display: grid; grid-template-columns: minmax(120px, 1.3fr) 64px repeat(3, minmax(76px, .85fr));
@@ -771,6 +773,16 @@
               <button class="btn ghost" id="pricingReset" style="padding:3px 10px;font-size:10px" data-i18n="pricingReset">恢复默认</button>
               <button class="btn" id="pricingSave" style="padding:3px 10px;font-size:10px" data-i18n="pricingSave">保存并重算</button>
             </div>
+          </div>
+          <div class="pricing-bar pricing-effective-bar">
+            <label class="pricing-fx" for="pricingEffectiveFrom">
+              <span data-i18n="pricingEffectiveLbl">重算起始日期</span>
+              <input type="date" id="pricingEffectiveFrom" aria-label="重算起始日期">
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--dim);cursor:pointer">
+              <input type="checkbox" id="pricingEffectiveEnabled" checked>
+              <span data-i18n="pricingEffectiveOnly">仅从该日期起重算（更早日期保留原单价）</span>
+            </label>
           </div>
           <div class="pricing-table">
             <div class="p-head">

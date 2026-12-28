@@ -158,7 +158,28 @@ export function aggregateDaySummaries(dayItems = [], customPricing = {}) {
     else acc.method = acc._hasLive ? "live" : "exact";
     delete acc._hasLive;
   }
-  const summary = summarizeUsage(merged, customPricing);
+  const summary = summarizeUsage(merged, customPricing, { date: dayItems[dayItems.length - 1]?.date || "" });
+  // 跨日汇总费用必须等于各自然日费用之和，避免跨调价生效日时整周/整月被套用同一单价
+  let sumCost = 0;
+  let sumCostUsd = 0;
+  const srcCost = {}, srcCostUsd = {};
+  for (const item of dayItems) {
+    if (!item || typeof item !== "object") continue;
+    sumCost += Number(item.estCost) || 0;
+    sumCostUsd += Number(item.estCostUsd) || 0;
+    for (const [src, u] of Object.entries(item.bySource || {})) {
+      srcCost[src] = (srcCost[src] || 0) + (Number(u?.estCost) || 0);
+      srcCostUsd[src] = (srcCostUsd[src] || 0) + (Number(u?.estCostUsd) || 0);
+    }
+  }
+  summary.estCost = Math.round(sumCost * 10000) / 10000;
+  summary.estCostUsd = Math.round(sumCostUsd * 10000) / 10000;
+  for (const src of Object.keys(summary.bySource)) {
+    if (srcCost[src] !== undefined) {
+      summary.bySource[src].estCost = Math.round(srcCost[src] * 10000) / 10000;
+      summary.bySource[src].estCostUsd = Math.round(srcCostUsd[src] * 10000) / 10000;
+    }
+  }
   return {
     startDate: dayItems[0]?.date || "",
     endDate: dayItems[dayItems.length - 1]?.date || "",
@@ -1637,7 +1658,7 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
     }
 
     const customPricing = loadCustomPricing(root);
-    const summary = summarizeUsage(merged, customPricing);
+    const summary = summarizeUsage(merged, customPricing, { date: range.date });
     const totalFilesScanned = Object.values(summary.bySource).reduce((s, x) => s + (Number(x.filesScanned) || 0), 0);
 
     return {

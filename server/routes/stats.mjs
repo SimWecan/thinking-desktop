@@ -10,6 +10,9 @@ import {
   rateFor,
   currencySymbol,
   normalizePricingConfig,
+  normalizeEffectiveDate,
+  pricingForDate,
+  BASELINE_EFFECTIVE_DATE,
 } from "../pricing.mjs";
 import { recentDateKeys, weekStartDayKey, monthDateKeys, localDayKey, aggregateDaySummaries } from "../usage-analyzer.mjs";
 
@@ -173,6 +176,7 @@ export function register(router, ctx) {
       currencySymbol: currencySymbol(cfg.currency),
       usdToCny: cfg.usdToCny,
       rates: cfg.rates,
+      rateSchedule: cfg.rateSchedule || [],
       clients,
     };
   }
@@ -209,7 +213,7 @@ export function register(router, ctx) {
       analyzedAt: Date.now(),
       durationMs: 0,
       totalFilesScanned: 0,
-      ...summarizeUsage(liveUsage, custom),
+      ...summarizeUsage(liveUsage, custom, { date: targetDate }),
     };
   }
 
@@ -230,7 +234,7 @@ export function register(router, ctx) {
       const todayKey = localDayKey();
       const dayItems = dates.map((d) => ({
         date: d,
-        ...summarizeUsage(liveUsageByDate[d] || {}, custom),
+        ...summarizeUsage(liveUsageByDate[d] || {}, custom, { date: d }),
       }));
       const weekItems = dayItems.filter((x) => x.date >= weekStart);
       result = {
@@ -246,7 +250,7 @@ export function register(router, ctx) {
           date: d,
           scope: normScope,
           future: d > todayKey,
-          ...summarizeUsage(d <= todayKey ? (liveUsageByDate[d] || {}) : {}, custom),
+          ...summarizeUsage(d <= todayKey ? (liveUsageByDate[d] || {}) : {}, custom, { date: d }),
         }));
         const activeMonth = monthDays.filter((x) => !x.future);
         const monthAgg = aggregateDaySummaries(activeMonth, custom);
@@ -321,28 +325,52 @@ export function register(router, ctx) {
   router.add("POST", "/stats/pricing", async ({ res, readJson }) => {
     const body = (await readJson()) || {};
     const current = loadPricingConfig(root);
+    const currency = body.currency ?? current.currency;
+    const usdToCny = body.usdToCny ?? current.usdToCny;
+    const hasRates = Boolean(body.rates && typeof body.rates === "object" && !Array.isArray(body.rates));
+    const rawEffective = String(body.effectiveFrom ?? "").trim();
+    const effectiveFrom = normalizeEffectiveDate(rawEffective);
+    if (rawEffective && !effectiveFrom) {
+      res.writeHead(400, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: false, error: "effectiveFrom must be a valid YYYY-MM-DD date" }));
+      return;
+    }
+
     let nextInput;
+    let appliedEffectiveFrom = "";
     if (body.reset === true) {
-      nextInput = {
-        currency: body.currency ?? current.currency,
-        usdToCny: body.usdToCny ?? current.usdToCny,
-        rates: {},
-      };
+      nextInput = { currency, usdToCny, rates: {}, rateSchedule: [] };
+    } else if (hasRates && effectiveFrom) {
+      // 分段调价：保留 effectiveFrom 之前的旧单价快照与之后的既有未来快照，仅自 effectiveFrom 起应用新价
+      const kept = (current.rateSchedule || []).filter((s) => s.effectiveFrom < effectiveFrom);
+      const later = (current.rateSchedule || []).filter((s) => s.effectiveFrom > effectiveFrom);
+      if (!kept.length || kept[0].effectiveFrom !== BASELINE_EFFECTIVE_DATE) {
+        const initialRates = kept.length
+          ? pricingForDate(current, kept[0].effectiveFrom).rates
+          : current.rates;
+        kept.unshift({ effectiveFrom: BASELINE_EFFECTIVE_DATE, rates: initialRates });
+      }
+      const nextRates = normalizePricingConfig({ currency, usdToCny, rates: body.rates }).rates;
+      const rateSchedule = [...kept, { effectiveFrom, rates: nextRates }, ...later];
+      const draft = normalizePricingConfig({ currency, usdToCny, rates: nextRates, rateSchedule });
+      // cfg.rates 保存「今天」生效的价格，便于设置面板与旧版读取方展示当前价
+      nextInput = { ...draft, rates: pricingForDate(draft, localDayKey()).rates };
+      appliedEffectiveFrom = effectiveFrom;
     } else {
-      const nextRates = body.rates && typeof body.rates === "object"
-        ? body.rates
-        : current.rates;
+      const nextRates = hasRates ? body.rates : current.rates;
       nextInput = {
-        currency: body.currency ?? current.currency,
-        usdToCny: body.usdToCny ?? current.usdToCny,
+        currency,
+        usdToCny,
         rates: nextRates,
+        // 仅切换币种/汇率时保留分段定价计划；显式全量保存单价时清空旧计划
+        rateSchedule: hasRates ? [] : (current.rateSchedule || []),
       };
     }
     const saved = savePricingConfig(root, normalizePricingConfig(nextInput));
     store.reloadPricing?.();
     usageAnalyzer?.clearCache?.();
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ ok: true, saved, ...buildPricingPayload() }));
+    res.end(JSON.stringify({ ok: true, effectiveFrom: appliedEffectiveFrom, saved, ...buildPricingPayload() }));
   });
 
   router.add("GET", "/stats/history", ({ res, query }) => {

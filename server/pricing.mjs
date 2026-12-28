@@ -74,12 +74,56 @@ export function normalizeRateEntry(entry, defaultCurrency = "USD") {
   };
 }
 
+/** 最早的兜底生效日期：首次按计划调价时用于锚定旧单价，保护全部历史日期 */
+export const BASELINE_EFFECTIVE_DATE = "1970-01-01";
+
+export function normalizeEffectiveDate(value) {
+  const s = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+  const t = Date.parse(`${s}T00:00:00Z`);
+  if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== s) return "";
+  return s;
+}
+
+function localTodayDateKey(now = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+function normalizeRatesMap(sourceMap, defaultCurrency = "USD") {
+  const rates = {};
+  if (!sourceMap || typeof sourceMap !== "object" || Array.isArray(sourceMap)) return rates;
+  for (const [k, v] of Object.entries(sourceMap)) {
+    const key = String(k || "").trim();
+    if (!key) continue;
+    const norm = normalizeRateEntry(v, defaultCurrency);
+    if (norm) rates[key] = norm;
+  }
+  return rates;
+}
+
+/** 归一化分段定价计划：[{ effectiveFrom: "YYYY-MM-DD", rates: { [key]: rateEntry } }]，按日期升序且同日唯一 */
+export function normalizeRateSchedule(rawSchedule, defaultCurrency = "USD") {
+  if (!Array.isArray(rawSchedule)) return [];
+  const byDate = new Map();
+  for (const item of rawSchedule) {
+    if (!item || typeof item !== "object") continue;
+    const effectiveFrom = normalizeEffectiveDate(item.effectiveFrom);
+    if (!effectiveFrom) continue;
+    byDate.set(effectiveFrom, { effectiveFrom, rates: normalizeRatesMap(item.rates, defaultCurrency) });
+  }
+  return [...byDate.values()].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+}
+
 /**
- * 归一化定价配置（同时兼容新版 { currency, usdToCny, rates } 与旧版扁平 { [key]: { input, cacheRead, output } }）
+ * 归一化定价配置：
+ * - 新版 { currency, usdToCny, rates, rateSchedule }
+ * - 旧版扁平 { [key]: { input, cacheRead, output } }
+ * rateSchedule 采用快照语义：某日期 D 的生效单价 = 最后一个 effectiveFrom <= D 的快照 rates。
  */
 export function normalizePricingConfig(raw) {
   if (!raw || typeof raw !== "object") {
-    return { currency: "USD", usdToCny: DEFAULT_USD_TO_CNY, rates: {} };
+    return { currency: "USD", usdToCny: DEFAULT_USD_TO_CNY, rates: {}, rateSchedule: [] };
   }
   const currency = normalizeCurrency(raw.currency, "USD");
   const rawFx = Number(raw.usdToCny);
@@ -87,30 +131,47 @@ export function normalizePricingConfig(raw) {
     ? Math.round(rawFx * 10000) / 10000
     : DEFAULT_USD_TO_CNY;
 
-  const rates = {};
+  let rates = {};
   const sourceMap = (raw.rates && typeof raw.rates === "object" && !Array.isArray(raw.rates))
     ? raw.rates
     : null;
 
   if (sourceMap) {
-    for (const [k, v] of Object.entries(sourceMap)) {
-      const key = String(k || "").trim();
-      if (!key) continue;
-      const norm = normalizeRateEntry(v, currency);
-      if (norm) rates[key] = norm;
-    }
-  } else {
+    rates = normalizeRatesMap(sourceMap, currency);
+  } else if (!Array.isArray(raw.rateSchedule)) {
     // 向后兼容旧版扁平 config/pricing.json：{ "deepseek-flash": { input, cacheRead, output } }
-    for (const [k, v] of Object.entries(raw)) {
-      if (k === "currency" || k === "usdToCny" || k === "rates") continue;
-      const key = String(k || "").trim();
-      if (!key || !v || typeof v !== "object") continue;
-      const norm = normalizeRateEntry(v, "USD");
-      if (norm) rates[key] = norm;
-    }
+    rates = normalizeRatesMap(
+      Object.fromEntries(Object.entries(raw).filter(([k]) => !["currency", "usdToCny", "rates", "rateSchedule"].includes(k))),
+      "USD",
+    );
   }
 
-  return { currency, usdToCny, rates };
+  const rateSchedule = normalizeRateSchedule(raw.rateSchedule, currency);
+  if (!sourceMap && rateSchedule.length) {
+    const latest = rateSchedule[rateSchedule.length - 1];
+    rates = { ...latest.rates };
+  }
+
+  return { currency, usdToCny, rates, rateSchedule };
+}
+
+/** 返回归一化配置在指定日期（YYYY-MM-DD）生效的自定义单价表 */
+export function resolveRatesForDate(normalizedCfg, date = "") {
+  const schedule = normalizedCfg?.rateSchedule;
+  if (!Array.isArray(schedule) || !schedule.length) return normalizedCfg?.rates || {};
+  const dateKey = normalizeEffectiveDate(date) || localTodayDateKey();
+  let matched = null;
+  for (const snap of schedule) {
+    if (snap.effectiveFrom <= dateKey) matched = snap;
+    else break;
+  }
+  return matched ? matched.rates : {};
+}
+
+/** 对外便捷接口：解析任意配置在指定日期的 { currency, usdToCny, rates } */
+export function pricingForDate(customPricing = {}, date = "") {
+  const cfg = normalizePricingConfig(customPricing);
+  return { currency: cfg.currency, usdToCny: cfg.usdToCny, rates: resolveRatesForDate(cfg, date) };
 }
 
 export function loadPricingConfig(root) {
@@ -127,7 +188,8 @@ export function savePricingConfig(root, input) {
   const cfg = normalizePricingConfig(input);
   if (root) {
     mkdirSync(join(root, "config"), { recursive: true });
-    writeFileSync(join(root, "config", "pricing.json"), JSON.stringify(cfg, null, 2) + "\n");
+    const payload = cfg.rateSchedule.length ? cfg : { currency: cfg.currency, usdToCny: cfg.usdToCny, rates: cfg.rates };
+    writeFileSync(join(root, "config", "pricing.json"), JSON.stringify(payload, null, 2) + "\n");
   }
   return cfg;
 }
@@ -162,12 +224,16 @@ export function defaultRateFor(model, source) {
 /**
  * 解析最终生效单价（优先级：自定义精确模型 > 自定义客户端来源 > 内置模型/来源默认表 > 通用兜底）
  */
-export function rateFor(model, source, custom = {}) {
+export function rateFor(model, source, custom = {}, dateOrOpts = "") {
   const cfg = normalizePricingConfig(custom);
+  const rawDate = typeof dateOrOpts === "string" ? dateOrOpts : dateOrOpts?.date;
+  const rates = Array.isArray(cfg.rateSchedule) && cfg.rateSchedule.length
+    ? resolveRatesForDate(cfg, rawDate || localTodayDateKey())
+    : cfg.rates;
   const m = String(model || "");
   const s = String(source || "");
-  if (m && cfg.rates[m]) return { ...cfg.rates[m], isCustom: true };
-  if (s && cfg.rates[s]) return { ...cfg.rates[s], isCustom: true };
+  if (m && rates[m]) return { ...rates[m], isCustom: true };
+  if (s && rates[s]) return { ...rates[s], isCustom: true };
   return { ...defaultRateFor(m, s), isCustom: false };
 }
 
@@ -175,9 +241,14 @@ export function rateFor(model, source, custom = {}) {
  * 汇总各来源累计用量与多币种估算费用
  * @param {Map<string, {input:number, cacheRead:number, output:number, turns?:number, model?:string}> | Record<string, any>} usageMap
  * @param {Record<string, any>} [customPricing]
+ * @param {{ date?: string }} [options] 指定账单所属日期（YYYY-MM-DD）以应用对应生效日期的单价
  */
-export function summarizeUsage(usageMap, customPricing = {}) {
-  const cfg = normalizePricingConfig(customPricing);
+export function summarizeUsage(usageMap, customPricing = {}, options = {}) {
+  const rawCfg = normalizePricingConfig(customPricing);
+  const dateKey = normalizeEffectiveDate(options?.date) || (rawCfg.rateSchedule.length ? localTodayDateKey() : "");
+  const cfg = dateKey
+    ? { ...rawCfg, rates: resolveRatesForDate(rawCfg, dateKey), rateSchedule: [] }
+    : rawCfg;
   const displayCurrency = cfg.currency;
   const symbol = currencySymbol(displayCurrency);
   const fx = cfg.usdToCny;
