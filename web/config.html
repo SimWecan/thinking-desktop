@@ -6,131 +6,135 @@
 <title>Thinking Desktop — 配置</title>
 <link rel="icon" type="image/png" href="/icon/thinking-desktop-64.png?v=261221">
 <link rel="icon" type="image/svg+xml" href="/icon/thinking-desktop.svg?v=261221">
+<script src="/ui/theme.js"></script>
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
-  body { min-height: 100vh; font-size: 13px; line-height: 1.65; }
+  body { min-height: 100vh; font-size: var(--td-text-md); line-height: 1.65; }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 44px 40px 64px; }
 
   /* ---------- 顶栏 ---------- */
   header { display: flex; align-items: center; gap: 18px; margin-bottom: 6px; }
-  header .logo { width: 40px; height: 40px; border-radius: 9px; flex: none; }
-  h1 { font-size: 20px; letter-spacing: 6px; margin: 0; font-weight: 600; }
-  h1 .thin { color: var(--dim); font-weight: 400; }
-  .lede { color: var(--dim); font-size: 12px; margin-bottom: 36px; max-width: 640px; }
+  header .logo { width: 40px; height: 40px; border-radius: var(--td-radius-md); flex: none; }
+  h1 { font-size: var(--td-text-xl); letter-spacing: 6px; margin: 0; font-weight: 600; }
+  h1 .thin { color: var(--td-text-muted); font-weight: 400; }
+  .lede { color: var(--td-text-muted); font-size: var(--td-text-sm); margin-bottom: 36px; max-width: 640px; }
 
   .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 28px; align-items: start; }
   @media (max-width: 980px) { .cols { grid-template-columns: 1fr; } }
 
   /* ---------- 壁纸效果预览 ---------- */
-  .preview { border: 1px solid var(--line); background: var(--panel); padding: 14px; }
+  .preview { border: 1px solid var(--td-border-subtle); background: var(--td-surface-default); padding: 14px; }
   .pv-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
   .pv-head .tag {
-    font-size: 10px; letter-spacing: 3px; color: var(--ink); background: var(--paper);
-    padding: 2px 8px; border-radius: 2px; cursor: pointer; user-select: none;
+    font-size: var(--td-text-2xs); letter-spacing: 3px; color: var(--td-text-inverse); background: var(--td-text-primary);
+    padding: 2px 8px; border-radius: var(--td-radius-xs); cursor: pointer; user-select: none;
   }
-  .pv-head .tag.off { background: transparent; color: var(--dim); border: 1px solid var(--line-2); }
-  .pv-head .meta { color: var(--faint); font-size: 11px; }
+  .pv-head .tag.off { background: transparent; color: var(--td-text-muted); border: 1px solid var(--td-border-strong); }
+  .pv-head .meta { color: var(--td-text-muted); font-size: var(--td-text-xs); }
   .pv-frame {
     position: relative; aspect-ratio: 16/9; overflow: hidden; background: #000;
-    border: 1px solid var(--line-2);
+    border: 1px solid var(--td-border-strong);
   }
   .pv-frame iframe {
     position: absolute; top: 0; left: 0; width: 100%; height: 100%;
     border: 0; pointer-events: none;   /* 纯展示，不抢鼠标 */
   }
   .pv-cap { display: flex; gap: 10px; margin-top: 12px; align-items: center; }
-  /* .btn 见 /ui/terafin.css（padding 微调见下） */
   .btn { padding: 6px 16px; }
-  .pv-cap .note { color: var(--faint); font-size: 11px; }
-  .pv-still {
-    margin-top: 12px; display: none; border: 1px solid var(--line);
-  }
+  .pv-cap .note { color: var(--td-text-muted); font-size: var(--td-text-xs); }
+  .pv-still { margin-top: 12px; display: none; border: 1px solid var(--td-border-subtle); }
   .pv-still.show { display: block; }
   .pv-still img { width: 100%; display: block; filter: grayscale(1) contrast(1.05); }
-  .pv-still .cap { color: var(--faint); font-size: 10px; letter-spacing: 2px; padding: 6px 10px; border-top: 1px solid var(--line); }
+  .pv-still .cap { color: var(--td-text-muted); font-size: var(--td-text-2xs); letter-spacing: 2px; padding: 6px 10px; border-top: 1px solid var(--td-border-subtle); }
 
   /* ---------- AI 客户端 ---------- */
   .agent {
-    border: 1px solid var(--line); background: var(--panel);
+    border: 1px solid var(--td-border-subtle); background: var(--td-surface-default);
     padding: 14px 16px; margin-bottom: 12px;
     display: grid; grid-template-columns: 44px 1fr auto; gap: 14px; align-items: center;
     transition: border-color .2s;
   }
-  .agent:hover { border-color: var(--line-2); }
-  .agent .ic { width: 40px; height: 40px; border-radius: 8px; background: var(--raise);
+  .agent:hover { border-color: var(--td-border-strong); }
+  .agent .ic { width: 40px; height: 40px; border-radius: var(--td-radius-sm); background: var(--td-surface-raised);
     display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
   .agent .ic img { width: 30px; height: 30px; object-fit: contain; }
   .agent.thinking .ic::after {
-    content: ""; position: absolute; inset: -1px; border-radius: 8px;
-    border: 1px solid var(--paper); animation: breathe 1.6s ease-in-out infinite;
+    content: ""; position: absolute; inset: -1px; border-radius: var(--td-radius-sm);
+    border: 1px solid var(--td-status-active); animation: breathe 1.6s ease-in-out infinite;
   }
   @keyframes breathe { 0%,100% { opacity: .15; } 50% { opacity: .9; } }
-  .agent .nm b { color: var(--paper); font-weight: 600; letter-spacing: 1px; }
-  .agent .nm small { color: var(--faint); margin-left: 10px; font-size: 10px; letter-spacing: 1px; }
-  .agent .st { color: var(--dim); font-size: 11px; margin-top: 3px; }
-  .agent .st .live { color: var(--paper); }
-  .agent .st .off { color: var(--dim); opacity: .75; font-style: italic; }
+  .agent .nm b { color: var(--td-text-primary); font-weight: 600; letter-spacing: 1px; }
+  .agent .nm small { color: var(--td-text-muted); margin-left: 10px; font-size: var(--td-text-2xs); letter-spacing: 1px; }
+  .agent .st { color: var(--td-text-muted); font-size: var(--td-text-xs); margin-top: 3px; }
+  .agent .st .live { color: var(--td-status-active); }
+  .agent .st .off { color: var(--td-status-idle); font-style: italic; }
   .chans { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; }
   .chip {
-    border: 1px solid var(--line); color: var(--dim); font-size: 10px;
-    padding: 2px 8px; border-radius: 2px; max-width: 100%;
+    border: 1px solid var(--td-border-subtle); color: var(--td-text-muted); font-size: var(--td-text-2xs);
+    padding: 2px 8px; border-radius: var(--td-radius-xs); max-width: 100%;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .chip b { color: var(--paper); font-weight: 400; }
+  .chip b { color: var(--td-text-primary); font-weight: 400; }
   .agent .ops { display: flex; align-items: center; gap: 14px; }
   .swatch {
     width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
-    border: 1px solid var(--line-2); background: var(--c, #fff);
+    border: 1px solid var(--td-border-strong); background: var(--c, #fff);
     transition: transform .15s;
   }
   .swatch:hover { transform: scale(1.15); }
-  .bind { display: flex; align-items: center; gap: 7px; color: var(--dim); font-size: 11px; cursor: pointer; }
-  input[type=checkbox] { accent-color: #fff; width: 14px; height: 14px; cursor: pointer; }
+  .bind { display: flex; align-items: center; gap: 7px; color: var(--td-text-muted); font-size: var(--td-text-xs); cursor: pointer; }
+  input[type=checkbox] { accent-color: var(--td-text-primary); width: 14px; height: 14px; cursor: pointer; }
 
   /* ---------- 界面行为 ---------- */
   .uirow {
     display: grid; grid-template-columns: 160px 220px 1fr; gap: 16px; align-items: center;
-    padding: 10px 18px; border: 1px solid var(--line); border-bottom: 0; background: var(--panel);
+    padding: 10px 18px; border: 1px solid var(--td-border-subtle); border-bottom: 0; background: var(--td-surface-default);
   }
-  .uirow:first-of-type { border-top: 1px solid var(--line); }
-  .uirow:last-of-type { border-bottom: 1px solid var(--line); }
+  .uirow:first-of-type { border-top: 1px solid var(--td-border-subtle); }
+  .uirow:last-of-type { border-bottom: 1px solid var(--td-border-subtle); }
   .uirow label { letter-spacing: 1px; }
   .uirow select, .uirow input[type=number] {
-    background: var(--raise); color: var(--paper); border: 1px solid var(--line);
-    padding: 5px 10px; font: inherit; width: 100%;
+    background: var(--td-surface-raised); color: var(--td-text-primary); border: 1px solid var(--td-border-subtle);
+    padding: 5px 10px; font: inherit; width: 100%; border-radius: var(--td-radius-xs);
   }
-  .uirow select:focus, .uirow input:focus { outline: none; border-color: var(--paper); }
-  .uirow .why { color: var(--faint); font-size: 11px; }
+  .uirow select:focus, .uirow input:focus { outline: none; border-color: var(--td-border-focus); }
+  .uirow select:focus-visible, .uirow input:focus-visible { outline: 2px solid var(--td-border-focus); outline-offset: 2px; }
+  .uirow .why { color: var(--td-text-muted); font-size: var(--td-text-xs); }
   #saveUi { margin-top: 16px; }
-  #uiMsg { margin-left: 12px; color: var(--paper); font-size: 11px; letter-spacing: 1px; }
+  #uiMsg { margin-left: 12px; color: var(--td-text-primary); font-size: var(--td-text-xs); letter-spacing: 1px; }
+  #uiMsg[data-state="success"] { color: var(--td-status-success); }
+  #uiMsg[data-state="error"] { color: var(--td-status-danger); }
 
   /* ---------- 运行 ---------- */
   .opsrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  /* .btn.ghost 见 /ui/terafin.css */
-  .opsrow .note { color: var(--faint); font-size: 11px; }
+  .opsrow .note { color: var(--td-text-muted); font-size: var(--td-text-xs); }
 
   /* ---------- 调色盘 ---------- */
-  .palette { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: none;
+  .palette { position: fixed; inset: 0; background: var(--td-surface-scrim); display: none;
     align-items: center; justify-content: center; z-index: 9; }
   .palette.show { display: flex; }
   .pal-box {
-    background: var(--ink); border: 1px solid var(--line-2); padding: 28px 30px; width: 340px;
-    box-shadow: 0 0 60px rgba(255,255,255,.06);
+    background: var(--td-surface-overlay); border: 1px solid var(--td-border-strong); padding: 28px 30px; width: 340px;
+    border-radius: var(--td-radius-md); box-shadow: var(--td-shadow-overlay);
   }
-  .pal-box h2 { margin: 0 0 6px; font-size: 13px; letter-spacing: 3px; font-weight: 600; }
-  .pal-box .who { color: var(--faint); font-size: 11px; margin-bottom: 18px; letter-spacing: 1px; }
-  .pal-grp { color: var(--faint); font-size: 10px; letter-spacing: 3px; margin: 14px 0 8px; }
+  .pal-box h2 { margin: 0 0 6px; font-size: var(--td-text-md); letter-spacing: 3px; font-weight: 600; }
+  .pal-box .who { color: var(--td-text-muted); font-size: var(--td-text-xs); margin-bottom: 18px; letter-spacing: 1px; }
+  .pal-grp { color: var(--td-text-muted); font-size: var(--td-text-2xs); letter-spacing: 3px; margin: 14px 0 8px; }
   .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; }
-  .sw { width: 100%; aspect-ratio: 1; cursor: pointer; border: 1px solid var(--line-2); border-radius: 50%; }
+  .sw { width: 100%; aspect-ratio: 1; cursor: pointer; border: 1px solid var(--td-border-strong); border-radius: 50%; }
   .sw:hover { transform: scale(1.14); }
-  .sw.sel { outline: 1px solid var(--paper); outline-offset: 3px; }
-  .custom { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--dim); margin-top: 16px; }
-  input[type=color] { width: 44px; height: 28px; border: 1px solid var(--line-2); background: none; padding: 0; cursor: pointer; }
-  #customHex { width: 90px; background: var(--raise); color: var(--paper); font: inherit; padding: 6px; border: 1px solid var(--line-2); }
-  #hexNotice { color: var(--dim); font-size: 11px; margin-top: 6px; }
+  .sw.sel { outline: 1px solid var(--td-border-focus); outline-offset: 3px; }
+  .custom { display: flex; align-items: center; gap: 10px; font-size: var(--td-text-xs); color: var(--td-text-muted); margin-top: 16px; }
+  input[type=color] { width: 44px; height: 28px; border: 1px solid var(--td-border-strong); background: none; padding: 0; cursor: pointer; }
+  #customHex { width: 90px; background: var(--td-surface-raised); color: var(--td-text-primary); font: inherit; padding: 6px; border: 1px solid var(--td-border-strong); }
+  #hexNotice { color: var(--td-status-danger); font-size: var(--td-text-xs); margin-top: 6px; }
 
-  .foot { margin-top: 48px; color: var(--faint); font-size: 11px; border-top: 1px solid var(--line); padding-top: 18px;
+  .foot { margin-top: 48px; color: var(--td-text-muted); font-size: var(--td-text-xs); border-top: 1px solid var(--td-border-subtle); padding-top: 18px;
     display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  @media (max-width: 640px) {
+    .wrap { padding: 28px 20px 44px; }
+    .uirow { grid-template-columns: 1fr; gap: 6px; }
+  }
 </style>
 </head>
 <body>
@@ -168,7 +172,11 @@
     <h2 class="sec"><span class="num">02</span>AI 客户端 · 通道与代表色</h2>
     <div id="list">加载中…</div>
 
-    <h2 class="sec"><span class="num">03</span>界面行为</h2>    <div class="uirow"><label>环带文本</label>
+    <h2 class="sec"><span class="num">03</span>界面行为</h2>
+    <div class="uirow"><label for="uiTheme">窗口主题</label>
+      <select id="uiTheme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
+      <span class="why">仅改变控制窗口；壁纸与厂商数据色保持不变</span></div>
+    <div class="uirow"><label>环带文本</label>
       <select id="uiRingText"><option value="headline">首句摘要</option><option value="full">整段原文</option></select>
       <span class="why">首句摘要更清爽；整段原文信息全但会铺满一圈</span></div>
     <div class="uirow"><label>右侧看板</label>
@@ -380,10 +388,14 @@ document.getElementById("saveUi").onclick = async () => {
   const res = await fetch("/ui", { method: "POST", body: JSON.stringify(body) });
   const msg = document.getElementById("uiMsg");
   if (res.ok) {
+    msg.dataset.state = "success";
     msg.textContent = "已保存";
-    setTimeout(() => { msg.textContent = ""; }, 2500);
+    setTimeout(() => { msg.textContent = ""; delete msg.dataset.state; }, 2500);
     await loadUi();
-  } else msg.textContent = "保存失败";
+  } else {
+    msg.dataset.state = "error";
+    msg.textContent = "保存失败";
+  }
 };
 
 fetch("/version").then((r) => r.ok ? r.text() : "").then((v) => { document.getElementById("ver").textContent = v.trim(); }).catch(() => {});

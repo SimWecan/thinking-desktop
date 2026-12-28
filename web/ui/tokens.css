@@ -1,0 +1,139 @@
+/*
+ * Thinking Desktop semantic tokens.
+ * Window chrome stays monochrome; status colors carry meaning, never branding.
+ * The same roles are used by macOS WKWebView, Windows WebView2 and Config.
+ */
+:root {
+  color-scheme: dark;
+
+  --td-surface-canvas: #000000;
+  --td-surface-default: #0b0b0d;
+  --td-surface-raised: #151518;
+  --td-surface-overlay: #111114;
+  --td-surface-inset: #06070a;
+  --td-surface-header: rgba(11, 11, 13, .88);
+  --td-surface-scrim: rgba(0, 0, 0, .72);
+
+  --td-text-primary: #ffffff;
+  --td-text-secondary: #b9b9c0;
+  --td-text-muted: #9c9ca3;
+  --td-text-disabled: #707078;
+  --td-text-inverse: #000000;
+
+  --td-border-subtle: rgba(255, 255, 255, .14);
+  --td-border-strong: rgba(255, 255, 255, .34);
+  --td-border-focus: #ffffff;
+  --td-grid-line: rgba(255, 255, 255, .025);
+
+  --td-status-active: #ffffff;
+  --td-status-idle: #9c9ca3;
+  --td-status-offline: #707078;
+  --td-status-waiting: #fcd34d;
+  --td-status-success: #6ee7b7;
+  --td-status-warning: #fcd34d;
+  --td-status-danger: #fca5a5;
+  --td-status-info: #7dd3fc;
+  --td-status-success-surface: rgba(16, 185, 129, .08);
+  --td-status-warning-surface: rgba(245, 158, 11, .12);
+  --td-status-danger-surface: rgba(239, 68, 68, .10);
+  --td-status-info-surface: rgba(56, 189, 248, .08);
+
+  --td-radius-xs: 2px;
+  --td-radius-sm: 6px;
+  --td-radius-md: 10px;
+  --td-radius-round: 999px;
+  --td-shadow-overlay: 0 24px 64px rgba(0, 0, 0, .65);
+  --td-shadow-focus: 0 0 0 2px var(--td-surface-canvas), 0 0 0 4px var(--td-border-focus);
+
+  --td-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --td-font-data: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
+  --td-text-2xs: 10px;
+  --td-text-xs: 11px;
+  --td-text-sm: 12px;
+  --td-text-md: 13px;
+  --td-text-lg: 16px;
+  --td-text-xl: 20px;
+  --td-text-2xl: 24px;
+
+  /* Legacy aliases: migrate consumers to semantic roles, not new raw colors. */
+  --ink: var(--td-surface-canvas);
+  --paper: var(--td-text-primary);
+  --panel: var(--td-surface-default);
+  --raise: var(--td-surface-raised);
+  --line: var(--td-border-subtle);
+  --line-2: var(--td-border-strong);
+  --dim: var(--td-text-muted);
+  --faint: var(--td-text-muted);
+
+  --sec-fs: var(--td-text-xs);
+  --sec-margin: 42px 0 14px;
+  --sec-gap: 14px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --td-surface-canvas: #f5f5f6;
+    --td-surface-default: #ffffff;
+    --td-surface-raised: #ececee;
+    --td-surface-overlay: #ffffff;
+    --td-surface-inset: #f0f0f2;
+    --td-surface-header: rgba(255, 255, 255, .88);
+    --td-surface-scrim: rgba(0, 0, 0, .36);
+    --td-text-primary: #111114;
+    --td-text-secondary: #3f3f46;
+    --td-text-muted: #5d5d66;
+    --td-text-disabled: #8a8a91;
+    --td-text-inverse: #ffffff;
+    --td-border-subtle: rgba(0, 0, 0, .16);
+    --td-border-strong: rgba(0, 0, 0, .38);
+    --td-border-focus: #111114;
+    --td-grid-line: rgba(0, 0, 0, .035);
+    --td-status-active: #111114;
+    --td-status-idle: #5d5d66;
+    --td-status-offline: #71717a;
+    --td-status-waiting: #854d0e;
+    --td-status-success: #047857;
+    --td-status-warning: #92400e;
+    --td-status-danger: #b91c1c;
+    --td-status-info: #0369a1;
+    --td-status-success-surface: rgba(5, 150, 105, .09);
+    --td-status-warning-surface: rgba(217, 119, 6, .10);
+    --td-status-danger-surface: rgba(220, 38, 38, .08);
+    --td-status-info-surface: rgba(2, 132, 199, .09);
+    --td-shadow-overlay: 0 24px 64px rgba(0, 0, 0, .20);
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --td-surface-canvas: #f5f5f6;
+  --td-surface-default: #ffffff;
+  --td-surface-raised: #ececee;
+  --td-surface-overlay: #ffffff;
+  --td-surface-inset: #f0f0f2;
+  --td-surface-header: rgba(255, 255, 255, .88);
+  --td-surface-scrim: rgba(0, 0, 0, .36);
+  --td-text-primary: #111114;
+  --td-text-secondary: #3f3f46;
+  --td-text-muted: #5d5d66;
+  --td-text-disabled: #8a8a91;
+  --td-text-inverse: #ffffff;
+  --td-border-subtle: rgba(0, 0, 0, .16);
+  --td-border-strong: rgba(0, 0, 0, .38);
+  --td-border-focus: #111114;
+  --td-grid-line: rgba(0, 0, 0, .035);
+  --td-status-active: #111114;
+  --td-status-idle: #5d5d66;
+  --td-status-offline: #71717a;
+  --td-status-waiting: #854d0e;
+  --td-status-success: #047857;
+  --td-status-warning: #92400e;
+  --td-status-danger: #b91c1c;
+  --td-status-info: #0369a1;
+  --td-status-success-surface: rgba(5, 150, 105, .09);
+  --td-status-warning-surface: rgba(217, 119, 6, .10);
+  --td-status-danger-surface: rgba(220, 38, 38, .08);
+  --td-status-info-surface: rgba(2, 132, 199, .09);
+  --td-shadow-overlay: 0 24px 64px rgba(0, 0, 0, .20);
+}

@@ -3,6 +3,18 @@
  */
 "use strict";
 
+/* Console theme bootstrap: Config writes the same localStorage preference. */
+(function initializeTheme() {
+  const key = "td.ui.theme";
+  function apply(value) {
+    const preference = value === "light" || value === "dark" ? value : "system";
+    if (preference === "system") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.dataset.theme = preference;
+  }
+  try { apply(localStorage.getItem(key)); } catch { apply("system"); }
+  window.addEventListener("storage", (event) => { if (event.key === key) apply(event.newValue); });
+})();
+
 let activeTab = "overview";
 function switchTab(name) {
   activeTab = name;
@@ -1463,7 +1475,7 @@ async function savePricingConfig(reset = false) {
     pricingDraftRates = {};
     renderPricingPanel();
     if (msg) {
-      msg.style.color = "#6ee7b7";
+      msg.style.color = "var(--td-status-success)";
       msg.textContent = reset ? t("pricingResetDone") : t("pricingSaved", { sym: d.currencySymbol || "$" });
       setTimeout(() => { if (msg) { msg.style.color = ""; msg.textContent = t("pricingNote"); } }, 3800);
     }
@@ -1471,7 +1483,7 @@ async function savePricingConfig(reset = false) {
     pollUsage(true);
   } catch (e) {
     if (msg) {
-      msg.style.color = "#fca5a5";
+      msg.style.color = "var(--td-status-danger)";
       msg.textContent = t("pricingFailed", { e: e.message });
     }
   } finally {
