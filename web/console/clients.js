@@ -256,6 +256,21 @@ function acceptIconFile(agent, file, row) {
   return true;
 }
 
+function iconInitials(a) {
+  const raw = String(a?.short || a?.name || a?.source || "").trim();
+  if (!raw) return "?";
+  const allWords = raw.match(/[A-Za-z0-9]+/g) || [];
+  const words = allWords.length > 1 && /^(I|II|III|IV|V)$/i.test(allWords.at(-1)) ? allWords.slice(0, -1) : allWords;
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  if (words.length === 1 && words[0].length >= 2) return words[0].slice(0, 2).toUpperCase();
+  // 非拉丁或纯符号名称：按字素簇切分，绝不把 emoji/ZWJ 序列截成半个代理对（"�"）。
+  const segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("zh", { granularity: "grapheme" }) : null;
+  const clusters = segmenter ? Array.from(segmenter.segment(raw), (s) => s.segment) : Array.from(raw);
+  const firstLetter = clusters.find((g) => /[\p{L}\p{N}]/u.test(g));
+  return firstLetter || clusters[0] || "?";
+}
+
 function bindRow(a) {
   const row = document.createElement("article");
   row.className = "bind-row client-card";
@@ -282,7 +297,20 @@ function bindRow(a) {
       `</div><div class="client-row-status" role="status" aria-live="polite"></div>` +
     `</details>`;
 
-  TDIcon.apply(row.querySelector(".icon-prev img"), a.iconCrop);
+  const iconImg = row.querySelector(".icon-prev img");
+  const iconWrap = row.querySelector(".client-icon");
+  const syncIconFallback = () => {
+    if (!iconImg || !iconWrap) return;
+    const broken = iconImg.complete && iconImg.naturalWidth === 0;
+    iconWrap.classList.toggle("no-icon", broken);
+    iconWrap.dataset.fallback = iconInitials(a);
+  };
+  if (iconImg) {
+    iconImg.onerror = syncIconFallback;
+    iconImg.onload = syncIconFallback;
+  }
+  TDIcon.apply(iconImg, a.iconCrop);
+  syncIconFallback();
   const path = row.querySelector("input[type=text]");
   path.onchange = () => runClientAction(row, async () => {
     await agentsPost({ source: a.source, path: path.value.trim() });

@@ -114,9 +114,34 @@ addEventListener("error", (e) => {
   fetch("/debug", { method: "POST", body: JSON.stringify({ client: "tray", pageError: String(e.message || e.error), src: (e.filename || "") + ":" + e.lineno }) }).catch(() => {});
 });
 
+let pollRunning = false, pollAgain = false, pollForceAgain = false;
 async function poll(force = false) {
   // 托盘被宿主隐藏（非 Finder 前台 / 窗口不可见）时降频跳过，恢复可见立即刷新
   if (!force && document.hidden && pollN > 0 && pollN % 6 !== 0) { pollN++; return; }
+  // 单飞：慢请求期间只记一次尾随补跑，避免并发请求互相作废或成倍占用端口。
+  if (pollRunning) {
+    pollAgain = true;
+    pollForceAgain = pollForceAgain || force;
+    return;
+  }
+  pollRunning = true;
+  let nextForce = force, rounds = 0;
+  try {
+    do {
+      pollAgain = false;
+      const runForce = nextForce || pollForceAgain;
+      nextForce = false;
+      pollForceAgain = false;
+      await pollOnce(runForce);
+      rounds++;
+    } while (pollAgain && rounds < 4);
+  } finally {
+    pollRunning = false;
+    if (pollAgain) setTimeout(() => { poll(false); }, 80);
+  }
+}
+
+async function pollOnce(force = false) {
   const id = ++pollId;
   try {
     const s = await (await fetch("/agents", { cache: "no-store" })).json();
@@ -161,9 +186,54 @@ async function poll(force = false) {
     fetch("/debug", { method: "POST", body: JSON.stringify({ client: "tray", pageError: String((e && e.stack) || e) }) }).catch(() => {});
   }
 }
+// Leading + trailing 窗口合并：首个外观事件立即生效，密集窗口内合并，窗口末补跑一次确保最终一致。
+function createWindowCoalescer(run, options = {}) {
+  const windowMs = options.windowMs ?? 120;
+  const nowFn = options.nowFn || (() => Date.now());
+  const setTimerFn = options.setTimerFn || ((fn, ms) => setTimeout(fn, ms));
+  const clearTimerFn = options.clearTimerFn || ((id) => clearTimeout(id));
+  let timer = null, pending = false, lastRunAt = -Infinity;
+
+  const fireFromTimer = () => {
+    timer = null;
+    if (!pending) return;
+    pending = false;
+    lastRunAt = nowFn();
+    run();
+  };
+  const arm = (delay) => {
+    if (timer !== null) clearTimerFn(timer);
+    timer = setTimerFn(fireFromTimer, Math.max(0, delay));
+  };
+  const trigger = () => {
+    pending = true;
+    const elapsed = nowFn() - lastRunAt;
+    if (timer === null && elapsed >= windowMs) {
+      pending = false;
+      lastRunAt = nowFn();
+      run();
+      arm(windowMs);
+    } else if (timer === null) {
+      arm(windowMs - elapsed);
+    }
+  };
+  trigger.flush = () => {
+    if (!pending) return;
+    if (timer !== null) { clearTimerFn(timer); timer = null; }
+    fireFromTimer();
+  };
+  trigger.cancel = () => {
+    if (timer !== null) clearTimerFn(timer);
+    timer = null;
+    pending = false;
+  };
+  return trigger;
+}
+
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(true); });
 // 控制台与托盘可以位于不同宿主进程，导入后由服务通知立即刷新，保留轮询兜底。
 TDRuntime.subscribe("/stream");
-TDRuntime.subscribe("/agents/changes", (event) => { if (event.type === "appearance") poll(true); });
+const scheduleAppearancePoll = createWindowCoalescer(() => { poll(true); }, { windowMs: 120 });
+TDRuntime.subscribe("/agents/changes", (event) => { if (event && event.type === "appearance") scheduleAppearancePoll(); });
 poll(true);
 setInterval(() => poll(false), 1500);

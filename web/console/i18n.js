@@ -152,7 +152,7 @@ const I18N = {
     cropInvalid: "无法读取图片，请重新选择 PNG、GIF、WebP 或 JPEG 文件。",
     fsTitle: "选择 AI 客户端文件夹", fsShowHidden: "显示隐藏目录（如 .dsh / .claude）", up: "上一级", pickFolder: "选择此文件夹",
     svcDownTitle: "服务未运行", svcDownBody: "等待 Thinking Desktop 服务恢复后自动重连…",
-    justNow: "刚刚", secAgo: "{n}s 前", minAgo: "{n}m 前", hourAgo: "{n}h 前",
+    justNow: "刚刚", secAgo: "{n}s 前", minAgo: "{n}m 前", hourAgo: "{n}h 前", dayAgo: "{n} 天前",
     stTurn: "回合进行中", stTool: "工具执行中", stWork: "工作中", stIdle: "空闲",
     restartingWallpaper: "正在重启壁纸…", restartingServer: "正在重启服务…", restartingAll: "正在全部重启…",
     restartSent: "重启指令已发出，等待服务恢复…", restartFailed: "重启失败：{e}", restarted: "服务已重启完成",
@@ -336,7 +336,7 @@ const I18N = {
     cropInvalid: "Cannot read this image. Choose a PNG, GIF, WebP or JPEG file.",
     fsTitle: "Choose AI client folder", fsShowHidden: "Show hidden folders (e.g. .dsh / .claude)", up: "Up", pickFolder: "Use this folder",
     svcDownTitle: "Service not running", svcDownBody: "Reconnecting automatically when the Thinking Desktop service is back…",
-    justNow: "just now", secAgo: "{n}s ago", minAgo: "{n}m ago", hourAgo: "{n}h ago",
+    justNow: "just now", secAgo: "{n}s ago", minAgo: "{n}m ago", hourAgo: "{n}h ago", dayAgo: "{n}d ago",
     stTurn: "Turn running", stTool: "Tool running", stWork: "Working", stIdle: "Idle",
     restartingWallpaper: "Restarting wallpaper…", restartingServer: "Restarting service…", restartingAll: "Restarting everything…",
     restartSent: "Restart requested; waiting for the service…", restartFailed: "Restart failed: {e}", restarted: "Service restarted",
@@ -398,8 +398,9 @@ let logEmpty = false;
 let svcState = "connecting";
 
 function fmtUptime(ms) {
-  const s = Math.floor(ms / 1000);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d) return LANG === "en" ? `${d}d ${h}h` : `${d} 天 ${h} 小时`;
   return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
 }
 
@@ -408,7 +409,8 @@ function fmtAgo(ms) {
   if (ms < 1000) return t("justNow");
   if (ms < 60_000) return t("secAgo", { n: Math.round(ms / 1000) });
   if (ms < 3_600_000) return t("minAgo", { n: Math.round(ms / 60_000) });
-  return t("hourAgo", { n: Math.round(ms / 3_600_000) });
+  if (ms < 86_400_000) return t("hourAgo", { n: Math.round(ms / 3_600_000) });
+  return t("dayAgo", { n: Math.round(ms / 86_400_000) });
 }
 
 function applyLang() {

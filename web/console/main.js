@@ -268,7 +268,10 @@ function renderChannelTable(connectors) {
   }
 }
 
+let pollInFlight = false;
 async function poll() {
+  if (pollInFlight) return;
+  pollInFlight = true;
   try {
     const [h, v, st] = await Promise.all([
       fetch("/health", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
@@ -320,11 +323,15 @@ async function poll() {
     connectionHealthState = "down";
     lastHealthCheckAt = Date.now();
     renderConnectionHealth();
+  } finally {
+    pollInFlight = false;
   }
 }
 
-let lastLogKey = "";
+let lastLogKey = "", logsInFlight = false;
 async function pollLogs() {
+  if (logsInFlight) return;
+  logsInFlight = true;
   try {
     const r = await fetch("/logs?lines=200", { cache: "no-store" });
     if (!r.ok) return;
@@ -337,7 +344,7 @@ async function pollLogs() {
       $("logSz").textContent = d.sizeKb + " KB";
       if ($("follow").checked) $("log").scrollTop = $("log").scrollHeight;
     }
-  } catch {}
+  } catch {} finally { logsInFlight = false; }
 }
 
 async function restart(target, btn) {
@@ -516,9 +523,12 @@ function fmtTok(n) {
 function fmtMoney(n, sym = "$") {
   const s = sym || "$";
   const v = Number(n) || 0;
-  if (v === 0) return `${s}0.00`;
-  if (v < 0.01) return `<${s}0.01`;
-  return `${s}${v.toFixed(2)}`;
+  const sign = v < 0 ? "-" : "";
+  const abs = Math.abs(v);
+  if (abs === 0) return `${s}0.00`;
+  if (abs < 0.01) return sign ? `-${s}0.01` : `<${s}0.01`;
+  const body = abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${sign}${s}${body}`;
 }
 
 function costOf(obj) {
@@ -555,11 +565,40 @@ function usageMetaForSource(source) {
   return FALLBACK[source] || { name: source, color: "#93c5fd" };
 }
 
+function innerFocusToken(element) {
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  if (!active || !element?.contains?.(active) || !active.getAttribute || !element.querySelectorAll) return null;
+  const attr = ["data-date", "data-source", "data-period", "data-act", "data-focus", "id"]
+    .find((name) => active.getAttribute(name) != null);
+  const tag = String(active.tagName || "").toLowerCase();
+  if (!tag) return null;
+  const value = attr ? active.getAttribute(attr) : null;
+  const matches = (node) => !attr || node.getAttribute(attr) === value;
+  const pool = Array.from(element.querySelectorAll(tag)).filter(matches);
+  const nth = pool.indexOf(active);
+  return { tag, attr, value, nth: nth >= 0 ? nth : 0 };
+}
+
+function restoreInnerFocus(element, token) {
+  if (!token || !element?.querySelectorAll) return;
+  const current = typeof document !== "undefined" ? document.activeElement : null;
+  // 仅当原焦点节点被移除（焦点落回 body / 容器）时恢复，不覆盖 onUpdate 或用户设置的新焦点。
+  if (current && current !== document.body && current !== element && current.isConnected) return;
+  const all = Array.from(element.querySelectorAll(token.tag));
+  const list = token.attr ? all.filter((node) => node.getAttribute(token.attr) === token.value) : all;
+  const target = list[token.nth] || list[0];
+  if (target && !target.disabled) {
+    try { target.focus({ preventScroll: true }); } catch {}
+  }
+}
+
 function setMarkupIfChanged(element, key, html, onUpdate) {
   if (!element || element.dataset.renderKey === key) return false;
+  const focusToken = innerFocusToken(element);
   element.dataset.renderKey = key;
   element.innerHTML = html;
   onUpdate?.();
+  restoreInnerFocus(element, focusToken);
   return true;
 }
 function setNodeText(node, value) {
@@ -610,8 +649,8 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
     <div class="u-row">
       <div class="u-row-top">
         <span class="u-dot" style="background:${meta.color}"></span>
-        <span class="u-name">${escHtml(meta.name)}</span>
-        ${r.model ? `<span class="u-model">${escHtml(r.model === "codex-multiple" ? t("uCodexMultiple") : r.model)}</span>` : ""}
+        <span class="u-name" title="${escHtml(meta.name)}">${escHtml(meta.name)}</span>
+        ${r.model ? `<span class="u-model" title="${escHtml(r.model === "codex-multiple" ? t("uCodexMultiple") : r.model)}">${escHtml(r.model === "codex-multiple" ? t("uCodexMultiple") : r.model)}</span>` : ""}
         <span class="u-tag ${methodCls(m)}">${escHtml(methodLabel(m))}</span>
         <span class="u-right">
           <span class="u-total">${escHtml(fmtTok(r.total))}</span>
@@ -1489,6 +1528,14 @@ function renderPricingPanel() {
     return;
   }
 
+  const activeInput = typeof document !== "undefined" ? document.activeElement : null;
+  const activeRow = activeInput?.closest?.("#pricingRows .p-row");
+  const focusSpec = activeRow && wrap.contains?.(activeInput) ? {
+    source: activeRow.dataset.source,
+    cls: ["p-cur", "p-in", "p-cache", "p-out"].find((cls) => activeInput.classList?.contains(cls)) || "",
+    start: typeof activeInput.selectionStart === "number" ? activeInput.selectionStart : null,
+    end: typeof activeInput.selectionEnd === "number" ? activeInput.selectionEnd : null,
+  } : null;
   wrap.innerHTML = "";
   for (const c of clients) {
     const draft = pricingDraftRates[c.source];
@@ -1523,9 +1570,9 @@ function renderPricingPanel() {
         <option value="USD"${rowCur === "USD" ? " selected" : ""}>$ USD</option>
         <option value="CNY"${rowCur === "CNY" ? " selected" : ""}>¥ CNY</option>
       </select>
-      <input class="p-in" type="number" min="0" max="100000" step="0.01" value="${escHtml(inVal)}">
-      <input class="p-cache" type="number" min="0" max="100000" step="0.01" value="${escHtml(cacheVal)}">
-      <input class="p-out" type="number" min="0" max="100000" step="0.01" value="${escHtml(outVal)}">
+      <input class="p-in" type="number" min="0" max="100000" step="0.01" value="${escHtml(inVal)}" aria-label="${escHtml(t("pColIn"))}" title="${escHtml(t("pColIn"))}">
+      <input class="p-cache" type="number" min="0" max="100000" step="0.01" value="${escHtml(cacheVal)}" aria-label="${escHtml(t("pColCache"))}" title="${escHtml(t("pColCache"))}">
+      <input class="p-out" type="number" min="0" max="100000" step="0.01" value="${escHtml(outVal)}" aria-label="${escHtml(t("pColOut"))}" title="${escHtml(t("pColOut"))}">
     `;
     const markDirty = () => {
       row.dataset.dirty = "1";
@@ -1538,6 +1585,16 @@ function renderPricingPanel() {
     row.querySelector(".p-out")?.addEventListener("input", markDirty);
     wrap.appendChild(row);
   }
+  if (focusSpec?.source && focusSpec.cls) {
+    const row = Array.from(wrap.children).find((el) => el.dataset?.source === focusSpec.source);
+    const target = row?.querySelector?.("." + focusSpec.cls);
+    if (target) {
+      try {
+        target.focus({ preventScroll: true });
+        if (focusSpec.start != null && target.setSelectionRange) target.setSelectionRange(focusSpec.start, focusSpec.end);
+      } catch {}
+    }
+  }
 }
 
 async function loadPricingConfig({ preserveDrafts = false } = {}) {
@@ -1549,7 +1606,7 @@ async function loadPricingConfig({ preserveDrafts = false } = {}) {
     pricingDraftCur = pricingCache.currency === "CNY" ? "CNY" : "USD";
     pricingDraftFx = Number(pricingCache.usdToCny) || 7.25;
     if (!preserveDrafts) pricingDraftRates = {};
-    if ($("pricingFx")) $("pricingFx").value = String(pricingDraftFx);
+    if ($("pricingFx") && document.activeElement !== $("pricingFx")) $("pricingFx").value = String(pricingDraftFx);
     renderPricingPanel();
   } catch {}
 }
