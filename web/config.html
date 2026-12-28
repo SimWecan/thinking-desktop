@@ -9,220 +9,221 @@
 <script src="/ui/theme.js"></script>
 <link rel="stylesheet" href="/ui/terafin.css">
 <style>
-  body { min-height: 100vh; font-size: var(--td-text-md); line-height: 1.65; }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 44px 40px 64px; }
+  body { min-height: 100vh; font-size: var(--td-text-md); line-height: 1.55; }
+  button, input, select { font-family: inherit; }
+  button { touch-action: manipulation; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 32px 48px; }
 
-  /* ---------- 顶栏 ---------- */
-  header { display: flex; align-items: center; gap: 18px; margin-bottom: 6px; }
-  header .logo { width: 40px; height: 40px; border-radius: var(--td-radius-md); flex: none; }
-  h1 { font-size: var(--td-text-xl); letter-spacing: 6px; margin: 0; font-weight: 600; }
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  header .logo { width: 38px; height: 38px; border-radius: var(--td-radius-md); flex: none; }
+  h1 { font-size: var(--td-text-xl); letter-spacing: 5px; margin: 0; font-weight: 600; }
   h1 .thin { color: var(--td-text-muted); font-weight: 400; }
-  .lede { color: var(--td-text-muted); font-size: var(--td-text-sm); margin-bottom: 36px; max-width: 640px; }
+  .ver { order: 3; }
+  .lede { color: var(--td-text-muted); font-size: var(--td-text-sm); margin: 12px 0 22px; max-width: 720px; }
 
-  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 28px; align-items: start; }
-  @media (max-width: 980px) { .cols { grid-template-columns: 1fr; } }
+  /* 高频动作固定在顶部：真实壁纸、预览与窗口主题，不让维护操作抢占首屏。 */
+  .quick {
+    display: grid; grid-template-columns: auto auto minmax(190px, 1fr); gap: 10px; align-items: center;
+    padding: 12px; margin-bottom: 28px; border: 1px solid var(--td-border-subtle);
+    border-radius: var(--td-radius-md); background: var(--td-surface-default);
+  }
+  .quick .td-switch { justify-content: flex-start; }
+  .quick .state { color: var(--td-text-muted); margin-left: 4px; font-size: var(--td-text-2xs); }
+  .theme { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--td-text-muted); font-size: var(--td-text-xs); }
+  select, input[type="number"], input[type="text"] {
+    min-height: 40px; background: var(--td-surface-raised); color: var(--td-text-primary);
+    border: 1px solid var(--td-border-subtle); padding: 7px 10px; border-radius: var(--td-radius-xs); font: inherit;
+  }
+  select:focus, input:focus { border-color: var(--td-border-focus); }
+  #notice { min-height: 20px; margin: -16px 0 16px; color: var(--td-text-muted); font-size: var(--td-text-xs); }
+  #notice[data-state="success"] { color: var(--td-status-success); }
+  #notice[data-state="error"] { color: var(--td-status-danger); }
 
-  /* ---------- 壁纸效果预览 ---------- */
-  .preview { border: 1px solid var(--td-border-subtle); background: var(--td-surface-default); padding: 14px; }
-  .pv-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-  .pv-head .tag {
-    font-size: var(--td-text-2xs); letter-spacing: 3px; color: var(--td-text-inverse); background: var(--td-text-primary);
-    padding: 2px 8px; border-radius: var(--td-radius-xs); cursor: pointer; user-select: none;
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start; }
+  h2.sec { --sec-margin: 0 0 12px; }
+  .right-col > h2.sec:not(:first-child) { margin-top: 24px; }
+
+  /* 壁纸预览仅展示，不拦截壁纸自身交互。 */
+  .preview { border: 1px solid var(--td-border-subtle); background: var(--td-surface-default); padding: 12px; border-radius: var(--td-radius-md); }
+  .pv-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .pv-head .meta { color: var(--td-text-muted); font-size: var(--td-text-xs); text-align: right; }
+  .pv-frame { position: relative; aspect-ratio: 16/9; overflow: hidden; background: #000; border: 1px solid var(--td-border-strong); }
+  .pv-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+  .pv-frame[data-off="1"]::after {
+    content: "预览已暂停"; position: absolute; inset: 0; display: grid; place-items: center;
+    color: #9c9ca3; background: #06070a; font-size: var(--td-text-xs); letter-spacing: 2px;
   }
-  .pv-head .tag.off { background: transparent; color: var(--td-text-muted); border: 1px solid var(--td-border-strong); }
-  .pv-head .meta { color: var(--td-text-muted); font-size: var(--td-text-xs); }
-  .pv-frame {
-    position: relative; aspect-ratio: 16/9; overflow: hidden; background: #000;
-    border: 1px solid var(--td-border-strong);
-  }
-  .pv-frame iframe {
-    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-    border: 0; pointer-events: none;   /* 纯展示，不抢鼠标 */
-  }
+  .pv-frame[data-wall-off="1"]::after { content: "桌面壁纸已关闭"; }
   .pv-cap { display: flex; gap: 10px; margin-top: 12px; align-items: center; }
-  .btn { padding: 6px 16px; }
-  .pv-cap .note { color: var(--td-text-muted); font-size: var(--td-text-xs); }
+  .pv-cap .note, .opsrow .note { color: var(--td-text-muted); font-size: var(--td-text-xs); }
+  .btn { min-height: 40px; padding: 8px 15px; }
   .pv-still { margin-top: 12px; display: none; border: 1px solid var(--td-border-subtle); }
   .pv-still.show { display: block; }
   .pv-still img { width: 100%; display: block; filter: grayscale(1) contrast(1.05); }
   .pv-still .cap { color: var(--td-text-muted); font-size: var(--td-text-2xs); letter-spacing: 2px; padding: 6px 10px; border-top: 1px solid var(--td-border-subtle); }
 
-  /* ---------- AI 客户端 ---------- */
+  /* 客户端首层只保留识别、状态、代表色和绑定；诊断与正文授权进入详情。 */
+  .list-tools { min-height: 26px; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; color: var(--td-text-muted); font-size: var(--td-text-xs); }
+  .list-tools [hidden] { display: none; }
+  #retryList { min-height: 30px; padding: 3px 10px; }
   .agent {
     border: 1px solid var(--td-border-subtle); background: var(--td-surface-default);
-    padding: 14px 16px; margin-bottom: 12px;
-    display: grid; grid-template-columns: 44px 1fr auto; gap: 14px; align-items: center;
-    transition: border-color .2s;
+    border-radius: var(--td-radius-md); padding: 12px; margin-bottom: 10px;
+    display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: start;
+    transition: border-color .18s;
   }
-  .agent:hover { border-color: var(--td-border-strong); }
-  .agent .ic { width: 40px; height: 40px; border-radius: var(--td-radius-sm); background: var(--td-surface-raised);
-    display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+  .agent:hover, .agent:focus-within { border-color: var(--td-border-strong); }
+  .agent[aria-busy="true"] { opacity: .65; }
+  .agent .ic { width: 40px; height: 40px; border-radius: var(--td-radius-sm); background: var(--td-surface-raised); display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
   .agent .ic img { width: 30px; height: 30px; object-fit: contain; }
-  .agent.thinking .ic::after {
-    content: ""; position: absolute; inset: -1px; border-radius: var(--td-radius-sm);
-    border: 1px solid var(--td-status-active); animation: breathe 1.6s ease-in-out infinite;
-  }
+  .agent.thinking .ic::after { content: ""; position: absolute; inset: 0; border-radius: var(--td-radius-sm); border: 1px solid var(--td-status-active); animation: breathe 1.6s ease-in-out infinite; }
   @keyframes breathe { 0%,100% { opacity: .15; } 50% { opacity: .9; } }
-  .agent .nm b { color: var(--td-text-primary); font-weight: 600; letter-spacing: 1px; }
-  .agent .nm small { color: var(--td-text-muted); margin-left: 10px; font-size: var(--td-text-2xs); letter-spacing: 1px; }
-  .agent .st { color: var(--td-text-muted); font-size: var(--td-text-xs); margin-top: 3px; }
-  .agent .st .live { color: var(--td-status-active); }
-  .agent .st .off { color: var(--td-status-idle); font-style: italic; }
-  .chans { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip {
-    border: 1px solid var(--td-border-subtle); color: var(--td-text-muted); font-size: var(--td-text-2xs);
-    padding: 2px 8px; border-radius: var(--td-radius-xs); max-width: 100%;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
+  .nm { min-height: 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+  .nm b { color: var(--td-text-primary); font-weight: 600; letter-spacing: 1px; }
+  .agent .ops { display: flex; align-items: center; gap: 8px; }
+  .agent .ops .td-switch { width: 76px; justify-content: space-between; padding-inline: 9px; }
+  .swatch { width: 40px; height: 40px; border-radius: 50%; cursor: pointer; border: 1px solid var(--td-border-strong); background: var(--c, #fff); transition: transform .15s; }
+  .swatch:hover { transform: scale(1.08); }
+  .agent-details { margin-top: 6px; border: 0; background: transparent; }
+  .agent-details > summary { min-height: 32px; padding: 4px 0; }
+  .agent-details .details-body { padding: 8px 0 2px; }
+  .meta-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin: 0 0 10px; font-size: var(--td-text-2xs); }
+  .meta-grid dt { color: var(--td-text-muted); }
+  .meta-grid dd { margin: 0; color: var(--td-text-secondary); overflow-wrap: anywhere; }
+  .chans { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { border: 1px solid var(--td-border-subtle); color: var(--td-text-muted); font-size: var(--td-text-2xs); padding: 2px 7px; border-radius: var(--td-radius-xs); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chip b { color: var(--td-text-primary); font-weight: 400; }
-  .agent .ops { display: flex; align-items: center; gap: 14px; }
-  .swatch {
-    width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
-    border: 1px solid var(--td-border-strong); background: var(--c, #fff);
-    transition: transform .15s;
-  }
-  .swatch:hover { transform: scale(1.15); }
-  .bind { display: flex; align-items: center; gap: 7px; color: var(--td-text-muted); font-size: var(--td-text-xs); cursor: pointer; }
-  input[type=checkbox] { accent-color: var(--td-text-primary); width: 14px; height: 14px; cursor: pointer; }
+  .consent { min-height: 40px; display: flex; align-items: flex-start; gap: 9px; color: var(--td-text-secondary); font-size: var(--td-text-xs); cursor: pointer; }
+  .consent small { display: block; color: var(--td-text-muted); margin-top: 2px; }
+  input[type="checkbox"] { accent-color: var(--td-text-primary); width: 18px; height: 18px; flex: none; margin: 1px 0 0; cursor: pointer; }
+  .empty { padding: 24px 16px; border: 1px dashed var(--td-border-subtle); color: var(--td-text-muted); text-align: center; font-size: var(--td-text-xs); }
 
-  /* ---------- 界面行为 ---------- */
-  .uirow {
-    display: grid; grid-template-columns: 160px 220px 1fr; gap: 16px; align-items: center;
-    padding: 10px 18px; border: 1px solid var(--td-border-subtle); border-bottom: 0; background: var(--td-surface-default);
-  }
-  .uirow:first-of-type { border-top: 1px solid var(--td-border-subtle); }
-  .uirow:last-of-type { border-bottom: 1px solid var(--td-border-subtle); }
-  .uirow label { letter-spacing: 1px; }
-  .uirow select, .uirow input[type=number] {
-    background: var(--td-surface-raised); color: var(--td-text-primary); border: 1px solid var(--td-border-subtle);
-    padding: 5px 10px; font: inherit; width: 100%; border-radius: var(--td-radius-xs);
-  }
-  .uirow select:focus, .uirow input:focus { outline: none; border-color: var(--td-border-focus); }
-  .uirow select:focus-visible, .uirow input:focus-visible { outline: 2px solid var(--td-border-focus); outline-offset: 2px; }
-  .uirow .why { color: var(--td-text-muted); font-size: var(--td-text-xs); }
-  #saveUi { margin-top: 16px; }
-  #uiMsg { margin-left: 12px; color: var(--td-text-primary); font-size: var(--td-text-xs); letter-spacing: 1px; }
+  .behavior, .runtime { margin-top: 12px; }
+  .behavior > summary, .runtime > summary { justify-content: space-between; }
+  .behavior > summary span, .runtime > summary span { margin-left: auto; color: var(--td-text-muted); font-size: var(--td-text-2xs); }
+  .behavior-body, .runtime-body { padding: 4px 14px 14px; border-top: 1px solid var(--td-border-subtle); }
+  .uirow { display: grid; grid-template-columns: minmax(110px, .8fr) minmax(140px, 1fr); gap: 8px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--td-border-subtle); }
+  .uirow .why { grid-column: 2; color: var(--td-text-muted); font-size: var(--td-text-2xs); }
+  .save-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+  #uiMsg { color: var(--td-text-muted); font-size: var(--td-text-xs); }
   #uiMsg[data-state="success"] { color: var(--td-status-success); }
   #uiMsg[data-state="error"] { color: var(--td-status-danger); }
+  .opsrow { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding-top: 12px; }
+  .opsrow .note { flex-basis: 100%; }
 
-  /* ---------- 运行 ---------- */
-  .opsrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .opsrow .note { color: var(--td-text-muted); font-size: var(--td-text-xs); }
-
-  /* ---------- 调色盘 ---------- */
-  .palette { position: fixed; inset: 0; background: var(--td-surface-scrim); display: none;
-    align-items: center; justify-content: center; z-index: 9; }
-  .palette.show { display: flex; }
-  .pal-box {
-    background: var(--td-surface-overlay); border: 1px solid var(--td-border-strong); padding: 28px 30px; width: 340px;
-    border-radius: var(--td-radius-md); box-shadow: var(--td-shadow-overlay);
-  }
-  .pal-box h2 { margin: 0 0 6px; font-size: var(--td-text-md); letter-spacing: 3px; font-weight: 600; }
-  .pal-box .who { color: var(--td-text-muted); font-size: var(--td-text-xs); margin-bottom: 18px; letter-spacing: 1px; }
+  /* 原生 dialog 提供焦点约束、Escape 和焦点恢复。 */
+  .palette { padding: 0; border: 0; background: transparent; color: var(--td-text-primary); max-width: calc(100vw - 32px); }
+  .palette::backdrop { background: var(--td-surface-scrim); }
+  .pal-box { background: var(--td-surface-overlay); border: 1px solid var(--td-border-strong); padding: 24px; width: min(360px, calc(100vw - 32px)); border-radius: var(--td-radius-md); box-shadow: var(--td-shadow-overlay); }
+  .pal-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+  .pal-box h2 { margin: 0 0 4px; font-size: var(--td-text-md); letter-spacing: 3px; font-weight: 600; }
+  .pal-box .who { color: var(--td-text-muted); font-size: var(--td-text-xs); margin-bottom: 12px; }
+  #palClose { min-height: 36px; padding: 4px 10px; letter-spacing: 0; }
   .pal-grp { color: var(--td-text-muted); font-size: var(--td-text-2xs); letter-spacing: 3px; margin: 14px 0 8px; }
   .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; }
   .sw { width: 100%; aspect-ratio: 1; cursor: pointer; border: 1px solid var(--td-border-strong); border-radius: 50%; }
-  .sw:hover { transform: scale(1.14); }
-  .sw.sel { outline: 1px solid var(--td-border-focus); outline-offset: 3px; }
-  .custom { display: flex; align-items: center; gap: 10px; font-size: var(--td-text-xs); color: var(--td-text-muted); margin-top: 16px; }
-  input[type=color] { width: 44px; height: 28px; border: 1px solid var(--td-border-strong); background: none; padding: 0; cursor: pointer; }
-  #customHex { width: 90px; background: var(--td-surface-raised); color: var(--td-text-primary); font: inherit; padding: 6px; border: 1px solid var(--td-border-strong); }
+  .sw:hover { transform: scale(1.1); }
+  .sw[aria-pressed="true"] { outline: 2px solid var(--td-border-focus); outline-offset: 3px; }
+  .custom { display: flex; align-items: center; gap: 9px; font-size: var(--td-text-xs); color: var(--td-text-muted); margin-top: 18px; }
+  input[type="color"] { width: 44px; height: 40px; border: 1px solid var(--td-border-strong); background: none; padding: 2px; cursor: pointer; }
+  #customHex { width: 96px; }
   #hexNotice { color: var(--td-status-danger); font-size: var(--td-text-xs); margin-top: 6px; }
 
-  .foot { margin-top: 48px; color: var(--td-text-muted); font-size: var(--td-text-xs); border-top: 1px solid var(--td-border-subtle); padding-top: 18px;
-    display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  .foot { margin-top: 32px; color: var(--td-text-muted); font-size: var(--td-text-xs); border-top: 1px solid var(--td-border-subtle); padding-top: 16px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  @media (max-width: 920px) { .cols { grid-template-columns: 1fr; } .right-col > h2.sec:first-child { margin-top: 24px; } }
   @media (max-width: 640px) {
-    .wrap { padding: 28px 20px 44px; }
-    .uirow { grid-template-columns: 1fr; gap: 6px; }
+    .wrap { padding: 22px 18px 36px; }
+    h1 { font-size: var(--td-text-lg); letter-spacing: 3px; }
+    .svc { flex-basis: 100%; margin-left: 52px; }
+    .quick { grid-template-columns: 1fr 1fr; }
+    .quick .td-switch { width: 100%; }
+    .theme { grid-column: 1 / -1; justify-content: space-between; }
+    .agent { grid-template-columns: 40px minmax(0, 1fr); }
+    .agent .ops { grid-column: 2; }
+    .uirow { grid-template-columns: 1fr; }
+    .uirow .why { grid-column: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .agent, .swatch, .sw { transition: none; }
+    .agent.thinking .ic::after { animation: none; opacity: .75; }
   }
 </style>
 </head>
 <body>
 <div class="wrap">
-
 <header>
   <img class="logo" src="/icon/thinking-desktop.svg?v=0.5.1" alt="" draggable="false">
   <h1>THINKING DESKTOP <span class="thin">/ 配置</span></h1>
   <span class="ver" id="ver"></span>
-  <span class="svc" id="svc"><span class="dot"></span><span id="svcText">服务在线</span></span>
+  <span class="svc" id="svc"><span class="dot"></span><span id="svcText">正在连接服务</span></span>
 </header>
-<div class="lede">绑定本机 AI 桌面端，打通状态与日志通道，把它们的思考具像化为桌面壁纸。点代表色打开调色盘，选择该 agent 运行时的粒子特效颜色。</div>
+<div class="lede">连接本机 AI 桌面端，将思考状态具像化为壁纸。这里只配置通道与外观；会话正文读取始终逐项授权，默认关闭。</div>
+
+<section class="quick" aria-label="常用控制">
+  <button type="button" class="td-switch" id="wallToggle" role="switch" aria-checked="false" disabled>
+    <span class="track" aria-hidden="true"></span><span>桌面壁纸</span><span class="state" id="wallState">检测中</span>
+  </button>
+  <button type="button" class="td-switch" id="pvToggle" role="switch" aria-checked="true">
+    <span class="track" aria-hidden="true"></span><span>效果预览</span><span class="state" id="pvState">LIVE</span>
+  </button>
+  <label class="theme" for="uiTheme">窗口主题
+    <select id="uiTheme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
+  </label>
+</section>
+<div id="notice" role="status" aria-live="polite"></div>
 
 <div class="cols">
-  <div>
-    <h2 class="sec"><span class="num">01</span>壁纸效果预览</h2>
+  <section aria-labelledby="previewHeading">
+    <h2 class="sec" id="previewHeading"><span class="num">01</span>壁纸效果</h2>
     <div class="preview">
-      <div class="pv-head">
-        <span class="tag" id="pvToggle" title="点击暂停/恢复实时预览">LIVE</span>
-        <span class="meta" id="pvMeta">/wall · 低负载预览 · 25fps</span>
-      </div>
-      <div class="pv-frame"><iframe id="pvIframe" src="/wall?preview=1" title="壁纸预览" scrolling="no"></iframe></div>
-      <div class="pv-cap">
-        <button class="btn" id="grabBtn">抓帧</button>
-        <span class="note">静态帧以黑白灰呈现，检查构图与对比</span>
-      </div>
-      <div class="pv-still" id="pvStill">
-        <img id="pvImg" alt="壁纸静态帧">
-        <div class="cap">STILL · 桌面当前渲染帧</div>
-      </div>
+      <div class="pv-head"><span class="td-status" id="pvStatus" data-state="thinking">实时预览</span><span class="meta" id="pvMeta">低负载 · 25 fps</span></div>
+      <div class="pv-frame" id="pvFrame"><iframe id="pvIframe" src="/wall?preview=1" title="壁纸预览" scrolling="no"></iframe></div>
+      <div class="pv-cap"><button class="btn" id="grabBtn">抓取当前帧</button><span class="note">静态帧转为黑白，便于检查构图</span></div>
+      <div class="pv-still" id="pvStill"><img id="pvImg" alt="壁纸静态帧"><div class="cap">STILL · 桌面当前渲染帧</div></div>
     </div>
-  </div>
+  </section>
 
-  <div>
-    <h2 class="sec"><span class="num">02</span>AI 客户端 · 通道与代表色</h2>
-    <div id="list">加载中…</div>
+  <div class="right-col">
+    <section aria-labelledby="clientsHeading">
+      <h2 class="sec" id="clientsHeading"><span class="num">02</span>AI 客户端</h2>
+      <div class="list-tools"><span id="listMsg" role="status">正在检测本机客户端…</span><button class="btn ghost" id="retryList" hidden>重试</button></div>
+      <div id="list" aria-busy="true"></div>
+    </section>
 
-    <h2 class="sec"><span class="num">03</span>界面行为</h2>
-    <div class="uirow"><label for="uiTheme">窗口主题</label>
-      <select id="uiTheme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
-      <span class="why">仅改变控制窗口；壁纸与厂商数据色保持不变</span></div>
-    <div class="uirow"><label>环带文本</label>
-      <select id="uiRingText"><option value="headline">首句摘要</option><option value="full">整段原文</option></select>
-      <span class="why">首句摘要更清爽；整段原文信息全但会铺满一圈</span></div>
-    <div class="uirow"><label>右侧看板</label>
-      <select id="uiPanel"><option value="hover">悬停环带时展开</option><option value="always">常驻显示</option></select>
-      <span class="why">常驻会一直占用右侧一块区域</span></div>
-    <div class="uirow"><label>静默过渡（秒）</label><input type="number" id="uiWinddown" min="5" max="600" step="1">
-      <span class="why">无事件后环带在窗口内逐渐减速、粒子渐暗，到点完全停止</span></div>
-    <div class="uirow"><label>首句最多字数</label><input type="number" id="uiChars" min="30" max="400" step="10">
-      <span class="why">只影响环带，不影响看板原文</span></div>
-    <div class="uirow"><label>光源淡出（秒）</label><input type="number" id="uiLights" min="3" max="600" step="1">
-      <span class="why">厂商色/粒子在多长时间没有事件后消失</span></div>
-    <button class="btn" id="saveUi">保存界面行为</button><span id="uiMsg"></span>
+    <details class="td-disclosure behavior" id="behaviorDetails">
+      <summary>界面行为 <span>环带、看板与静默</span></summary>
+      <form class="behavior-body" id="uiForm">
+        <div class="uirow"><label for="uiRingText">环带文本</label><select id="uiRingText"><option value="headline">首句摘要</option><option value="full">整段原文</option></select><span class="why">首句更清爽；整段原文信息完整</span></div>
+        <div class="uirow"><label for="uiPanel">右侧看板</label><select id="uiPanel"><option value="hover">悬停环带时展开</option><option value="always">常驻显示</option></select><span class="why">常驻会持续占用右侧区域</span></div>
+        <div class="uirow"><label for="uiWinddown">静默过渡（秒）</label><input type="number" id="uiWinddown" min="5" max="600" step="1" required><span class="why">环带逐渐减速，粒子同步减弱后停止</span></div>
+        <div class="uirow"><label for="uiChars">首句最多字数</label><input type="number" id="uiChars" min="30" max="400" step="10" required><span class="why">只影响环带，不修改看板原文</span></div>
+        <div class="uirow"><label for="uiLights">光源淡出（秒）</label><input type="number" id="uiLights" min="3" max="600" step="1" required><span class="why">无事件后厂商色与粒子的淡出窗口</span></div>
+        <div class="save-row"><button class="btn" id="saveUi" type="submit">保存界面行为</button><span id="uiMsg" role="status"></span></div>
+      </form>
+    </details>
 
-    <h2 class="sec"><span class="num">04</span>运行</h2>
-    <div class="opsrow">
-      <button class="btn" id="restartServer">重启服务</button>
-      <button class="btn" id="restartWallpaper">重启壁纸</button>
-      <button class="btn ghost" id="restartBoth">全部重启</button>
-      <span class="note" id="restartMsg">释放 CPU / 让服务端改动生效；壁纸重启会清空渲染内存</span>
-    </div>
+    <details class="td-disclosure runtime" id="runtimeDetails">
+      <summary>维护与重启 <span>服务、壁纸或全部</span></summary>
+      <div class="runtime-body"><div class="opsrow">
+        <button class="btn" id="restartServer">重启服务</button><button class="btn" id="restartWallpaper">重启壁纸</button><button class="btn ghost" id="restartBoth">全部重启</button>
+        <span class="note" id="restartMsg" role="status">重启用于释放资源或应用服务端改动；壁纸重启会清空渲染内存。</span>
+      </div></div>
+    </details>
   </div>
 </div>
 
-<div class="foot">
-  <span>壁纸视图：综合形态 / 单一 agent 形态在桌面右上角托盘切换 · 配置即时生效并持久化到 config/agents.json</span>
-  <span>配色 · TerraFin Black &amp; White</span>
-</div>
+<div class="foot"><span>在桌面右上角托盘切换综合 / 单一 agent 形态 · 设置即时持久化</span><span>TerraFin · Black &amp; White</span></div>
 </div>
 
-<div class="palette" id="palette">
+<dialog class="palette" id="palette" aria-labelledby="palHeading">
   <div class="pal-box">
-    <h2>粒子颜色</h2>
-    <div class="who" id="palTitle"></div>
-    <div class="pal-grp">MONO · 黑白灰阶</div>
-    <div class="swatches" id="swMono"></div>
-    <div class="pal-grp">CHROMA · 彩色通道</div>
-    <div class="swatches" id="swChroma"></div>
-    <form class="custom" id="hexForm">
-      <input type="color" id="customColor" aria-label="自定义颜色">
-      <label for="customHex">HEX</label>
-      <input type="text" id="customHex" spellcheck="false" autocomplete="off" placeholder="#8B5CF6" aria-describedby="hexNotice">
-      <button class="btn" type="submit">应用</button>
-    </form>
+    <div class="pal-head"><div><h2 id="palHeading">粒子颜色</h2><div class="who" id="palTitle"></div></div><button class="btn ghost" id="palClose" type="button" aria-label="关闭调色盘">×</button></div>
+    <div class="pal-grp">MONO · 黑白灰阶</div><div class="swatches" id="swMono" role="group" aria-label="黑白灰阶"></div>
+    <div class="pal-grp">CHROMA · 彩色通道</div><div class="swatches" id="swChroma" role="group" aria-label="彩色通道"></div>
+    <form class="custom" id="hexForm"><input type="color" id="customColor" aria-label="自定义颜色"><label for="customHex">HEX</label><input type="text" id="customHex" spellcheck="false" autocomplete="off" placeholder="#8B5CF6" aria-describedby="hexNotice"><button class="btn" type="submit">应用</button></form>
     <div id="hexNotice" role="alert"></div>
   </div>
-</div>
+</dialog>
 
 <script src="/runtime.js"></script>
 <script>TDRuntime.subscribe("/stream");</script>
@@ -230,205 +231,328 @@
 <script src="/lib/icon-crop.js"></script>
 <script>
 "use strict";
-/* TerraFin 黑白：先给纯黑纯白与中间灰阶，再给一组低饱和彩色通道（数据色，不进窗口配色） */
 const MONO = ["#FFFFFF", "#D9D9DE", "#9C9CA3", "#595960", "#2A2A2F", "#000000"];
-const CHROMA = ["#4D6BFE","#2E9BFF","#00C853","#FFAB00","#FF5252","#E040FB",
-                "#00BCD4","#8B5CF6","#EC407A","#AEEA00","#FF6D00","#7B42BC"];
-const KIND_LABEL = { session: "会话截流", json: "状态存储", sqlite: "本地数据库",
-                     process: "进程守护", activity: "CPU 活动度", file: "文件尾随", unknown: "通道" };
-const list = document.getElementById("list");
-const palette = document.getElementById("palette");
-const customColor = document.getElementById("customColor");
-const customHex = document.getElementById("customHex");
-const hexNotice = document.getElementById("hexNotice");
+const CHROMA = ["#4D6BFE", "#2E9BFF", "#00C853", "#FFAB00", "#FF5252", "#E040FB", "#00BCD4", "#8B5CF6", "#EC407A", "#AEEA00", "#FF6D00", "#7B42BC"];
+const KIND_LABEL = { session: "会话截流", json: "状态存储", sqlite: "本地数据库", process: "进程守护", activity: "CPU 活动度", file: "文件尾随", unknown: "通道" };
+const $ = (id) => document.getElementById(id);
+const list = $("list"), palette = $("palette"), customColor = $("customColor"), customHex = $("customHex"), hexNotice = $("hexNotice");
 const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeColor = (c) => (/^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\))$/i.test(String(c || "").trim()) ? String(c).trim() : "#ffffff");
-let agents = [], editing = null, health = { connectors: [] };
+let agents = [], health = { connectors: [] }, editing = null, paletteOpener = null, loadSeq = 0, previewObjectUrl = null;
+let previewEnabled = true, wallpaper = { enabled: null, running: false }, wallpaperBusy = false;
+const saving = new Set();
 
+async function request(url, options) {
+  const response = await fetch(url, options);
+  const text = await response.text();
+  let data = {};
+  if (text) { try { data = JSON.parse(text); } catch { data = {}; } }
+  if (!response.ok || data.ok === false) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+function setNotice(message, state = "") {
+  $("notice").textContent = message;
+  if (state) $("notice").dataset.state = state;
+  else delete $("notice").dataset.state;
+}
 function fmtAgo(ms) {
-  if (ms == null) return "";
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s} 秒前`;
-  return `${Math.round(s / 60)} 分钟前`;
+  if (ms == null) return "暂无";
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 60 ? `${seconds} 秒前` : `${Math.round(seconds / 60)} 分钟前`;
+}
+function agentState(a) {
+  if (a.thinking) return { key: "thinking", text: "思考中" };
+  if (!a.connected) return { key: "offline", text: a.installed ? "未接入通道" : "未安装" };
+  if (a.running === false) return { key: "offline", text: "未运行" };
+  return { key: "idle", text: a.installed ? "已就绪" : "未安装" };
+}
+function focusContext() {
+  const active = document.activeElement;
+  const row = active?.closest?.(".agent");
+  return row && active.dataset.focus ? { source: row.dataset.source, key: active.dataset.focus } : null;
+}
+function restoreFocus(context) {
+  if (!context) return;
+  const row = Array.from(list.querySelectorAll(".agent")).find((el) => el.dataset.source === context.source);
+  row?.querySelector(`[data-focus="${context.key}"]`)?.focus({ preventScroll: true });
 }
 
 async function load() {
-  const [s, h] = await Promise.all([fetch("/agents").then((r) => r.json()), fetch("/health").then((r) => r.json()).catch(() => null)]);
-  agents = s.agents;
-  health = h || { connectors: [] };
-  const svc = document.getElementById("svc");
-  if (h?.ok) { svc.classList.remove("down"); document.getElementById("svcText").textContent = "服务在线"; }
-  else { svc.classList.add("down"); document.getElementById("svcText").textContent = "服务离线"; }
-
+  const seq = ++loadSeq;
+  const focus = focusContext();
+  const openDetails = new Set(Array.from(list.querySelectorAll(".agent-details[open]")).map((el) => el.closest(".agent").dataset.source));
+  list.setAttribute("aria-busy", "true");
+  try {
+    const [state, currentHealth] = await Promise.all([
+      request("/agents", { cache: "no-store" }),
+      request("/health", { cache: "no-store" }).catch(() => null),
+    ]);
+    if (seq !== loadSeq) return;
+    agents = Array.isArray(state.agents) ? state.agents : [];
+    health = currentHealth || { connectors: [] };
+    renderService(!!currentHealth?.ok);
+    if (!palette.open) renderAgents(openDetails);
+    $("listMsg").textContent = agents.length ? `${agents.length} 个客户端 · 状态每 5 秒同步` : "未检测到客户端";
+    $("retryList").hidden = true;
+  } catch (error) {
+    if (seq !== loadSeq) return;
+    renderService(false);
+    $("listMsg").textContent = `客户端状态加载失败：${error.message}`;
+    $("retryList").hidden = false;
+    if (!agents.length) list.innerHTML = '<div class="empty">暂时无法读取客户端。请确认 Thinking Desktop 服务正在运行，然后重试。</div>';
+  } finally {
+    if (seq === loadSeq) {
+      list.setAttribute("aria-busy", "false");
+      restoreFocus(focus);
+    }
+  }
+}
+function renderService(online) {
+  $("svc").classList.toggle("down", !online);
+  $("svcText").textContent = online ? "服务在线" : "服务离线";
+}
+function renderAgents(openDetails = new Set()) {
+  if (!agents.length) { list.innerHTML = '<div class="empty">尚未发现 AI 桌面端。安装或启动客户端后，状态会自动同步。</div>'; return; }
   list.innerHTML = "";
   for (const a of agents) {
     const hsrc = (health.connectors || []).find((c) => c.source === a.source);
-    const chans = (hsrc?.targets || []).map((t, i) => {
+    const channels = (hsrc?.targets || []).map((target, i) => {
       const kind = hsrc.kinds[Math.min(i, hsrc.kinds.length - 1)] || "unknown";
-      return `<span class="chip" title="${escHtml(t)}"><b>${escHtml(KIND_LABEL[kind] || kind)}</b> · ${escHtml(t.replace(/^\/Users\/[^/]+/, "~"))}</span>`;
+      return `<span class="chip" title="${escHtml(target)}"><b>${escHtml(KIND_LABEL[kind] || kind)}</b> · ${escHtml(target.replace(/^\/Users\/[^/]+/, "~"))}</span>`;
     }).join("");
-    const row = document.createElement("div");
+    const state = agentState(a), row = document.createElement("article");
     row.className = "agent" + (a.thinking ? " thinking" : "");
+    row.dataset.source = a.source;
     row.innerHTML = `
-      <div class="ic"><img src="${escHtml(a.iconUrl || `/icon/${encodeURIComponent(a.icon || a.source)}.png`)}" alt="" draggable="false"
-        onerror="this.style.display='none'"></div>
+      <div class="ic"><img alt="" draggable="false"></div>
       <div>
-        <div class="nm"><b>${escHtml(a.name)}</b><small>${escHtml(a.source)}</small></div>
-        <div class="st">${
-          a.thinking ? `<span class="live">● 思考中</span>` :
-          !a.connected ? `已安装 · <span class="off">未接入检测通道</span>` :
-          a.running === false ? `已安装 · <span class="off">未运行</span>` :
-          a.installed ? `已安装${hsrc?.events ? ` · ${Number(hsrc.events) || 0} 事件 · 最后活动 ${escHtml(fmtAgo(hsrc.agoMs))}` : ""}` :
-          "未安装"
-        }</div>
-        ${chans ? `<div class="chans">${chans}</div>` : ""}
+        <div class="nm"><b>${escHtml(a.name)}</b><span class="td-status" data-state="${state.key}">${state.text}</span></div>
+        <details class="td-disclosure agent-details" data-source="${escHtml(a.source)}" ${openDetails.has(a.source) ? "open" : ""}>
+          <summary data-focus="details">通道与隐私</summary>
+          <div class="details-body">
+            <dl class="meta-grid"><dt>来源 ID</dt><dd>${escHtml(a.source)}</dd><dt>最近事件</dt><dd>${hsrc?.events ? `${Number(hsrc.events) || 0} 个 · ${escHtml(fmtAgo(hsrc.agoMs))}` : "暂无真实事件"}</dd></dl>
+            ${channels ? `<div class="chans">${channels}</div>` : '<div class="empty">尚无可用通道路径</div>'}
+            <label class="consent"><input type="checkbox" data-act="cap" data-focus="capture" ${a.captureText ? "checked" : ""} ${a.enabled ? "" : "disabled"}><span>读取会话正文或辅助功能文本<small>默认关闭；关闭时仅展示预设动画与运行状态。</small></span></label>
+          </div>
+        </details>
       </div>
       <div class="ops">
-        <div class="swatch" style="--c:${safeColor(a.color)}" title="调色盘 · 粒子颜色"></div>
-        <label class="bind"><input type="checkbox" data-act="bind" ${a.enabled ? "checked" : ""} ${a.installed ? "" : "disabled"}>绑定</label>
-        <label class="bind" title="勾选后才读取本地会话正文或 AX 文本（默认关闭）"><input type="checkbox" data-act="cap" ${a.captureText ? "checked" : ""} ${a.enabled ? "" : "disabled"}>正文</label>
+        <button type="button" class="swatch" data-focus="color" style="--c:${safeColor(a.color)}" aria-label="设置 ${escHtml(a.name)} 的粒子颜色" title="粒子颜色 ${escHtml(safeColor(a.color))}"></button>
+        <button type="button" class="td-switch" data-focus="bind" role="switch" aria-checked="${!!a.enabled}" aria-label="绑定 ${escHtml(a.name)}" ${a.installed ? "" : "disabled"}><span class="track" aria-hidden="true"></span><span>绑定</span></button>
       </div>`;
-    TDIcon.apply(row.querySelector(".ic img"), a.iconCrop);
-    row.querySelector(".swatch").onclick = () => openPalette(a);
-    row.querySelector('[data-act="bind"]').onchange = (e) => save(a.source, { enabled: e.target.checked });
-    row.querySelector('[data-act="cap"]').onchange = (e) => save(a.source, { captureText: e.target.checked });
+    const image = row.querySelector(".ic img");
+    image.onerror = () => { image.style.display = "none"; };
+    image.src = a.iconUrl || `/icon/${encodeURIComponent(a.icon || a.source)}.png`;
+    TDIcon.apply(image, a.iconCrop);
+    row.querySelector(".swatch").onclick = (event) => openPalette(a, event.currentTarget);
+    row.querySelector('[data-focus="bind"]').onclick = () => save(a.source, { enabled: !a.enabled });
+    row.querySelector('[data-act="cap"]').onchange = (event) => save(a.source, { captureText: event.target.checked });
     list.appendChild(row);
   }
 }
 
 async function save(source, patch) {
-  await fetch("/agents", { method: "POST", body: JSON.stringify({ source, ...patch }) });
-  await load();
+  if (saving.has(source)) return false;
+  const focus = focusContext();
+  saving.add(source);
+  const row = Array.from(list.querySelectorAll(".agent")).find((el) => el.dataset.source === source);
+  if (row) {
+    row.setAttribute("aria-busy", "true");
+    row.querySelectorAll("button, input").forEach((control) => { control.disabled = true; });
+  }
+  setNotice("正在保存客户端设置…");
+  try {
+    await request("/agents", { method: "POST", body: JSON.stringify({ source, ...patch }) });
+    setNotice("客户端设置已保存。", "success");
+    return true;
+  } catch (error) {
+    setNotice(`保存失败：${error.message}。请重试。`, "error");
+    return false;
+  } finally {
+    saving.delete(source);
+    await load();
+    restoreFocus(focus);
+  }
 }
 
 function fillSwatches(el, colors) {
   el.innerHTML = "";
-  for (const c of colors) {
-    const d = document.createElement("div");
-    d.className = "sw" + (editing && editing.color.toLowerCase() === c.toLowerCase() ? " sel" : "");
-    d.style.background = c;
-    d.onclick = () => { save(editing.source, { color: c }); closePalette(); };
-    el.appendChild(d);
+  for (const color of colors) {
+    const button = document.createElement("button"), selected = editing && editing.color.toLowerCase() === color.toLowerCase();
+    button.type = "button";
+    button.className = "sw";
+    button.style.background = color;
+    button.setAttribute("aria-label", `粒子颜色 ${color}`);
+    button.setAttribute("aria-pressed", String(!!selected));
+    button.onclick = async () => { if (await save(editing.source, { color })) closePalette(); };
+    el.appendChild(button);
   }
 }
-function openPalette(a) {
-  editing = a;
-  document.getElementById("palTitle").textContent = `${a.name} · ${a.source}`;
-  fillSwatches(document.getElementById("swMono"), MONO);
-  fillSwatches(document.getElementById("swChroma"), CHROMA);
-  customHex.value = customColor.value = TDColor.normalizeHex(a.color, "#FFFFFF");
+function openPalette(agent, opener) {
+  editing = { ...agent };
+  paletteOpener = opener;
+  $("palTitle").textContent = `${agent.name} · ${agent.source}`;
+  fillSwatches($("swMono"), MONO);
+  fillSwatches($("swChroma"), CHROMA);
+  customHex.value = customColor.value = TDColor.normalizeHex(agent.color, "#FFFFFF");
   hexNotice.textContent = "";
-  customColor.oninput = () => {
-    customHex.value = customColor.value.toUpperCase();
-    hexNotice.textContent = "";
-    const idx = agents.findIndex((x) => x.source === a.source);
-    const sw = list.children[idx]?.querySelector(".swatch");
-    if (sw) sw.style.setProperty("--c", customColor.value);
-  };
-  customColor.onchange = () => { save(editing.source, { color: customColor.value }); closePalette(); };
-  palette.classList.add("show");
+  if (typeof palette.showModal === "function") palette.showModal();
+  else palette.setAttribute("open", "");
   customHex.focus();
   customHex.select();
 }
+function closePalette() {
+  if (typeof palette.close === "function" && palette.open) palette.close();
+  else palette.removeAttribute("open");
+  editing = null;
+  paletteOpener?.focus({ preventScroll: true });
+  paletteOpener = null;
+}
+customColor.oninput = () => {
+  customHex.value = customColor.value.toUpperCase();
+  hexNotice.textContent = "";
+  const row = Array.from(list.querySelectorAll(".agent")).find((el) => el.dataset.source === editing?.source);
+  row?.querySelector(".swatch")?.style.setProperty("--c", customColor.value);
+};
+customColor.onchange = async () => { if (editing && await save(editing.source, { color: customColor.value })) closePalette(); };
 customHex.oninput = () => {
   const hex = TDColor.normalizeHex(customHex.value);
   hexNotice.textContent = hex ? "" : "请输入 3 位或 6 位十六进制色号，例如 #8B5CF6。";
   if (hex) customColor.value = hex;
 };
-document.getElementById("hexForm").onsubmit = (e) => {
-  e.preventDefault();
+$("hexForm").onsubmit = async (event) => {
+  event.preventDefault();
   const color = TDColor.normalizeHex(customHex.value);
   if (!editing || !color) return;
-  save(editing.source, { color });
-  closePalette();
+  if (await save(editing.source, { color })) closePalette();
 };
-function closePalette() { palette.classList.remove("show"); editing = null; }
-palette.onclick = (e) => { if (e.target === palette) closePalette(); };
+$("palClose").onclick = closePalette;
+palette.onclick = (event) => { if (event.target === palette) closePalette(); };
+palette.addEventListener("cancel", () => { editing = null; });
+palette.addEventListener("close", () => { editing = null; });
 
-/* 抓帧：向壁纸宿主请求一帧，取回后黑白化呈现 */
-document.getElementById("grabBtn").onclick = async () => {
-  await fetch("/snapshot?request=1").catch(() => {});
-  await new Promise((r) => setTimeout(r, 2200));
-  const res = await fetch("/snapshot").catch(() => null);
-  if (!res || !res.ok) return;
-  const img = document.getElementById("pvImg");
-  img.src = URL.createObjectURL(await res.blob());
-  document.getElementById("pvStill").classList.add("show");
+function renderWallpaper() {
+  const enabled = wallpaper.enabled !== false, known = wallpaper.enabled !== null;
+  $("wallToggle").setAttribute("aria-checked", String(known && enabled));
+  $("wallToggle").disabled = !known || wallpaperBusy;
+  $("wallState").textContent = wallpaperBusy ? "切换中" : !known ? "未知" : enabled ? (wallpaper.running ? "运行中" : "已开启") : "已关闭";
+  $("restartWallpaper").disabled = !enabled || wallpaperBusy;
+  renderPreview();
+}
+function renderPreview() {
+  const available = wallpaper.enabled !== false, active = available && previewEnabled;
+  $("pvToggle").setAttribute("aria-checked", String(previewEnabled));
+  $("pvToggle").disabled = !available || wallpaperBusy;
+  $("pvState").textContent = !available ? "不可用" : previewEnabled ? "LIVE" : "OFF";
+  $("pvFrame").dataset.off = active ? "0" : "1";
+  $("pvFrame").dataset.wallOff = available ? "0" : "1";
+  $("pvStatus").dataset.state = active ? "thinking" : "offline";
+  $("pvStatus").textContent = !available ? "壁纸已关闭" : active ? "实时预览" : "预览已暂停";
+  $("pvMeta").textContent = active ? "低负载 · 25 fps" : "渲染资源已释放";
+  $("grabBtn").disabled = !active;
+  const frame = $("pvIframe"), expected = active ? "/wall?preview=1" : "about:blank";
+  if (frame.getAttribute("src") !== expected) frame.setAttribute("src", expected);
+}
+async function loadWallpaper() {
+  try {
+    const state = await request("/wallpaper", { cache: "no-store" });
+    wallpaper = { enabled: state.enabled !== false, running: !!state.running };
+  } catch { wallpaper.enabled = null; }
+  renderWallpaper();
+}
+$("wallToggle").onclick = async () => {
+  if (wallpaperBusy || wallpaper.enabled === null) return;
+  wallpaperBusy = true;
+  renderWallpaper();
+  try {
+    const state = await request("/wallpaper", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: wallpaper.enabled === false }) });
+    wallpaper.enabled = state.enabled !== false;
+    wallpaper.running = wallpaper.enabled;
+    setNotice(wallpaper.enabled ? "桌面壁纸已开启。" : "桌面壁纸已关闭；状态与日志服务继续运行。", "success");
+  } catch (error) { setNotice(`壁纸切换失败：${error.message}`, "error"); }
+  finally { wallpaperBusy = false; await loadWallpaper(); }
 };
+$("pvToggle").onclick = () => { previewEnabled = !previewEnabled; renderPreview(); };
 
-/* LIVE 开关：暂停预览直接卸载 iframe（停止全部渲染），恢复时重载 */
-const pvToggle = document.getElementById("pvToggle");
-pvToggle.onclick = () => {
-  const frame = document.querySelector(".pv-frame");
-  const off = frame.dataset.off !== "1";
-  frame.dataset.off = off ? "1" : "0";
-  document.getElementById("pvIframe").style.display = off ? "none" : "";
-  pvToggle.textContent = off ? "OFF" : "LIVE";
-  pvToggle.classList.toggle("off", off);
+$("grabBtn").onclick = async () => {
+  const button = $("grabBtn");
+  button.disabled = true;
+  setNotice("正在请求壁纸当前帧…");
+  try {
+    await request("/snapshot?request=1");
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    const response = await fetch("/snapshot", { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = URL.createObjectURL(await response.blob());
+    $("pvImg").src = previewObjectUrl;
+    $("pvStill").classList.add("show");
+    setNotice("已抓取当前渲染帧。", "success");
+  } catch (error) { setNotice(`抓帧失败：${error.message}。请确认壁纸正在运行后重试。`, "error"); }
+  finally { button.disabled = false; }
 };
 
 async function loadUi() {
   try {
-    const ui = await (await fetch("/ui")).json();
-    document.getElementById("uiRingText").value = ui.ringText;
-    document.getElementById("uiPanel").value = ui.panel;
-    document.getElementById("uiWinddown").value = ui.winddownSec;
-    document.getElementById("uiChars").value = ui.ringChars;
-    document.getElementById("uiLights").value = ui.lightsWindowSec;
-  } catch {}
+    const ui = await request("/ui", { cache: "no-store" });
+    $("uiRingText").value = ui.ringText;
+    $("uiPanel").value = ui.panel;
+    $("uiWinddown").value = ui.winddownSec;
+    $("uiChars").value = ui.ringChars;
+    $("uiLights").value = ui.lightsWindowSec;
+  } catch (error) { $("uiMsg").textContent = "界面行为读取失败，请稍后重试"; $("uiMsg").dataset.state = "error"; }
 }
-document.getElementById("saveUi").onclick = async () => {
-  const body = {
-    ringText: document.getElementById("uiRingText").value,
-    panel: document.getElementById("uiPanel").value,
-    winddownSec: Number(document.getElementById("uiWinddown").value),
-    ringChars: Number(document.getElementById("uiChars").value),
-    lightsWindowSec: Number(document.getElementById("uiLights").value),
-  };
-  const res = await fetch("/ui", { method: "POST", body: JSON.stringify(body) });
-  const msg = document.getElementById("uiMsg");
-  if (res.ok) {
-    msg.dataset.state = "success";
-    msg.textContent = "已保存";
-    setTimeout(() => { msg.textContent = ""; delete msg.dataset.state; }, 2500);
+$("uiForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const button = $("saveUi");
+  button.disabled = true;
+  $("uiMsg").textContent = "保存中…";
+  delete $("uiMsg").dataset.state;
+  try {
+    await request("/ui", { method: "POST", body: JSON.stringify({
+      ringText: $("uiRingText").value, panel: $("uiPanel").value,
+      winddownSec: Number($("uiWinddown").value), ringChars: Number($("uiChars").value), lightsWindowSec: Number($("uiLights").value),
+    }) });
+    $("uiMsg").textContent = "已保存";
+    $("uiMsg").dataset.state = "success";
     await loadUi();
-  } else {
-    msg.dataset.state = "error";
-    msg.textContent = "保存失败";
-  }
+  } catch (error) { $("uiMsg").textContent = `保存失败：${error.message}`; $("uiMsg").dataset.state = "error"; }
+  finally { button.disabled = false; }
 };
 
-fetch("/version").then((r) => r.ok ? r.text() : "").then((v) => { document.getElementById("ver").textContent = v.trim(); }).catch(() => {});
-
-/* 重启：后端 /restart 让 launchd 1 秒后拉起；重启壁纸后等 /debug 重新在线 */
-async function restart(target, btn) {
-  const msg = document.getElementById("restartMsg");
-  btn.disabled = true;
-  msg.textContent = target === "server" ? "服务重启中（约 5 秒）…" : "壁纸重启中（约 5 秒）…";
+async function restart(target) {
+  const buttons = [$("restartServer"), $("restartWallpaper"), $("restartBoth")];
+  buttons.forEach((button) => { button.disabled = true; });
+  const label = target === "server" ? "服务" : target === "wallpaper" ? "壁纸" : "服务与壁纸";
+  $("restartMsg").textContent = `${label}重启中，正在等待恢复…`;
   try {
-    const res = await fetch("/restart", { method: "POST", body: JSON.stringify({ target }) });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-  } catch (e) {
-    msg.textContent = "重启请求失败：" + e.message;
-    btn.disabled = false;
-    return;
+    await request("/restart", { method: "POST", body: JSON.stringify({ target }) });
+    let online = false;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      try { const response = await fetch("/health", { cache: "no-store" }); if (response.ok) { online = true; break; } } catch {}
+    }
+    $("restartMsg").textContent = online ? `${label}已恢复在线。` : "重启等待超时，请检查 Thinking Desktop 服务与壁纸宿主状态。";
+  } catch (error) { $("restartMsg").textContent = `重启请求失败：${error.message}。请检查服务状态后重试。`; }
+  finally {
+    buttons.forEach((button) => { button.disabled = false; });
+    await Promise.all([load(), loadWallpaper()]);
   }
-  // 等服务恢复在线（服务重启时 /health 会短暂拒绝连接）
-  let up = false;
-  for (let i = 0; i < 20; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
-    try { const h = await fetch("/health"); if (h.ok) { up = true; break; } } catch {}
-  }
-  msg.textContent = up ? "已重启完成 ✓" : "重启超时，请查 launchctl 状态";
-  setTimeout(() => { btn.disabled = false; load(); }, 800);
 }
-document.getElementById("restartServer").onclick = (e) => restart("server", e.target);
-document.getElementById("restartWallpaper").onclick = (e) => restart("wallpaper", e.target);
-document.getElementById("restartBoth").onclick = (e) => restart("both", e.target);
+$("restartServer").onclick = () => restart("server");
+$("restartWallpaper").onclick = () => restart("wallpaper");
+$("restartBoth").onclick = () => restart("both");
+$("retryList").onclick = load;
+fetch("/version").then((response) => response.ok ? response.text() : "").then((version) => { $("ver").textContent = version.trim(); }).catch(() => {});
 
 loadUi();
 load();
-setInterval(load, 5000);
+loadWallpaper();
+setInterval(() => {
+  if (document.hidden || palette.open || saving.size) return;
+  load();
+  loadWallpaper();
+}, 5000);
 </script>
 </body>
 </html>

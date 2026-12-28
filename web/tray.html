@@ -3,18 +3,22 @@
 <head>
 <meta charset="utf-8">
 <title>Thinking Desktop · Tray</title>
+<link rel="stylesheet" href="/ui/terafin.css">
 <style>
-  html, body { margin: 0; background: transparent; overflow: hidden;
-    font: 10px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+  html, body { margin: 0; background: transparent !important; background-image: none !important; overflow: hidden;
+    color: var(--td-text-primary); font: var(--td-text-2xs)/1.4 var(--td-font-data);
     -webkit-user-select: none; user-select: none; }
   #tray { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 10px; }
 
-  /* 透明悬浮：商标图原样展示，所有动效都画在它「周围」，不改动图画本身 */
+  /* 透明悬浮：44px 原生按钮扩大触控区，30px 商标原样展示。 */
   .icon {
-    width: 40px; height: 40px; border-radius: 11px; cursor: pointer; position: relative;
-    display: flex; align-items: center; justify-content: center;
-    opacity: .5; transition: opacity .3s ease;
+    appearance: none; -webkit-appearance: none; border: 0; padding: 0; margin: 0;
+    width: 44px; height: 44px; border-radius: var(--td-radius-md); cursor: pointer; position: relative;
+    display: flex; align-items: center; justify-content: center; background: transparent;
+    color: var(--td-text-primary); opacity: .5; transition: opacity .3s ease, box-shadow .15s ease;
   }
+  .icon:focus-visible { outline: 2px solid var(--td-border-focus); outline-offset: 1px; opacity: 1; }
+  .icon:disabled { cursor: wait; }
   .icon img.logo {
     width: 30px; height: 30px; display: block; border-radius: 7px; position: relative; z-index: 1;
     transition: filter .4s ease;
@@ -185,15 +189,17 @@
   @keyframes sheen { 0% { transform: translateX(-160%) skewX(-12deg); } 55%, 100% { transform: translateX(260%) skewX(-12deg); } }
 
   @media (prefers-reduced-motion: reduce) {
+    .icon { transition: none; }
     .icon.think .logoWrap img.logo, .icon .tilefx i,
-    .icon .fx .aura, .icon .fx .ring, .icon .fx .orbit, .icon .fx .ping { animation: none !important; }
+    .icon .fx .aura, .icon .fx .ring, .icon .fx .orbit, .icon .fx .ping,
+    #composite .r { animation: none !important; }
   }
 
   @keyframes auraPulse { 0%, 100% { opacity: .3; } 50% { opacity: .85; } }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes ping { 0% { transform: scale(.86); opacity: .6; } 100% { transform: scale(1.45); opacity: 0; } }
 
-  /* 综合形态：多枚商标叠成的四环标记（不是厂商 logo，是「全部」入口） */
+  /* 综合形态：保留 Thinking Desktop 商标；单一形态只切换内容层，不重绘厂商商标。 */
   #composite .brandlogo { width: 30px; height: 30px; display: block; border-radius: 7px; }
   #composite.solo-mode .brandlogo { display: none; }
   #composite .ringset { position: relative; width: 30px; height: 30px; display: none; }
@@ -218,20 +224,20 @@
 </style>
 </head>
 <body>
-<div id="tray">
-  <div class="icon" id="composite" title="综合形态">
+<nav id="tray" aria-label="壁纸形态与 AI 客户端">
+  <button type="button" class="icon" id="composite" title="综合形态" aria-label="综合形态，展开客户端列表" aria-expanded="false" aria-pressed="true">
     <img class="brandlogo" src="/icon/thinking-desktop-64.png?v=261221" alt="" draggable="false">
-    <div class="ringset">
-      <div class="r"></div><div class="r b"></div><div class="r c"></div>
-    </div>
+    <span class="ringset" aria-hidden="true">
+      <i class="r"></i><i class="r b"></i><i class="r c"></i>
+    </span>
     <span class="logoWrap">
       <img class="solo" alt="" draggable="false">
       <span class="solo-mono"></span>
-      <span class="tilefx"><i class="glow"></i><i class="tide"></i><i class="scan"></i><i class="sheen"></i><i class="meteor"></i><i class="meteor"></i><i class="cursor"></i></span>
+      <span class="tilefx" aria-hidden="true"><i class="glow"></i><i class="tide"></i><i class="scan"></i><i class="sheen"></i><i class="meteor"></i><i class="meteor"></i><i class="cursor"></i></span>
     </span>
-    <div class="fx"><i class="aura"></i><i class="ring"></i><div class="orbit"><i></i><i class="b"></i></div><i class="ping"></i></div>
-  </div>
-</div>
+    <span class="fx" aria-hidden="true"><i class="aura"></i><i class="ring"></i><span class="orbit"><i></i><i class="b"></i></span><i class="ping"></i></span>
+  </button>
+</nav>
 <script src="/lib/icon-crop.js"></script>
 <script src="/tray/icons.js"></script>
 <script src="/runtime.js"></script>
