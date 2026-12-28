@@ -10,7 +10,7 @@
 #   bash install-online.sh --configure-only                          # 只做「检索 + 绑定 + 打开控制台」
 #   bash install-online.sh --force                                   # 服务在跑也强制升级
 #
-# 可选环境变量：TD_RELEASE_BASE / TD_INSTALL_DIR
+# 可选环境变量：TD_RELEASE_BASE / TD_INSTALL_DIR / TD_NODE_BIN（显式指定 Node 22.5+ 真实二进制路径）
 set -euo pipefail
 
 BASE="${TD_RELEASE_BASE:-https://software.terrafin.top/downloads}"
@@ -55,6 +55,40 @@ done
 
 service_up() { curl -fsS -m 2 "$SERVICE/health" >/dev/null 2>&1; }
 
+# >>> TD_NODE_RESOLVE_START
+# 模拟 LaunchAgent 的干净环境（PATH 与 macos/com.simwecan.thinking-desktop.plist 中一致）校验 node 可执行且 >= 22.5。
+# 仅取 command -v node 会误用 Kimi/AI 终端注入的包装脚本或 shell 函数：在交互终端能跑，launchd 下 exec 失败。
+td_node_ok() {
+  local cand="${1:-}"
+  [ -n "$cand" ] && [ -f "$cand" ] && [ -x "$cand" ] || return 1
+  case "$cand" in /*) ;; *) return 1 ;; esac
+  env -i PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" "$cand" -e \
+    'const [M,m]=process.versions.node.split(".").map(Number); process.exit(M>22||(M===22&&m>=5)?0:1)' >/dev/null 2>&1
+}
+
+# 解析可写入 LaunchAgent plist 的真实 node 绝对路径：
+# 优先级：显式 TD_NODE_BIN > 固定安装路径（可用冒号分隔的 TD_NODE_CANDIDATES 覆盖） > PATH 回退（同样须通过干净环境校验）
+td_resolve_node() {
+  local cand=""
+  if [ -n "${TD_NODE_BIN:-}" ]; then
+    if td_node_ok "$TD_NODE_BIN"; then printf '%s\n' "$TD_NODE_BIN"; return 0; fi
+    printf "警告：TD_NODE_BIN=%s 不是可用的 Node 22.5+ 真实二进制，忽略并继续自动探测\n" "$TD_NODE_BIN" >&2
+  fi
+  # 冒号分隔候选列表（与 PATH 一致），避免路径含空格时被空格分词切碎
+  local cand_list="${TD_NODE_CANDIDATES:-/opt/homebrew/bin/node:/usr/local/bin/node:/usr/bin/node}"
+  local IFS=:
+  for cand in $cand_list; do
+    if td_node_ok "$cand"; then printf '%s\n' "$cand"; return 0; fi
+  done
+  cand="$(command -v node 2>/dev/null || true)"
+  if [ -n "$cand" ] && [ -f "$cand" ]; then
+    cand="$(cd "$(dirname "$cand")" 2>/dev/null && pwd)/$(basename "$cand")"
+    if td_node_ok "$cand"; then printf '%s\n' "$cand"; return 0; fi
+  fi
+  return 1
+}
+# <<< TD_NODE_RESOLVE_END
+
 # ---------- 1. 服务已在运行：跳过安装，直接进入配置 ----------
 if [ "$CONFIGURE_ONLY" = 0 ] && [ "$FORCE" = 0 ] && service_up; then
   say "检测到 Thinking Desktop 服务已在运行，跳过下载与安装，直接进入配置。"
@@ -64,23 +98,24 @@ fi
 if [ "$CONFIGURE_ONLY" = 0 ]; then
   # ---------- 2. Node.js 22.5+（服务端使用内置 node:sqlite，零第三方依赖） ----------
   step "1/5 检查 Node.js…"
-  NODE_BIN="$(command -v node || true)"
-  need_node=1
-  if [ -n "$NODE_BIN" ] && "$NODE_BIN" -e 'const [M,m]=process.versions.node.split(".").map(Number); process.exit(M>22||(M===22&&m>=5)?0:1)' 2>/dev/null; then
-    need_node=0
-    say "    node $("$NODE_BIN" -v) → $NODE_BIN"
-  fi
-  if [ "$need_node" = 1 ]; then
+  NODE_BIN="$(td_resolve_node || true)"
+  if [ -n "$NODE_BIN" ]; then
+    say "    node $("$NODE_BIN" -v 2>/dev/null) → $NODE_BIN"
+  else
     if command -v brew >/dev/null 2>&1; then
       warn "未找到 Node.js 22.5+，尝试用 Homebrew 安装（这会改动系统环境，Ctrl-C 可取消）…"
       brew install node || die "Homebrew 安装 Node 失败，请手动安装：https://nodejs.org/"
       hash -r 2>/dev/null || true
-      NODE_BIN="$(command -v node || true)"
+      NODE_BIN="$(td_resolve_node || true)"
+      if [ -z "$NODE_BIN" ]; then
+        brew_node="$(brew --prefix node 2>/dev/null || true)/bin/node"
+        if td_node_ok "$brew_node"; then NODE_BIN="$brew_node"; fi
+      fi
     else
       die "需要 Node.js 22.5+：请先安装（https://nodejs.org/ 或 brew install node），再重新运行本脚本"
     fi
   fi
-  [ -n "$NODE_BIN" ] || die "找不到 node"
+  [ -n "$NODE_BIN" ] || die "找不到可用的 Node.js 22.5+ 真实二进制（已排除依赖宿主环境的包装脚本）"
 
   # ---------- 3. 下载 + 校验 + 解压 ----------
   step "2/5 下载安装包…"
@@ -158,7 +193,7 @@ fi
 
 # ---------- 6. 检索本机 AI 客户端 → 一键绑定 ----------
 if [ -z "${NODE_BIN:-}" ]; then
-  NODE_BIN="$(command -v node || true)"
+  NODE_BIN="$(td_resolve_node || true)"
   [ -n "$NODE_BIN" ] || die "--configure-only 需要 Node.js 22.5+ 才能解析 /agents；也可以在控制台里手动绑定"
 fi
 service_up || die "服务未运行（${SERVICE}）。请先正常安装，或检查壁纸/服务是否被退出"
