@@ -1,0 +1,409 @@
+
+> thinking-desktop@261221 test
+> node --test test/*.test.mjs
+
+✔ 厂商预设字段完整：名称/简称/颜色/动画缺一不可 (0.504083ms)
+✔ 安装探测返回布尔映射，覆盖全部预设厂商，且缓存命中共用同一对象 (0.483625ms)
+✔ 默认不绑定：安装探测不构成数据读取许可 (2.229333ms)
+✔ 改色/解绑持久化到 config/agents.json，重开注册表后仍生效 (1.571333ms)
+✔ thinking 只看真实工作事件（lastWorkAt），status 不算 (0.499916ms)
+✔ 视图切换：默认 all，可设单一 agent，空值回落 all (0.357208ms)
+[gemini-desktop] tailing 1 Antigravity session(s)
+✔ mapAntigravityLine：覆盖用户输入、思考、工具调用、工具返回、回复收尾与隐私开关 (2.323334ms)
+✔ AntigravityConnector：启动跳过历史、增量尾随实时写入与新会话 (662.442833ms)
+✔ validateExternalOpenUrl：仅允许官网、B站与项目 GitHub 白名单 (0.203125ms)
+✔ 双通道解耦：gemini-desktop 与 antigravity 各自独立装配且不双计账本 (3.417792ms)
+✔ setMarkupIfChanged：DOM 重建后按 data-date/data-source 恢复焦点，且不覆盖回调设置的新焦点 (1.576ms)
+✔ Console poll 与 pollLogs 单飞：并发调用只发一组请求，异常后标志位正确释放 (124.799167ms)
+✔ 价格表刷新保留行内输入焦点、草稿值与汇率草稿 (2.810375ms)
+✔ Tray createWindowCoalescer：120 突发合并为首尾两次、单事件即时执行、取消与 flush 语义正确 (1.242167ms)
+✔ Tray /agents/changes 仅响应 appearance 并合并拉取；慢响应期间 poll 单飞且补跑最新状态 (439.260792ms)
+✔ 金额与时长格式化：千分位、负数退款、零值、极小值与按天进位、时钟回拨 (9.213709ms)
+✔ 图标缩写 grapheme 安全：emoji/ZWJ 序列不截半成乱码，跳过罗马尾缀并支持拉丁首字母与 CJK (2.329208ms)
+✔ Dev-only 预览面板：URL state 刷新后重放同一数据集，切换通过 API 数据边界生效 (30.872583ms)
+✔ Break-UI 布局与图标回退静态契约 + 极端夹具无副作用导出 (0.473666ms)
+[anthropic] tailing 1 Claude Code session(s)
+✔ mapClaudeCodeLine：解析 thinking / text / tool_use / tool_result (3.039667ms)
+✔ ClaudeCodeConnector：从 EOF 开始增量读取新行 (6.181167ms)
+✔ 自由选框等比居中，托盘换图更新裁切，切回默认图标清空样式 (1.540667ms)
+✔ 导入保留动图字节，立即通知托盘，覆盖同格式时换地址并持久化选框 (16.380125ms)
+✔ HEX 手输三位后可继续输入六位，非法值禁止提交，回车提交规范色号 (6.161084ms)
+✔ 动图编辑取消不上传，确认一次即可把预览结果应用到刷新后的绑定行 (3.70975ms)
+✔ 配置加载 / HTTP / OTEL 这类噪声全部忽略 (0.669416ms)
+✔ ERROR 级别一律算错误 (0.070791ms)
+✔ 工具执行 / 补丁应用到 tool_call (0.157167ms)
+✔ 回合 / 流式输出算思考 (0.951209ms)
+✔ 普通 INFO 生命周期事件不误报 (0.098584ms)
+✔ HSV → RGB 基础色 (4.175792ms)
+✔ HEX 解析与格式化 (0.254625ms)
+✔ HSV 往返一致 (0.436625ms)
+✔ normalizeHex 容错 (0.218583ms)
+[wallpaper] 壁纸展示已关闭（省电模式）（action=mock-isolated）
+[wallpaper] 壁纸展示已开启（action=mock-isolated）
+✔ 圆环几何：越界值被夹取 (1.038125ms)
+✔ 缺省时返回默认值 (1.867417ms)
+✔ 合法值被采用 (0.141375ms)
+✔ 越界/非法值回落到默认 (0.098334ms)
+✔ 壁纸展示开关：normalizeUiConfig、进程检测与 /wallpaper 路由（省电模式） (8.508791ms)
+✔ 使用指南版本抑制：guideDismissedVersion 归一化与 /ui 持久化 (1.192042ms)
+✔ 客户端与账本采用渐进披露，核心 KPI 保持在明细展开区之外 (0.84275ms)
+✔ 图标拖放校验覆盖 MIME、扩展名、空文件与 8 MB 上限 (1.624458ms)
+✔ 客户端操作完成或取消后清理保存状态，失败保留行内恢复提示 (2.0395ms)
+✔ 圆环拖拽状态同步到预览容器、手柄和提示文本 (14.854083ms)
+✔ 账本请求失败保留旧数据与指标，成功重试后恢复 ready (0.681167ms)
+✔ 新增可见文案具备中英文词条 (1.118917ms)
+✔ assistant/message：优先上墙思考日志（reasoning） (4.558417ms)
+✔ assistant/message：没有推理时才退回最终输出 (0.215209ms)
+✔ 长思考日志整段保留，不再截成一句话 (0.146083ms)
+✔ assistant/message：推理文本保留换行（右侧视窗按原文展示） (0.133459ms)
+✔ assistant/message：纯工具调用不算文本事件 (0.218042ms)
+✔ tool/call 带上工具名，tool/result 记一次结果 (0.806208ms)
+✔ 元数据行不产生事件（否则壁纸永远常亮） (0.181209ms)
+✔ assistant/message 带 usage：同时产出 token 事件（含上下文占用率） (0.143ms)
+✔ 报错行 → error (0.193875ms)
+✔ 坏行/空行安全返回 null (0.124542ms)
+✔ 多会话并行时按文件路径隔离 request/context（互不覆盖） (0.127333ms)
+✔ captureText=false：仅发 thought 与数值 token，绝不泄露正文内容 (0.130292ms)
+✔ JSONL：从常见字段里取文本 (1.11725ms)
+✔ 工具调用行 (0.49ms)
+✔ 纯文本行与噪声 (0.087125ms)
+[event] codex · tool_call {"name":"tool0"}
+[event] codex · tool_call {"name":"tool1"}
+[event] codex · tool_call {"name":"tool2"}
+[event] codex · tool_call {"name":"tool3"}
+[event] codex · tool_call {"name":"tool4"}
+[event] codex · tool_call {"name":"tool5"}
+[event] codex · tool_call {"name":"tool6"}
+[event] codex · tool_call {"name":"tool7"}
+[event] codex · tool_call {"name":"tool8"}
+[event] codex · tool_call {"name":"tool9"}
+[event] codex · tool_call {"name":"TOOL0"}
+[event] chatgpt-desktop · tool_call {"name":"tool0"}
+[event] ollama · tool_call {"name":"unbound"}
+[stats] 载入今日统计：13 事件 / 11 种工具
+[event] codex · token {"input":5,"output":2}
+[event] codex · token {"input":7470,"cacheRead":0,"output":0}
+[event] chatgpt-desktop · token {"input":7470,"cacheRead":0,"output":0}
+[event] codex · token {"input":300,"used":300,"window":1000}
+[event] codex · token {"input":120,"used":120}
+[event] codex · token {"input":0,"used":0,"window":1000}
+[event] codex · token {"snapshot":true,"maxUsage":0.45}
+[event] anthropic · token {"input":30,"used":30}
+[event] chatgpt-desktop · status {"waiting":true,"title":"确认"}
+[event] codex · text {"text":"模拟"}
+[event] codex · tool_call {"name":"read"}
+[event] codex · token {"used":120,"input":120,"output":22}
+[event] codex · text {"text":"已采集"}
+✔ 按绑定与实际来源统计，共用商标不串数据，工具次数不受榜单长度限制 (13.606083ms)
+✔ 高峰速率不受旧的 500 条上限影响，十秒边界和未来事件不计入 (19.67225ms)
+✔ 用量按账本、当前币种和视图取值，未计量来源不补零，排除已禁用客户端 (4.586291ms)
+✔ 悬停汇总与控制台今日账本一致，按总价舍入且不累加分项舍入误差 (7.747167ms)
+✔ 上下文快照不沿用旧会话窗口或用量，未知占用与实测零分开 (1.186667ms)
+✔ 仅显示今日授权正文和当前视图待确认项，标示演示数据，恢复后清掉模拟曲线 (1.346375ms)
+✔ 午夜后即使没有新事件也清零今日统计，延迟写入仍落在原日期 (1.552916ms)
+[event] codex · tool_call {"name":"read"}
+✔ 弹窗首屏立即请求，隐藏时停更，重新打开不闪回旧值，断线后恢复 (18.154583ms)
+✔ summarizeOllamaPs：模型上下线触发 status 与上下文窗口 token 事件 (3.523208ms)
+✔ mapClineMessage：解析 reasoning / text / tool / api_req_started (0.16425ms)
+✔ ClineConnector：首次扫描不回放历史，仅增量发射新消息 (1.821375ms)
+✔ normalizeOllamaBaseUrl：仅允许本机回环地址，拒绝文件夹或外网 URL (0.241875ms)
+[kimi-desktop] tailing 1 active session(s)
+[kimi-desktop] wire tailing 1 session(s)
+[kimi-desktop] tailing 1 active session(s)
+[kimi-desktop] tailing 1 active session(s)
+[kimi-desktop] wire tailing 1 session(s)
+✔ 识别 Kimi 真实格式：用户 / 助手消息 + 工具调用与结果 (105.468042ms)
+[kimi-desktop] tailing 1 active session(s)
+[kimi-desktop] tailing 1 active session(s)
+[kimi-desktop] wire tailing 1 session(s)
+✔ tool 角色的消息不重复上墙（结果已由 tool.result 覆盖） (102.050208ms)
+[kimi-desktop] tailing 1 active session(s)
+[kimi-desktop] tailing 2 active session(s)
+[kimi-desktop] wire tailing 2 session(s)
+✔ 截流摘要（context.apply_compaction）带 ⟲ 标记上墙 (102.771542ms)
+[kimi-desktop] tailing 2 active session(s)
+[kimi-desktop] tailing 2 active session(s)
+[kimi-desktop] tailing 2 active session(s)
+[kimi-desktop] tailing 1 active session(s)
+[kimi-desktop] wire tailing 1 session(s)
+✔ 并行会话：同时跟踪多个 conv 的 wire.jsonl (152.8605ms)
+[kimi-desktop] tailing 1 active session(s)
+[kimi-desktop] wire tailing 0 session(s)
+[kimi-desktop] tailing 1 active session(s)
+✔ 半行与 UTF-8 多字节跨块写入不丢行 (102.327459ms)
+✔ 旧会话跨越多个读取块，过滤旧时间戳直到文件末尾并接收新用量 (6.198959ms)
+[grok-desktop] tailing 2 Grok Build session file(s)
+✔ 新增客户端（MiMo / GLM / Grok / 豆包）已在 VENDOR_PRESETS 与 detectInstalled 中完整注册 (3.133334ms)
+✔ assembleConnectors：新增客户端及 Claude Code / Cline 在 captureText=false 时均正确装配 (0.75375ms)
+✔ mapClaudeCodeLine & mapClineMessage：captureText=false 绝不泄露正文，仅发工具/精确 token/非正文信号 (0.530417ms)
+✔ GrokBuildConnector & mapGrokBuildLine：增量尾随 chat_history.jsonl / events.jsonl 并严守隐私开关 (5.159666ms)
+✔ parseClaudeCodeFile：按 requestId 去重流式分片 usage，避免重复记账 (2.815875ms)
+✔ parseGrokSessionFile & createUsageAnalyzer：支持 Grok Build 估算与 MiMo 数据目录账本扫描 (9.135792ms)
+✔ pricing.mjs：MiMo / GLM / Grok / 豆包 2026 内置单价表命中准确 (0.492208ms)
+✔ Browser Companion sites.js：识别新增 MiMo / 智谱 GLM / Grok / 豆包 网页端站点 (1.081167ms)
+✔ 软件内联动：在通道·客户端新增预设/自定义客户端后，系统·集成价目表与概览·预览 Token 账本同步更新 (21.265834ms)
+✔ Token 账本四维度（当日/本周/近7日/本月）与热力图弹窗数据结构及前端交互接线 (2.429792ms)
+✔ 首选端口空闲时原端口启动，兼容 THINKING_DESKTOP_PORT (193.313792ms)
+✔ 默认首选 7799 且只监听回环地址，首次发布的端口与实际监听一致 (4.596ms)
+ℹ 默认启动实测：51525（EADDRINUSE）
+✔ 默认 7799 被占用时自动避让，原监听不受影响 (169.226792ms)
+✔ 权限错误直接上报，不触发端口避让 (0.474958ms)
+✔ 原子替换失败时释放监听并清理临时文件 (3.441791ms)
+✔ 首选端口空闲时原端口启动，默认值为 7799 (61.561084ms)
+ℹ 本机 7799 已被占用。模拟默认端口成功监听，另用真实空闲端口验证绑定
+✔ 默认 7799 被占用时避让并公告实际地址，不接触原服务 (4.992458ms)
+ℹ 保留本机已有的 7799 监听，不向其发送请求
+[server] THINKING_DESKTOP_CONNECTORS=off：真实连接器全部停用（演示/测试模式）
+✔ AI_SETUP 的地址发现示例只接受与公告一致的回环端口和版本 (247.315625ms)
+Thinking Desktop → http://127.0.0.1:51553
+  /       预览（加 ?debug=1 显示状态面板）
+  /wall   壁纸地址（Lively / Wallpaper Engine 使用）
+  /stream SSE 事件流 · /state JSON 状态 · /health 自检
+已注册 connector: （无）
+zstd: ok
+✔ 后台发现旧端口被接管，排空在途请求并让 Web、常驻 MCP 和 API 客户端继续工作 (132.989166ms)
+✔ 并发冲突只迁移一次，先自检、原子发布、广播，再排空旧请求 (21.68875ms)
+✔ 巡检忽略单次故障，对连续的监听身份不符自动迁移 (56.75775ms)
+[port-guard] 候选监听未通过 /health 自检
+✔ 候选健康检查失败或超时都保留旧入口，下次可重试 (107.26825ms)
+[port-guard] EEXIST: file already exists, mkdir '/Users/sim/Documents/MCPServer/repo/Thinking Desktop/.td-worktrees/td_ui_09_ship_readiness_and_learn_taste-r1/test/.td-migrate-NRmVhg/data'
+✔ 状态发布失败撤销候选监听，不广播、不遗留临时文件 (3.350458ms)
+✔ 监听意外关闭后立即恢复，停机时取消未完成的迁移 (26.5275ms)
+[server] THINKING_DESKTOP_CONNECTORS=off：真实连接器全部停用（演示/测试模式）
+✔ 旧长连接在宽限期后释放，不影响新监听 (114.139458ms)
+Thinking Desktop → http://127.0.0.1:51561
+  /       预览（加 ?debug=1 显示状态面板）
+  /wall   壁纸地址（Lively / Wallpaper Engine 使用）
+  /stream SSE 事件流 · /state JSON 状态 · /health 自检
+已注册 connector: （无）
+zstd: ok
+✔ 真实应用从被占用的首选端口启动，两路 SSE 同步迁移且保持原视图 (22.567541ms)
+[event] deepseek-harness · token {"model":"deepseek-chat","input":1000,"cacheRead":3000,"output":500,"used":4000,"window":100000}
+[event] kimi-desktop · token {"model":"kimi-k2","maxUsage":0.4,"snapshot":true}
+✔ summarizeUsage：正确计算总 Token、缓存命中率与估算成本 (0.828542ms)
+✔ store 累计 token 明细并忽略 snapshot 快照事件 (5.052375ms)
+✔ 多币种定价（$ / ¥）：支持混合币种单价、汇率折算与实时重算 (12.224375ms)
+✔ 按 App 路径汇总 CPU（含 helper 子进程） (0.614375ms)
+✔ 不匹配其它 App / 系统进程 (0.0815ms)
+✔ 支持正则匹配 (0.063375ms)
+✔ comm 里带空格也能解析 (0.054125ms)
+✔ 空输入安全 (0.357833ms)
+✔ 按子串汇总 CPU (1.204959ms)
+✔ 按正则汇总 CPU (0.181875ms)
+✔ 进程名精确匹配（basename，含 Windows 反斜杠与 .exe） (0.280167ms)
+✔ Windows 累计 CPU 秒按采样间隔换算为瞬时 %CPU (0.454041ms)
+✔ 半径基准与 halo 一致（max(H*0.78, W*0.30)） (0.7975ms)
+✔ 环带厚度与 halo 一致（90–240 之间，取 H*0.3 / W*0.13 的较小者） (0.06625ms)
+✔ 拖拽：指针 → 归一化圆心并夹在 0–1 (0.371667ms)
+✔ 缩放：按指针到圆心的像素距离换算 scale (0.090958ms)
+✔ clampRing：越界与非法值回落 (0.087625ms)
+✔ pixelRadius：预览像素半径 (0.047292ms)
+✔ 常驻 MCP 和 Hook 读取同一安装的端口与对应令牌，失败后仅重试新公告 (27.271917ms)
+✔ VS Code 命令按最新公告打开控制台并在迁移后切换视图 (5.2085ms)
+✔ 拒绝无效端口、外部地址和不匹配的健康响应，不泄露令牌或重放写请求 (2.683916ms)
+✔ 浏览器扩展重新读取已授权文件，旧端口失效后按新公告发送，撤销权限后停止 (2.077875ms)
+✔ Web SSE 退避重连，验签拒绝伪造、异实例与旧公告，迁移保留路径、查询和锚点 (14.81725ms)
+[server] THINKING_DESKTOP_CONNECTORS=off：真实连接器全部停用（演示/测试模式）
+Thinking Desktop → http://127.0.0.1:51510
+  /       预览（加 ?debug=1 显示状态面板）
+  /wall   壁纸地址（Lively / Wallpaper Engine 使用）
+  /stream SSE 事件流 · /state JSON 状态 · /health 自检
+已注册 connector: （无）
+zstd: ok
+[server] THINKING_DESKTOP_CONNECTORS=off：真实连接器全部停用（演示/测试模式）
+Thinking Desktop → http://127.0.0.1:51514
+  /       预览（加 ?debug=1 显示状态面板）
+  /wall   壁纸地址（Lively / Wallpaper Engine 使用）
+  /stream SSE 事件流 · /state JSON 状态 · /health 自检
+已注册 connector: （无）
+zstd: ok
+[server] THINKING_DESKTOP_CONNECTORS=off：真实连接器全部停用（演示/测试模式）
+Thinking Desktop → http://127.0.0.1:51515
+  /       预览（加 ?debug=1 显示状态面板）
+  /wall   壁纸地址（Lively / Wallpaper Engine 使用）
+  /stream SSE 事件流 · /state JSON 状态 · /health 自检
+已注册 connector: （无）
+zstd: ok
+✔ 独立入口公布真实端口，两个 API 返回同一签名快照并保留现有健康指标 (31.087625ms)
+[server] THINKING_DESKTOP_CONNECTORS=off：真实连接器全部停用（演示/测试模式）
+Thinking Desktop → http://127.0.0.1:51524
+  /       预览（加 ?debug=1 显示状态面板）
+  /wall   壁纸地址（Lively / Wallpaper Engine 使用）
+  /stream SSE 事件流 · /state JSON 状态 · /health 自检
+已注册 connector: （无）
+zstd: ok
+[server] THINKING_DESKTOP_CONNECTORS=off：真实连接器全部停用（演示/测试模式）
+Thinking Desktop → http://127.0.0.1:51526
+  /       预览（加 ?debug=1 显示状态面板）
+  /wall   壁纸地址（Lively / Wallpaper Engine 使用）
+  /stream SSE 事件流 · /state JSON 状态 · /health 自检
+已注册 connector: （无）
+zstd: ok
+✔ 拒绝其他实例、公钥替换、字段篡改和错误签名 (28.8735ms)
+✔ 本机热迁移后两路命名 SSE 与 API 一致，拒绝异实例监听、旧签名和重复世代 (32.173917ms)
+✔ 所有 POST 写接口默认拦截无令牌请求（含 /ui /stats /agents/icon /test/pause /test/resume） (2.293625ms)
+✔ 非本机 Origin 或非回环 Host 均返回 403 (2.042333ms)
+✔ 合法令牌放行写接口；普通只读 GET 放行，副作用 GET 仍需令牌 (1.3485ms)
+✔ 流式请求体超限抛出 PayloadTooLargeError（防 chunked 绕过 Content-Length） (0.7955ms)
+✔ 畸形编码路径与 .. 图标请求安全返回 400 不抛异常 (2.653917ms)
+✔ /fs 限制在 home 目录内，且仅在 hidden=1 时列出点开头隐藏目录 (8.100583ms)
+✔ 语义 Token：浅/深主题 primary/secondary/muted 在全部常规表面、status 在 default 上均达 WCAG AA ≥4.5:1 (0.653ms)
+✔ 语义 Token：muted 与 disabled 角色分离，兼容别名指向 muted，表面/文字 Token 保持黑白灰单色 (0.27575ms)
+✔ theme.js：system/light/dark 持久化、非法值归一化、storage 跨页同步与 #uiTheme 双向同步 (0.934541ms)
+✔ theme.js：localStorage 被禁用/抛错时回退 system 且不阻断当前会话主题应用 (2.307708ms)
+✔ Console i18n：中英词典键集合完全一致、HTML data-i18n* 引用零缺失、插值占位符一致 (3.10875ms)
+✔ 动效与无障碍静态契约：统一 motion Token、tabular-nums、focus-visible、reduced-motion 与 Tray 无冗余 DOM 写入 (0.37325ms)
+✔ 走查证据与文档诚实性：门禁全绿、截图可溯、开放 P1 与未验证平台如实记录不得静默抹除 (8.57575ms)
+[codex] polling /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-sqlite-5fBKWC/logs_2.sqlite (from id=3)
+✔ SqlitePollConnector：启动跳历史、增量消费，且日志轮换后重置 _lastId 不丢事件 (6.63325ms)
+[event] deepseek-harness · status {"running":1}
+[event] deepseek-harness · status {"running":1}
+[event] deepseek-harness · status {"running":0}
+[event] deepseek-harness · tool_call {"name":"bash"}
+[event] deepseek-harness · tool_result {}
+[event] deepseek-harness · status {"running":1}
+[event] deepseek-harness · tool_call {"name":"bash"}
+[event] deepseek-harness · status {"running":false,"note":"app quit"}
+[event] deepseek-harness · status {"running":1}
+[event] deepseek-harness · status {"running":true,"note":"initial"}
+[event] deepseek-harness · status {"running":1}
+[event] deepseek-harness · status {"running":0}
+[event] deepseek-harness · status {"running":0}
+[event] kimi-desktop · status {"running":1}
+[event] kimi-desktop · status {"running":0}
+[event] deepseek-harness · status {"running":1}
+[event] deepseek-harness · status {"running":0}
+[event] codex · error {"message":"boom"}
+[event] codex · error {"message":"boom2"}
+[event] deepseek-harness · text {"text":"分析 store.mjs 中的工作区标签","kind":"think"}
+[event] anthropic · text {"text":"修复计费接口幂等性","kind":"output"}
+[event] kimi-desktop · text {"text":"测试注入文本不应落盘","kind":"think"}
+✔ 回合进行中：60s 没有新事件仍然 busy（长构建不误判收工） (5.264667ms)
+✔ 回合结束：turn/end 立即解除 busy (2.149916ms)
+✔ 工具未返回：tool_call 之后保持 busy，tool_result 收尾后按事件窗口回落 (1.205291ms)
+✔ 进程退出（无 turn/end）会清掉残留的回合/工具 (0.840375ms)
+✔ 残留回合不会永久挂住：完全静默超过 20 分钟自动失效 (0.97ms)
+✔ 进程守护的 boolean running 不会被当成回合（避免一开 App 就永久 busy） (1.149666ms)
+✔ 多并行会话：Session A turn/end 不会清零仍在运行的 Session B (5.848166ms)
+✔ 长任务完成与报错：触发 notify 合成提醒事件（短回合不触发） (3.462583ms)
+✔ 工作区标签提取与本地思考流历史回溯 (3.710417ms)
+✔ 扩展 Origin 与配对令牌安全边界：chrome-extension 仅可写 /api/v1/events，严禁越权 (3.794459ms)
+✔ Browser Companion sites.js：识别 6 大网页 AI 站点与防抖生成态状态机 (0.799459ms)
+✔ Browser Companion 与 VS Code 扩展清单完整性校验 (0.205ms)
+✔ installer.mjs：MCP 配置安全合并、自动备份 .td.bak 与精准卸载 (6.609875ms)
+✔ installer.mjs：Claude Code Hooks 幂等合并、保留用户自定义 Hook 与精准卸载 (6.701042ms)
+✔ installer.mjs：损坏 JSON 拒绝覆盖 + 未知目标拒绝 + .ingest-token 禁止调用 /tools/install (4.417792ms)
+[event] gemini-desktop · status {"running":1,"sessionId":"default","phase":"Designing tools","workspace":"ThinkingDesktop"}
+[event] gemini-desktop · thought {"note":"Designing tools","workspace":"ThinkingDesktop"}
+[event] gemini-desktop · text {"text":"验证 token [REDACTED] 自动脱敏","kind":"think","stream":true,"workspace":"ThinkingDesktop"}
+[event] gemini-desktop · tool_call {"name":"run_command","sessionId":"default"}
+[event] gemini-desktop · token {"model":"gemini-2.5-pro","input":2000,"cacheRead":1000,"output":500,"used":3000,"window":1000000}
+[event] custom-newbot · status {"waiting":true,"sessionId":"wb-1","title":"待确认","message":"是否继续"}
+[event] custom-newbot · thought {"note":"waiting_input"}
+[event] custom-newbot · notify {"kind":"warn","level":"warn","title":"待确认","message":"是否继续"}
+[event] gemini-desktop · tool_result {"name":"run_command","sessionId":"default","ok":true}
+✔ scrubSecrets & normalizeV1Event：覆盖全部事件类型并自动脱敏密钥 (4.162625ms)
+✔ security.mjs：只写作用域令牌 .ingest-token 仅放行 /api/v1/events 与 /ingest，拦截管理接口 (3.871084ms)
+✔ routes/events.mjs + MCP Handler：8 个 Tools 与 3 个 Resources 全流程端到端验证 (12.817375ms)
+[event] gemini-desktop · status {"running":1,"sessionId":"main-1","phase":"Planning","workspace":"","role":"coordinator"}
+[event] gemini-desktop · thought {"note":"Planning","role":"coordinator"}
+[event] gemini-desktop · thought {"note":"Reading repo","parentSessionId":"main-1","role":"researcher"}
+[event] gemini-desktop · thought {"note":"Auditing (65%)","phase":"Auditing","percent":65,"parentSessionId":"main-1","role":"researcher"}
+[event] gemini-desktop · thought {"note":"waiting_input","parentSessionId":"main-1","role":"coder"}
+[event] gemini-desktop · notify {"kind":"warn","level":"warn","title":"审批命令","message":"是否执行迁移脚本？","parentSessionId":"main-1","role":"coder"}
+[event] gemini-desktop · thought {"note":"Migrating","parentSessionId":"main-1","role":"coder"}
+✔ mcp-server.mjs：真实 stdio 子进程 JSON-RPC 2.0 握手与 tools/list (55.350458ms)
+✔ hook.mjs：Claude Code Hook JSON 与 CLI 参数映射正确 (0.460041ms)
+✔ Phase D：多 Agent 协同树（parentSessionId/role）、waiting_input 自动清除与结构化通道去重标记 (2.420042ms)
+✔ 账本日历筛选 Codex 后按端口着色，账号对照与本地用量和费用分离 (22.309584ms)
+✔ 动态静默：空闲占过渡窗口的比例匀速爬升，窗口末到达 1 (0.108333ms)
+✔ 动态静默：busyUntil 未到期保持全速；窗口内按比例爬升 (0.0855ms)
+✔ 动态静默：单一形态只看选中 agent，思考即全速、不思考即静默 (0.059708ms)
+✔ 停环：超过 hold 没工作信号才进待机 (0.061917ms)
+✔ 停环：busyUntil 未到期时不待机（回合进行中） (0.032125ms)
+✔ 停环：单一形态只看选中 agent 的 thinking (0.162916ms)
+✔ busy：只认回合/工具未结束，不认「刚有事件」（否则静默会晚 20s） (0.052375ms)
+✔ 活跃来源：status 与超时的不算 (0.52825ms)
+✔ 曲线归一化：补齐到 60 点且过滤非法值 (0.099ms)
+✔ agent 柱高按累计事件占比 (0.155791ms)
+✔ headline：取首句，超长截断 (0.392416ms)
+✔ validateAllowedUrl：仅放行 https://software.terrafin.top (0.424375ms)
+✔ compareSemver / compareVersions：语义化版本与 YYMMDD 版本比较正确 (0.2525ms)
+✔ parseDownloadPageHtml：支持 YYMMDD 版本号（RELEASE v261207 与产物文件名） (0.783917ms)
+✔ parseDownloadPageHtml + parseSha256Sums：解析下载页版本、产物与校验和 (0.326041ms)
+✔ checkForUpdate：清单优先，清单不可用时自动回退解析下载页 HTML (1.46425ms)
+✔ 共置 Webpage 仓库存在时，真实 thinkingwallpaperdownload.html 与 thinking-version.json 一致 (0.255875ms)
+[event] gemini-desktop · status {"running":1}
+[event] gemini-desktop · token {"model":"gemini-antigravity","used":6000,"window":1000000,"estimatedWindow":true,"input":1200,"cacheRead":4800,"output"
+[event] gemini-desktop · token {"model":"gemini-chat","input":2064,"cacheRead":0,"output":16,"method":"estimated"}
+[event] gemini-desktop · token {"model":"gemini-chat","input":0,"cacheRead":0,"output":6117,"deltaOnly":true,"method":"estimated"}
+✔ estimateTokensFromText：正确区分中文、英文与代码符号并保持单调 (0.828375ms)
+✔ extractExplicitUsage：兼容所有主流格式并扣除 Codex/OpenAI cached_input 重复计数 (0.881792ms)
+✔ 多客户端文件解析：精确解析 + 缺失 usage 时的输出逆向估算 + 昨日过滤 (6.522416ms)
+✔ createUsageAnalyzer：scope 过滤、与实时 liveUsage 融合去重、connectorsOff 隔离及路由 (28.077208ms)
+✔ 实时连接器与 store：Antigravity/Kimi 发射 token 且不被 status 1s 限流误杀 (2.498625ms)
+✔ Gemini 普通聊天（ChatInfo2.store）：元数据逆向估算、旧会话批量同步防误计与 Antigravity 双通道隔离 (21.291375ms)
+✔ Gemini 普通聊天增强：流式字节增长补发、跨天续聊不误丢、tasks 目录兜底与 Antigravity 防误报 (10.567666ms)
+✔ Codex 归档与原件去重，跨天重放、缓存及推理不重复，ChatGPT 活动不折算用量 (4.277125ms)
+✔ Codex 缺本轮用量时取相邻累计差值，跨日不结转，重播和计数回退不重复 (0.880625ms)
+✔ Codex 独立归档按本地日入账，同一 rollout 移动与压缩不双计，标明自动审查 (2.036334ms)
+✔ Codex 超过 48 MiB 的长会话保留文件首尾用量，分块不截断记录 (17.564834ms)
+✔ Kimi 仅完整匹配旧版首块之后的跨日重放时排除实时累计，保留真实历史与新增 (22.690791ms)
+[test] watching /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-zstd-kbTC9L (depth≤4)
+[test] watching /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-zstd-z8hJ7G (depth≤4)
+✔ 多层目录里的会话能被发现，启动时不回放历史 (578.345584ms)
+[test] watching /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-zstd-9WTXYU (depth≤4)
+✔ 文件没变化时不重复上报 (720.411709ms)
+[test] watching /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-zstd-oXQbcE (depth≤4)
+✔ 新出现的会话：先登记偏移，之后追加的事件照常上报 (718.742916ms)
+[test] watching /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-zstd-ipEmTw (depth≤4)
+✔ 窗口外的老会话不参与轮询 (256.518ms)
+[test] watching /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-zstd-Gf9Tyi (depth≤4)
+✔ 文件被重写回滚时不刷屏 (538.730083ms)
+[test] watching /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-zstd-JK3cHU (depth≤4)
+✔ 首次见到会话时可按尾部恢复进行中的回合（onFirstSight） (321.861083ms)
+[test] watching /var/folders/br/mh3t7sx946q9014tdq6rq3nm0000gn/T/td-zstd-wTDOKZ (depth≤4)
+✔ 首次解码会扫描整文件的回合标记（尾巴里没有 turn/start 也能恢复） (509.426709ms)
+✔ 运行期续聊旧会话或新建带时间戳会话：只发射启动后的新行，不吞首轮思考也不回放旧历史 (482.652458ms)
+ℹ tests 204
+ℹ suites 0
+ℹ pass 204
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4679.771667
+
+> thinking-desktop@261221 release:check
+> node scripts/release-check.mjs
+
+Thinking Desktop · 发版验收
+版本 261221
+
+■ 单元测试
+  $ npm test
+  ℹ pass 204
+  ℹ fail 0
+  ℹ cancelled 0
+  ℹ skipped 0
+  ℹ todo 0
+  ℹ duration_ms 4660.164
+  ✓ 通过（5s）
+
+■ 端到端场景测试
+  $ node scripts/e2e-test.mjs
+  还原真实数据与服务…
+  服务已恢复真实连接器；壁纸已重启。文本墙 40 条（演示前 40）
+    ✓ 壁纸运行无页面错误
+  
+  === 结论 ===
+  通过 26/26 · 跳过 10（遮挡）· 快照目录 /Users/sim/Documents/MCPServer/repo/Thinking Desktop/.td-worktrees/td_ui_09_ship_readiness_and_learn_taste-r1/.verify/e2e
+  ✓ 通过（138s）
+
+■ 工作区（8 个未提交改动，确认是否有意）
+
+=== 验收结论 ===
+  ✓ 单元测试（5s）
+  ✓ 端到端场景测试（138s）
+
+全部通过，可以发版：提交 → 打 tag（git tag v<版本> && git push --tags）→ GitHub Release

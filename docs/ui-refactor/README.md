@@ -6,6 +6,41 @@
 > 设计约束见 [`.impeccable.md`](../../.impeccable.md)，验收场景见 [acceptance.md](acceptance.md)。
 > TD-UI3 的语义 Token、主题存储与数字排版实现见 [tokens.md](tokens.md)。
 
+---
+
+## 0. 当前状态追踪（TD-UI9 回写，2026-12-28）
+
+> **阅读指引**：下方第 1～8 节是 TD-UI1 在初版基线 `f8f2a8d` 上的**历史审计快照**（其中行号、代码片段和「当前实现」描述均为当时事实），保留用于追溯问题来源，**请勿直接当作当前代码现状引用**。
+>
+> 当前状态以本节追踪表、[`.impeccable.md`](../../.impeccable.md)、[发布前走查报告 `ship-readiness.md`](ship-readiness.md) 与 [验收矩阵 `acceptance.md` 第 11 节](acceptance.md#11-td-ui9-发布前全量-ui-与无障碍走查执行记录2026-12-28) 为准。
+>
+> 本轮走查代码基线：`d70b8249617ca2f9a8d6f8796e6d01f4d2f53b81`（版本 `261221`，含 TD-UI2～TD-UI8 合并结果）。浏览器实测证据目录：`evidence/261221-d70b824/`。
+
+| ID | 初始级别 | TD-UI9 当前状态 | 当前证据（源码 + 运行时实测） | 未闭合项 / 对应新 Finding |
+|---|---|---|---|---|
+| `UI-001` | P1 | **原问题已解决**（Token 层）；整体文本对比度另受浅色残留约束 | `--dim`/`--faint` 已映射 `--td-text-muted`（`web/ui/tokens.css:65-66`），`#595960` 退出文字 Token；深/浅 Token 对比度全 ≥4.5:1；Console 深色 858/858、Config 浅/深各 159/159 文本节点达标（`results.json`、`ship-readiness.test.mjs`） | 浅色 Console 另有写死裸色导致的 `SHIP-A11Y-007`（P1，非 `--faint` 引起） |
+| `UI-002` | P1 | **主流程已解决，细节与读屏待收口** | `#composite` 与厂商项均为原生 `<button>`（`tray.html:228`、`tray/icons.js:70`）；`aria-expanded`/`aria-pressed`/状态词 `aria-label` 齐全；Tab/Enter/Space 完成展开、单选、回综合实测通过 | `SHIP-A11Y-008`（P2 方向键漫游/Escape）、`SHIP-A11Y-009`（P3 单一综合标状态词）；VoiceOver/Narrator **未验证** |
+| `UI-003` | P1 | **部分解决，仍有 P1 残留** | 命令面板与 Config 调色盘已用原生 `<dialog>`，具备初始焦点、Escape、键盘 HEX 与错误 `role=alert`；取消调色盘焦点回触发器实测通过 | `SHIP-A11Y-002`（P1 guide/ledger）、`SHIP-A11Y-003`（P1 Console HSV 调色盘）；`SHIP-A11Y-004`（P2 fsPop）、`SHIP-A11Y-010`（P2 Config 保存后焦点丢失）、`SHIP-A11Y-005`（P2 离线层非模态） |
+| `UI-004` | P1 | **主导航已解决，筛选分段残留 P1** | 主导航 `.tabs` 完整 `tab/tablist/tabpanel`、roving `tabIndex`、方向键/Home/End 与响应式 `aria-orientation` 实测通过 | `SHIP-A11Y-001`（P1 `#usagePeriods`/`#ledgerPeriods`/`#ledgerSourceTabs` 误用 `tablist` 且无 `aria-pressed`） |
+| `UI-005` | P1 | **Web 媒体仿真达标；原生壁纸/系统联动未验证** | Chrome `prefers-reduced-motion: reduce` 下 Console/Tray（含展开与单一思考态）/Config 均 0 无限 CSS 动画、综合环 `.r` 停止、`scroll-behavior: auto`、思考文字保留（`results.json` 实测） | Wallpaper 画布动画与 macOS 系统「减少动态」原生联动**未真机验证**；单一综合标静态文字线索见 `SHIP-A11Y-009` |
+| `UI-006` | P2 | **部分改善，仍部分存在** | 三端共享 `tokens.css`/`terafin.css`/`theme.js`；`web/` 中 `launchctl` 字符串已清零（grep 仅余 `x-apple.systempreferences` 深链） | Config 仍是独立内联领域逻辑与中文单语页；`SHIP-PLAT-001`（P2 非 Mac UA 显示并可点击 AX 去授权按钮） |
+| `UI-007` | P2 | **大幅改善，迁移桥与裸色仍在** | `tokens.css` 语义 Token 体系 + `terafin.css` 原语（`.btn`/`.td-switch`/`.td-status`/`.td-disclosure`/motion Token）+ `console/shell.css` 落地 | `terafin.css` 仍保留定向 `!important` 迁移桥（见 `tokens.md` §5）；`console.html` 内联硬编码色直接造成 `SHIP-A11Y-007` |
+| `UI-008` | P2 | **Web 布局已验证达标；原生多屏/DPI 未验证** | Break-UI 223/223 通过（含 200% 缩放等效视口、320px 窄屏、中英、无横向溢出、无破图、无注入）；Ship-UI 英文 720×460@DPR2 无溢出且 AX 名称完整 | Windows 真机 DPI/多屏与 macOS 多屏热插拔**未验证**；普通宽度下开关折行见 `SHIP-LAYOUT-001`（P2） |
+| `UI-009` | P2 | **大部分解决，P2 残留** | `#svc`（`aria-live=polite`）、`#usageState`/`#ledgerState`/Config `#notice`（`role=status`）、错误 `role=alert`、日志不连续播报均验证；保存失败回滚与离线恢复文本可读 | `SHIP-A11Y-006`（P2 `#restartMsg` 无 `role=status`）、`SHIP-A11Y-005`（P2 离线层背景可聚焦）；实际读屏播报**未验证** |
+| `UI-010` | P1 | **源码未解决，Windows 真机未验证** | 只读核查 `win/ThinkingDesktopWallpaper/Program.cs`：`TrayForm` 仍 `TopMost = true`，未见 shell 前台显隐门控（壁纸 `WallForm` 的 WorkerW/`TopMost=false` 不解决 Tray 置顶） | 需 Windows 真机执行 `W-03`；本轮**未验证** |
+| `UI-011` | P1 | **源码未解决，Windows 真机未验证** | 只读核查 `win/ThinkingDesktopWallpaper/*.cs`：未见环带悬停看板与鼠标坐标命中/转发链路（`ConsoleForm.cs` 的加入不覆盖壁纸悬停） | 需 Windows 真机执行 `W-05`；本轮**未验证** |
+| `UI-012` | P2 | **部分解决** | Windows 已有 `ConsoleForm.cs`（单实例 Mutex `Local\ThinkingDesktopConsole`、托盘菜单「打开控制台」与双击 `ShowConsole()`，源码确认）；Web 快捷键 `Ctrl K` 在 Windows UA 实测通过 | Windows 真机入口运行**未验证**；非 Mac UA 的 AX 按钮与 Apple 深链未门控（`SHIP-PLAT-001`） |
+| `UI-013` | P2 | **DOM 稳定性已验证；长时 profile 未做** | Tray `icons` Map 节点复用、`setTrayAttr`/`setTrayText` 先比较再写、Console keyed 原位调和、`poll`/`pollLogs` 单飞与序号守卫；Break-UI 20 次轮询保节点/焦点、400 SSE + 8 并发轮询 `CLS<0.05`（SSE 后实测 CLS 为 0） | 60s CPU/GPU/内存长时 profile 与原生壁纸帧率 profile **未验证** |
+
+### 当前新增但未映射到旧 ID 的独立问题
+
+- `SHIP-A11Y-005`（P2）：全屏离线覆盖层显示时未隔离背景键盘焦点。
+- `SHIP-A11Y-009`（P3）：Tray 单一思考态下常驻综合入口的 `title`/`aria-label` 未包含「思考中」。
+- `SHIP-A11Y-010`（P2）：Config 调色盘保存颜色成功后焦点丢失到 `BODY` 且触发按钮残留 disabled（取消路径正常）。
+- `SHIP-LAYOUT-001`（P2）：Config 行内「绑定」开关宽度不足导致文字折行、按钮高度撑至 50px。
+- `SHIP-A11Y-007`（P1）：浅色主题下 Console 局部硬编码前景色造成 40 个文本节点对比度低于 4.5:1（与 `UI-001` 的 `--faint` 根因不同，单列追踪避免旧问题关闭后掩盖新问题）。
+
+
 ## 1. 审计方法与证据边界
 
 本轮是**静态源码审计与重构规划**，不是视觉或真机验收。已逐文件检查页面结构、样式、键盘事件、状态语义、轮询方式和原生窗口层级；未改动运行代码，未注入演示数据，未访问真实会话正文。

@@ -1,0 +1,1801 @@
+{
+  "generatedAt": "2026-12-28T06:16:17.525Z",
+  "baselineCommit": "d70b824",
+  "productCodeCommit": "d70b824",
+  "productCodeUnchangedByThisTask": true,
+  "nodeVersion": "v24.22.2",
+  "chromeVersion": "Chrome/159.0.8154.113",
+  "os": "darwin arm64",
+  "mockOrigin": "http://127.0.0.1:49622",
+  "checks": [
+    {
+      "name": "Console zh 初始视图：AX 树所有交互控件具备非空可访问名称",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "total": 29,
+        "unnamed": []
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Console Tabs：tab/tablist/tabpanel、aria-controls/labelledby 与 roving tabindex 完整",
+      "ok": true,
+      "detail": {
+        "roles": [
+          "tab",
+          "tab",
+          "tab",
+          "tab"
+        ],
+        "selected": [
+          "true",
+          "false",
+          "false",
+          "false"
+        ],
+        "tabindex": [
+          0,
+          -1,
+          -1,
+          -1
+        ],
+        "panelsOk": true,
+        "orientation": "vertical",
+        "activeId": ""
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Console Tabs 键盘：ArrowDown/End/Home 移动焦点与选中并切换面板可见性",
+      "ok": true,
+      "detail": {
+        "afterDown": {
+          "id": "tab-clients",
+          "sel": "true",
+          "paneHidden": true,
+          "clientsVisible": true
+        },
+        "afterEnd": "tab-system",
+        "afterHome": "tab-overview"
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Console Tabs：响应式 aria-orientation 在 ≤960px 为 horizontal、桌面为 vertical",
+      "ok": true,
+      "detail": {
+        "orientNarrow": "horizontal",
+        "orientWide": "vertical"
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Console Skip link：键盘聚焦时可见且激活后焦点进入 #tabBody",
+      "ok": true,
+      "detail": {
+        "skipBox": {
+          "top": 0.0611872673034668,
+          "bottom": 34.65493726730347,
+          "vis": "matrix(1, 0, 0, 1, 0, -7.93881)"
+        },
+        "skipFocus": "tabBody"
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Console 命令面板：⌘K 打开聚焦搜索框、ArrowDown 选中项、Escape 关闭并回到触发器",
+      "ok": true,
+      "detail": {
+        "palOpen": {
+          "open": true,
+          "focused": "commandInput",
+          "expanded": "true"
+        },
+        "palArrow": true,
+        "palClosed": {
+          "open": false,
+          "focused": "commandTrigger",
+          "expanded": "false"
+        }
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Console 账本热力图：键盘聚焦并回车选中日期后，选中状态与焦点均保持在同日期格",
+      "ok": true,
+      "detail": {
+        "hmKey": "2026-12-01",
+        "hmAfter": {
+          "selected": "2026-12-01",
+          "activeDate": "2026-12-01",
+          "pressed": null
+        }
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Console 账本弹窗：Escape 可关闭",
+      "ok": true,
+      "detail": {
+        "closed": true,
+        "activeId": "BODY",
+        "activeIsTrigger": false
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Console 省电模式与壁纸开关失败恢复（A-10/A-11）：卸载预览、保留账本、失败不锁死按钮且反馈错误、重试恢复",
+      "ok": true,
+      "detail": {
+        "ecoOff": {
+          "enabled": false,
+          "iframeSrc": "about:blank",
+          "offCard": true,
+          "kpi": "94.25M"
+        },
+        "ecoFail": {
+          "enabled": false,
+          "btnDisabled": false,
+          "busy": false,
+          "msg": "切换壁纸失败：simulated wallpaper write failure",
+          "offCardStillShown": true
+        },
+        "ecoRecover": {
+          "enabled": true,
+          "iframeSrc": "/haloflux/?preview=1",
+          "offCard": false
+        }
+      },
+      "group": "A",
+      "groups": [
+        "A"
+      ]
+    },
+    {
+      "name": "Console 服务离线与自动恢复（A-09）：离线层与服务卡片文本明确、未保存查询草稿不丢、恢复后自动还原在线",
+      "ok": true,
+      "detail": {
+        "downState": {
+          "bannerShown": true,
+          "bannerDisplay": "grid",
+          "svcDown": true,
+          "cardState": "down",
+          "healthText": "健康检查失败 · 自动重连中",
+          "queryDraft": "unsaved-draft-query"
+        },
+        "upState": {
+          "bannerShown": false,
+          "bannerDisplay": "none",
+          "svcDown": false,
+          "cardState": "ok",
+          "queryDraft": "unsaved-draft-query"
+        }
+      },
+      "group": "A",
+      "groups": [
+        "A"
+      ]
+    },
+    {
+      "name": "Console 实时反馈语义：实时日志不连续播报；服务状态与账本状态使用 role=status/aria-live",
+      "ok": true,
+      "detail": {
+        "logRole": null,
+        "logLive": null,
+        "svcLive": "polite",
+        "usageRole": "status",
+        "restartRole": null
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "对比度 Token 级（深/浅两套）：primary/secondary/muted/status 文本在常规表面上均达 WCAG AA ≥4.5:1",
+      "ok": true,
+      "detail": {
+        "minDark": 6.68,
+        "minLight": 5.48
+      },
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Console 全程无未捕获 JS 异常",
+      "ok": true,
+      "detail": [],
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Console English + 最小窗口 720×460 (200% DPI)：lang=en、无漏译、无横向溢出、控件不推出视口、AX 名称完整",
+      "ok": true,
+      "detail": {
+        "enAudit": {
+          "lang": "en",
+          "missing": [],
+          "missingCount": 0,
+          "overflow": {
+            "vw": 720,
+            "clientWidth": 720,
+            "scrollWidth": 720,
+            "horizontalOverflow": false,
+            "badControls": [],
+            "badControlCount": 0
+          },
+          "tabText": "Overview",
+          "shortcut": "⌘K"
+        },
+        "axUnnamed": {
+          "ok": true,
+          "total": 29,
+          "unnamed": []
+        }
+      },
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Windows UA：快捷键标签显示 Ctrl K 且 Ctrl+K 可打开命令面板",
+      "ok": true,
+      "detail": {
+        "winAxCheck": {
+          "platform": "Win32",
+          "shortcut": "Ctrl K",
+          "axGrantVisible": true,
+          "axCheckVisible": true,
+          "axStateText": "AX reader: bin/axread not built (run macos/build-axread.sh)",
+          "grantTargetsAppleScheme": true
+        }
+      },
+      "group": "B",
+      "groups": [
+        "B",
+        "C"
+      ]
+    },
+    {
+      "name": "Windows UA 页面无未捕获异常",
+      "ok": true,
+      "detail": [],
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Console 英文页无未捕获异常",
+      "ok": true,
+      "detail": [],
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "forced-colors 媒体仿真（Chrome，非 Windows 真机）：按钮文字与底色可区分且焦点有轮廓或边界",
+      "ok": true,
+      "detail": {
+        "forcedColorsMatches": true,
+        "focusedTag": "BUTTON",
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "tabBorder": [
+          "1px",
+          "solid"
+        ],
+        "indistinctButtons": 0,
+        "totalSampled": 20
+      },
+      "group": "B",
+      "groups": [
+        "B",
+        "C"
+      ]
+    },
+    {
+      "name": "Tray 语义与键盘基础：原生 button、aria-label/aria-expanded 完整，Enter 展开，Tab 进入厂商按钮",
+      "ok": true,
+      "detail": {
+        "traySem": {
+          "compositeTag": "BUTTON",
+          "compositeRole": null,
+          "expanded": "false",
+          "iconTags": [
+            "BUTTON",
+            "BUTTON",
+            "BUTTON",
+            "BUTTON",
+            "BUTTON",
+            "BUTTON",
+            "BUTTON",
+            "BUTTON"
+          ],
+          "allHaveLabel": true
+        },
+        "trayExpanded": {
+          "expanded": "true",
+          "visibleIcons": 7
+        },
+        "trayTabFocus": {
+          "tag": "BUTTON",
+          "isIcon": true,
+          "source": "custom-0-enterpriseenterpriseenterprise"
+        }
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Tray AX 树：所有可见图标按钮具备非空名称与 pressed 状态属性",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "total": 8,
+        "unnamed": []
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Tray 键盘单选 Agent（A-13）：view 与综合标同步、收回列表、焦点回综合入口且 pressed/aria-label 标记当前来源",
+      "ok": true,
+      "detail": {
+        "view": "custom-0-enterpriseenterpriseenterprise",
+        "expandedAttr": "false",
+        "soloMode": true,
+        "compositePressed": "false",
+        "focusedId": "composite",
+        "selectedVendorPressed": "custom-0-enterpriseenterpriseenterprise",
+        "selectedVendorLabel": "Aleksandra Wiśniewska-Kowalczyk 推理工作组 1 / Jo 8 / Aleksandra Wiśniewska-Kowalczyk 推理工作组 15 · 思考中 · 当前形态，切换为单一形态"
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Tray 回到综合形态（A-14）：重新展开并点综合标后 view=all、收回且清除 solo-mode",
+      "ok": true,
+      "detail": {
+        "view": "all",
+        "soloMode": false,
+        "expandedAttr": "false"
+      },
+      "group": "A",
+      "groups": [
+        "A"
+      ]
+    },
+    {
+      "name": "Tray 视图切换失败回滚：/view 500 时 view 保持原值且 aria-busy 清理",
+      "ok": true,
+      "detail": {
+        "view": "all",
+        "busyAttr": null
+      },
+      "group": "A",
+      "groups": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "Tray 同商标合并与自定义图标拆分（A-17）：ChatGPT/Codex 共用商标合并，上传独立商标后单独成标",
+      "ok": true,
+      "detail": {
+        "trayGroups": [
+          "chatgpt-desktop",
+          "custom-solo"
+        ]
+      },
+      "group": "A",
+      "groups": [
+        "A"
+      ]
+    },
+    {
+      "name": "Tray 走查无未捕获异常",
+      "ok": true,
+      "detail": [],
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Tray reduced-motion：展开与单一思考态下无无限动画、综合环静止，展开态思考按钮文字保留「思考中」",
+      "ok": true,
+      "detail": {
+        "trayInfinite": [],
+        "traySoloInfinite": [],
+        "compositeRingAnim": "none",
+        "expandedLabelSample": "Aleksandra Wiśniewska-Kowalczyk 推理工作组 1 · 思考中，切换为单一形态"
+      },
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Config AX 树：可见交互控件全部具备非空可访问名称",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "total": 66,
+        "unnamed": []
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Config 隐私默认（A-02）：未绑定客户端正文勾选框禁用且未勾选；已绑定客户端默认正文关闭",
+      "ok": true,
+      "detail": {
+        "disabledCaptureDisabled": true,
+        "disabledCaptureChecked": false,
+        "enabledUncheckedCount": 17
+      },
+      "group": "A",
+      "groups": [
+        "A",
+        "G"
+      ]
+    },
+    {
+      "name": "Config 壁纸开关：role=switch 的 aria-checked 与文本状态同步切换",
+      "ok": true,
+      "detail": {
+        "checked": "true",
+        "text": "运行中"
+      },
+      "group": "A",
+      "groups": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "Config 解绑保存（A-02/A-03）：只 PATCH enabled 字段、不隐式改动 captureText，成功后开关与 role=status 反馈同步",
+      "ok": true,
+      "detail": {
+        "bindOffPost": {
+          "source": "custom-0-enterpriseenterpriseenterprise",
+          "enabled": false
+        }
+      },
+      "group": "A",
+      "groups": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "Config 保存失败回滚（G 隔离与反馈）：失败提示为 error 状态可读文本，服务端状态重新同步、按钮恢复可用",
+      "ok": true,
+      "detail": {
+        "checkedAfterRollback": "true",
+        "disabledAfterRollback": false,
+        "noticeText": "保存失败：simulated write failure。请重试。",
+        "noticeState": "error"
+      },
+      "group": "A",
+      "groups": [
+        "A",
+        "G"
+      ]
+    },
+    {
+      "name": "Config 调色盘无效 HEX：提示位于 role=alert 且不发送写请求、弹窗不关闭",
+      "ok": true,
+      "detail": {
+        "invalidNotice": {
+          "text": "请输入 3 位或 6 位十六进制色号，例如 #8B5CF6。",
+          "role": "alert",
+          "customColor": "#4d6bfe"
+        },
+        "postsBeforeInvalid": 3,
+        "postsAfterInvalid": 3
+      },
+      "group": "A",
+      "groups": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "Config 调色盘键盘 HEX（A-05 保存）：初始焦点在 HEX 输入框，合法 HEX 规范化为大写保存并关闭弹窗",
+      "ok": true,
+      "detail": {
+        "colorPost": {
+          "source": "custom-0-enterpriseenterpriseenterprise",
+          "color": "#1A2B3C"
+        },
+        "palInitialFocus": "customHex"
+      },
+      "group": "A",
+      "groups": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "主题持久化与跨页同步：light 写入并在新 Console 同步生效；system 移除属性；损坏存储回退 system",
+      "ok": true,
+      "detail": {
+        "cfgLight": {
+          "attr": "light",
+          "stored": "light",
+          "surface": "#ffffff"
+        },
+        "consoleSynced": {
+          "attr": "light",
+          "stored": "light",
+          "surface": "#ffffff"
+        },
+        "themeCorrupt": {
+          "read": "system",
+          "attr": null,
+          "control": "system"
+        }
+      },
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Config 1024×768 无页面级横向溢出或控件推出视口",
+      "ok": true,
+      "detail": {
+        "vw": 1009,
+        "clientWidth": 1009,
+        "scrollWidth": 1009,
+        "horizontalOverflow": false,
+        "badControls": [],
+        "badControlCount": 0
+      },
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Config 全程无未捕获 JS 异常",
+      "ok": true,
+      "detail": [],
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Config 浅色主题过渡稳定后开关表面/轨道使用语义 Token 色值",
+      "ok": true,
+      "detail": {
+        "bg": "rgb(255, 255, 255)",
+        "trackBg": "rgb(17, 17, 20)",
+        "color": "rgb(17, 17, 20)"
+      },
+      "group": "B",
+      "groups": [
+        "B"
+      ]
+    },
+    {
+      "name": "Config reduced-motion：思考呼吸动画与全部无限动画停止，静态「思考中」文字状态仍保留",
+      "ok": true,
+      "detail": {
+        "cfgInf": [],
+        "cfgPseudoAnim": "none",
+        "cfgStaticText": "思考中"
+      },
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    },
+    {
+      "name": "Console reduced-motion：平滑滚动关闭、按钮过渡为 0s、无无限循环 CSS 动画",
+      "ok": true,
+      "detail": {
+        "scrollBehavior": "auto",
+        "btnTransition": "0s",
+        "infinite": []
+      },
+      "group": "C",
+      "groups": [
+        "C"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "SHIP-A11Y-001",
+      "severity": "P1",
+      "surface": "Console",
+      "title": "周期与来源筛选容器声明 role=tablist，但子按钮无 role=tab 且缺 aria-pressed/aria-selected 选中语义（UI-004 残留）",
+      "confirmed": true,
+      "measured": {
+        "tablists": [
+          {
+            "id": "usagePeriods",
+            "role": "tablist",
+            "buttonCount": 4,
+            "childRoles": [
+              "button",
+              "button",
+              "button",
+              "button"
+            ],
+            "childAriaPressed": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "sampleClasses": [
+              "",
+              "on",
+              ""
+            ]
+          },
+          {
+            "id": "ledgerPeriods",
+            "role": "tablist",
+            "buttonCount": 4,
+            "childRoles": [
+              "button",
+              "button",
+              "button",
+              "button"
+            ],
+            "childAriaPressed": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "sampleClasses": [
+              "",
+              "on",
+              ""
+            ]
+          },
+          {
+            "id": "ledgerSourceTabs",
+            "role": "tablist",
+            "buttonCount": 13,
+            "childRoles": [
+              "button",
+              "button",
+              "button",
+              "button",
+              "button",
+              "button",
+              "button",
+              "button",
+              "button",
+              "button",
+              "button",
+              "button",
+              "button"
+            ],
+            "childAriaPressed": [
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "sampleClasses": [
+              "port-pill on",
+              "port-pill",
+              "port-pill"
+            ]
+          }
+        ]
+      },
+      "expected": "非 Tab 分段控件使用 pressed buttons（aria-pressed）或 radiogroup，不声明空 tablist",
+      "recommendation": "移除 #usagePeriods/#ledgerPeriods/#ledgerSourceTabs 的 role=tablist 并改为 aria-pressed 同步（或补齐完整 tab 模式）",
+      "ownerFiles": [
+        "web/console.html",
+        "web/console/main.js"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-002",
+      "severity": "P1",
+      "surface": "Console",
+      "title": "自绘 guide/ledger 模态（div[role=dialog][aria-modal=true]）无初始焦点迁移、无 Tab 圈定、无背景 inert、关闭不回焦（UI-003 部分残留）",
+      "confirmed": true,
+      "measured": {
+        "guideOpen": {
+          "open": true,
+          "role": "dialog",
+          "modal": "true",
+          "focusInside": false,
+          "activeId": "openGuideBtn",
+          "bgInert": false,
+          "lastFocusable": {
+            "focusableCount": 7,
+            "lastSelector": "guideClose"
+          }
+        },
+        "guideTabEscapes": true,
+        "guideAfterEsc": {
+          "closed": true,
+          "activeId": "BODY"
+        },
+        "ledgerNote": "openLedgerModal/closeLedgerModal 同样未迁移或恢复焦点",
+        "ledgerDetail": {
+          "ledgerFocusOpen": {
+            "inside": false,
+            "activeId": "usageOpenModal"
+          },
+          "ledgerAfterEsc": {
+            "closed": true,
+            "activeId": "BODY",
+            "activeIsTrigger": false
+          }
+        }
+      },
+      "expected": "打开时焦点进入弹窗内合理控件、Tab 圈定在弹窗内、背景不可交互、关闭后焦点回到打开按钮",
+      "recommendation": "将 guide/ledger 迁移到原生 <dialog> + showModal()/close()，或补齐焦点圈定、背景 inert 与触发器恢复",
+      "ownerFiles": [
+        "web/console.html",
+        "web/console/main.js"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-003",
+      "severity": "P1",
+      "surface": "Console",
+      "title": "Console HSV 调色盘：hueSlider 无可访问名称、预设色块为不可聚焦 <i>、非 aria-modal、Tab 不圈定且 Escape 仅在聚焦 HEX 输入框时生效（UI-003 部分残留）",
+      "confirmed": true,
+      "measured": {
+        "paletteMeta": {
+          "open": true,
+          "role": "dialog",
+          "ariaModal": null,
+          "focusInHex": true,
+          "hueLabel": null,
+          "swatchChipTags": [
+            {
+              "tag": "I",
+              "tabIndex": -1
+            },
+            {
+              "tag": "I",
+              "tabIndex": -1
+            },
+            {
+              "tag": "I",
+              "tabIndex": -1
+            }
+          ],
+          "lastFocusable": {
+            "focusableCount": 4,
+            "lastSelector": "palOk"
+          }
+        },
+        "axPalette": {
+          "ok": false,
+          "total": 58,
+          "unnamed": [
+            {
+              "role": "slider",
+              "name": "",
+              "props": {
+                "invalid": "false",
+                "focusable": true,
+                "settable": true,
+                "orientation": "horizontal",
+                "valuemin": 0,
+                "valuemax": 360,
+                "valuetext": "230"
+              }
+            }
+          ]
+        },
+        "paletteEscHue": {
+          "closedFromHue": false
+        },
+        "paletteEscHex": {
+          "closedFromHex": true,
+          "activeAct": "color"
+        }
+      },
+      "expected": "调色盘整体支持 Escape 关闭与焦点归还；滑块有标签；预设色块为键盘可达按钮；模态语义一致",
+      "recommendation": "给 #hueSlider 加 label/aria-label；#palSwatches 色块改 <button type=button>；Escape 统一在弹窗作用域关闭并回焦 pal.btn",
+      "ownerFiles": [
+        "web/console.html",
+        "web/console/clients.js"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-004",
+      "severity": "P2",
+      "surface": "Console",
+      "title": "目录浏览器 fsPop 无 dialog 语义与 Escape 关闭、目录项为不可聚焦 div、打开即调用 window.prompt（UI-003 部分残留）",
+      "confirmed": true,
+      "measured": {
+        "fsMeta": {
+          "open": true,
+          "role": null,
+          "ariaModal": null,
+          "promptCalled": 1,
+          "focusInside": false,
+          "dirTabIndex": -1,
+          "dirTag": "DIV"
+        },
+        "fsAfterEsc": {
+          "escClosed": false
+        }
+      },
+      "expected": "目录弹窗具备 role=dialog、aria-modal、Escape 取消且不丢焦点；目录列表项可用键盘上下选择；无阻塞式 window.prompt",
+      "recommendation": "去掉 window.prompt 入口（直接默认路径载入），给 fsPop 加 dialog 语义与 Escape，目录项改 <button> 列表",
+      "ownerFiles": [
+        "web/console/clients.js",
+        "web/console.html"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-005",
+      "severity": "P2",
+      "surface": "Console",
+      "title": "全屏服务离线覆盖层（#down）非模态，离线期间背景控件仍可被键盘聚焦（未做 inert 或焦点隔离）",
+      "confirmed": true,
+      "measured": {
+        "bgFocusIdWhileOffline": "tab-overview",
+        "bgInertWhileOffline": false
+      },
+      "expected": "全屏阻断层显示期间背景交互不进入键盘焦点序列",
+      "recommendation": "离线层显示时对 main/header 设置 inert 或改用非模态内联横幅替代全屏遮挡",
+      "ownerFiles": [
+        "web/console/main.js",
+        "web/console.html"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-006",
+      "severity": "P2",
+      "surface": "Console",
+      "title": "底部操作反馈条 #restartMsg 缺少 role=status / aria-live（壁纸切换、路径保存与重启失败文案写入普通 div，UI-009 部分残留）",
+      "confirmed": true,
+      "measured": {
+        "restartMsgRole": null,
+        "usedBy": "restartMsg.textContent 由 restart/save 路径失败/bindNote 写入"
+      },
+      "expected": "保存结果、重启完成与失败文本使用 role=status（失败用 role=alert 或关联字段 aria-describedby）",
+      "recommendation": "给 #restartMsg 加 role=status aria-live=polite 或统一 toast/status 槽位",
+      "ownerFiles": [
+        "web/console.html"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-007",
+      "severity": "P1",
+      "surface": "Console",
+      "title": "浅色主题渲染文本未达 WCAG AA：#log 半透明白字落在浅色底上（1.00:1 不可见），用量标签、热力图入口、账本占比与指南/账本青色强调文字在浅底上仅 1.19–1.67:1",
+      "confirmed": true,
+      "measured": {
+        "darkFailCount": 0,
+        "lightFailCount": 40,
+        "dark": {
+          "total": 858,
+          "failCount": 0,
+          "scopes": {
+            "overview": {
+              "total": 167,
+              "failCount": 0,
+              "distinctFailCount": 0,
+              "fails": []
+            },
+            "clients": {
+              "total": 174,
+              "failCount": 0,
+              "distinctFailCount": 0,
+              "fails": []
+            },
+            "history": {
+              "total": 208,
+              "failCount": 0,
+              "distinctFailCount": 0,
+              "fails": []
+            },
+            "system": {
+              "total": 85,
+              "failCount": 0,
+              "distinctFailCount": 0,
+              "fails": []
+            },
+            "ledger": {
+              "total": 200,
+              "failCount": 0,
+              "distinctFailCount": 0,
+              "fails": []
+            },
+            "guide": {
+              "total": 24,
+              "failCount": 0,
+              "distinctFailCount": 0,
+              "fails": []
+            }
+          }
+        },
+        "light": {
+          "total": 858,
+          "failCount": 40,
+          "scopes": {
+            "overview": {
+              "total": 167,
+              "failCount": 14,
+              "distinctFailCount": 4,
+              "fails": [
+                {
+                  "id": "log",
+                  "cls": "",
+                  "text": "[stress] line 0\n[stres",
+                  "ratio": 1,
+                  "size": 11,
+                  "color": "rgba(255, 255, 255, 0.72)",
+                  "opacity": 1,
+                  "bg": [
+                    255,
+                    255,
+                    255
+                  ],
+                  "threshold": 4.5,
+                  "count": 1
+                },
+                {
+                  "id": "",
+                  "cls": "u-tag estimated",
+                  "text": "逆向估算",
+                  "ratio": 1.36,
+                  "size": 9,
+                  "color": "rgb(252, 211, 77)",
+                  "opacity": 1,
+                  "bg": [
+                    254,
+                    247,
+                    235
+                  ],
+                  "threshold": 4.5,
+                  "count": 4
+                },
+                {
+                  "id": "",
+                  "cls": "u-tag exact",
+                  "text": "日志计量",
+                  "ratio": 1.41,
+                  "size": 9,
+                  "color": "rgb(110, 231, 183)",
+                  "opacity": 1,
+                  "bg": [
+                    236,
+                    249,
+                    245
+                  ],
+                  "threshold": 4.5,
+                  "count": 8
+                },
+                {
+                  "id": "usageOpenModal",
+                  "cls": "btn usage-open-btn",
+                  "text": "热力图账本",
+                  "ratio": 1.58,
+                  "size": 10,
+                  "color": "rgb(125, 211, 252)",
+                  "opacity": 1,
+                  "bg": [
+                    241,
+                    250,
+                    255
+                  ],
+                  "threshold": 4.5,
+                  "count": 1
+                }
+              ]
+            },
+            "clients": {
+              "total": 174,
+              "failCount": 1,
+              "distinctFailCount": 1,
+              "fails": [
+                {
+                  "id": "log",
+                  "cls": "",
+                  "text": "[stress] line 0\n[stres",
+                  "ratio": 1,
+                  "size": 11,
+                  "color": "rgba(255, 255, 255, 0.72)",
+                  "opacity": 1,
+                  "bg": [
+                    255,
+                    255,
+                    255
+                  ],
+                  "threshold": 4.5,
+                  "count": 1
+                }
+              ]
+            },
+            "history": {
+              "total": 208,
+              "failCount": 1,
+              "distinctFailCount": 1,
+              "fails": [
+                {
+                  "id": "log",
+                  "cls": "",
+                  "text": "[stress] line 0\n[stres",
+                  "ratio": 1,
+                  "size": 11,
+                  "color": "rgba(255, 255, 255, 0.72)",
+                  "opacity": 1,
+                  "bg": [
+                    255,
+                    255,
+                    255
+                  ],
+                  "threshold": 4.5,
+                  "count": 1
+                }
+              ]
+            },
+            "system": {
+              "total": 85,
+              "failCount": 1,
+              "distinctFailCount": 1,
+              "fails": [
+                {
+                  "id": "log",
+                  "cls": "",
+                  "text": "[stress] line 0\n[stres",
+                  "ratio": 1,
+                  "size": 11,
+                  "color": "rgba(255, 255, 255, 0.72)",
+                  "opacity": 1,
+                  "bg": [
+                    255,
+                    255,
+                    255
+                  ],
+                  "threshold": 4.5,
+                  "count": 1
+                }
+              ]
+            },
+            "ledger": {
+              "total": 200,
+              "failCount": 14,
+              "distinctFailCount": 4,
+              "fails": [
+                {
+                  "id": "",
+                  "cls": "p-share",
+                  "text": "(12)",
+                  "ratio": 1.19,
+                  "size": 9,
+                  "color": "rgb(186, 230, 253)",
+                  "opacity": 1,
+                  "bg": [
+                    227,
+                    246,
+                    254
+                  ],
+                  "threshold": 4.5,
+                  "count": 1
+                },
+                {
+                  "id": "",
+                  "cls": "u-tag estimated",
+                  "text": "逆向估算",
+                  "ratio": 1.36,
+                  "size": 9,
+                  "color": "rgb(252, 211, 77)",
+                  "opacity": 1,
+                  "bg": [
+                    254,
+                    247,
+                    235
+                  ],
+                  "threshold": 4.5,
+                  "count": 4
+                },
+                {
+                  "id": "",
+                  "cls": "u-tag exact",
+                  "text": "日志计量",
+                  "ratio": 1.41,
+                  "size": 9,
+                  "color": "rgb(110, 231, 183)",
+                  "opacity": 1,
+                  "bg": [
+                    236,
+                    249,
+                    245
+                  ],
+                  "threshold": 4.5,
+                  "count": 8
+                },
+                {
+                  "id": "",
+                  "cls": "",
+                  "text": "TOKEN LEDGER · 热力图账本",
+                  "ratio": 1.67,
+                  "size": 9,
+                  "color": "rgb(125, 211, 252)",
+                  "opacity": 1,
+                  "bg": [
+                    255,
+                    255,
+                    255
+                  ],
+                  "threshold": 4.5,
+                  "count": 1
+                }
+              ]
+            },
+            "guide": {
+              "total": 24,
+              "failCount": 9,
+              "distinctFailCount": 3,
+              "fails": [
+                {
+                  "id": "",
+                  "cls": "g-num",
+                  "text": "01",
+                  "ratio": 1.57,
+                  "size": 10,
+                  "color": "rgb(125, 211, 252)",
+                  "opacity": 1,
+                  "bg": [
+                    239,
+                    250,
+                    254
+                  ],
+                  "threshold": 4.5,
+                  "count": 4
+                },
+                {
+                  "id": "",
+                  "cls": "",
+                  "text": "QUICK START · 使用指南",
+                  "ratio": 1.67,
+                  "size": 9,
+                  "color": "rgb(125, 211, 252)",
+                  "opacity": 1,
+                  "bg": [
+                    255,
+                    255,
+                    255
+                  ],
+                  "threshold": 4.5,
+                  "count": 1
+                },
+                {
+                  "id": "",
+                  "cls": "mini",
+                  "text": "前往「通道 · 客户端」配置 →",
+                  "ratio": 1.67,
+                  "size": 10,
+                  "color": "rgb(125, 211, 252)",
+                  "opacity": 1,
+                  "bg": [
+                    255,
+                    255,
+                    255
+                  ],
+                  "threshold": 4.5,
+                  "count": 4
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": "浅色与深色主题下所有可见正文/标签对比度 ≥4.5:1（大文本 ≥3:1），不得把深色主题的浅色前景硬编码复用到浅色主题",
+      "recommendation": "#log 前景改用 var(--td-text-primary)/var(--td-text-secondary)（或为日志面板固定深色底）；.u-tag.exact/estimated/hybrid/live、#usageOpenModal、.p-share、指南/账本 kicker 与 .g-num/.mini 的 #7dd3fc 等青色改用 --td-status-info / --td-status-success / --td-status-warning 等随主题切换的 Token，并排查其余硬编码 rgba(255,255,255,…) 文本色",
+      "ownerFiles": [
+        "web/console.html",
+        "web/ui/terafin.css"
+      ]
+    },
+    {
+      "id": "SHIP-PLAT-001",
+      "severity": "P2",
+      "surface": "Console / 平台能力",
+      "title": "Windows UA 下系统页仍显示 macOS 专属「AX 读屏 / 去授权」按钮，点击去授权会直接跳转 x-apple.systempreferences（UI-012 平台能力门控未闭合）",
+      "confirmed": true,
+      "measured": {
+        "platform": "Win32",
+        "shortcut": "Ctrl K",
+        "axGrantVisible": true,
+        "axCheckVisible": true,
+        "axStateText": "AX reader: bin/axread not built (run macos/build-axread.sh)",
+        "grantTargetsAppleScheme": true,
+        "actualShortcutHintInGuide": "guideS4Desc 中英词条均写 'grant macOS Accessibility (AX)'（说明性可接受，但按钮可点击跳转 Apple scheme）"
+      },
+      "expected": "非 macOS 宿主下隐藏或禁用 AX 授权按钮并展示对应平台能力说明，不跳转到 macOS 系统设置 URL scheme",
+      "recommendation": "根据后端能力响应（/health 或 /ax capabilities.platform）而非 navigator.platform 门控 AX 区块；非 macOS 隐藏 #axGrant",
+      "ownerFiles": [
+        "web/console/main.js",
+        "web/console.html"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-008",
+      "severity": "P2",
+      "surface": "Tray",
+      "title": "Tray 键盘增强细节：方向键漫游与 Escape 收起未实现（Tab/Enter/Space 与 aria 语义已可用，UI-002 细节）",
+      "confirmed": true,
+      "measured": {
+        "focusBeforeArrow": "custom-0-enterpriseenterpriseenterprise",
+        "focusAfterArrow": "custom-0-enterpriseenterpriseenterprise",
+        "expandedAfterEscape": "true"
+      },
+      "expected": ".impeccable.md §6 Tray 契约：支持方向键在图标间漫游，展开后 Escape 可收起或回到综合入口",
+      "recommendation": "在 tray 容器 keydown 中处理 ArrowUp/ArrowDown/Left/Right 在可见 button 间移动焦点，Escape 收起",
+      "ownerFiles": [
+        "web/tray/main.js",
+        "web/tray/icons.js"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-009",
+      "severity": "P3",
+      "surface": "Tray",
+      "title": "Tray 切到单一思考形态后，常驻综合入口的 title/aria-label 仅写「当前形态」，未包含「思考中」文字线索（reduced-motion 下仅剩亮度/光晕差异）",
+      "confirmed": true,
+      "measured": {
+        "soloComposite": {
+          "label": "Aleksandra Wiśniewska-Kowalczyk 推理工作组 1 · 当前形态，收起客户端列表并返回综合形态",
+          "title": "Aleksandra Wiśniewska-Kowalczyk 推理工作组 1 · 当前形态",
+          "thinkClass": true,
+          "soloMode": true,
+          "selectedVendorLabel": "Aleksandra Wiśniewska-Kowalczyk 推理工作组 1 · 思考中 · 当前形态，切换为单一形态"
+        },
+        "expectedContrast": "展开态厂商按钮 aria-label 均含「思考中」且 reduced-motion 下全部无限动画已停止"
+      },
+      "expected": "单一思考态下综合入口的非颜色线索同时包含来源名称与「思考中」状态词（视觉 title 与 aria-label）",
+      "recommendation": "icons.js 在 solo.thinking 时将 composite.title 写为 `${solo.name} · 当前形态 · 思考中`，或补充 visually-hidden 状态文本",
+      "ownerFiles": [
+        "web/tray/icons.js"
+      ]
+    },
+    {
+      "id": "SHIP-A11Y-010",
+      "severity": "P2",
+      "surface": "Config",
+      "title": "Config 调色盘保存颜色成功后焦点丢失到 body（触发按钮在 save() 中被禁用，因弹窗仍开跳过重绘而残留 disabled），而取消路径回焦正常",
+      "confirmed": true,
+      "measured": {
+        "afterSaveColorFocus": {
+          "activeTag": "BODY",
+          "activeId": "",
+          "isTargetSwatch": false,
+          "rowSwatchDisabledNow": true,
+          "rowBindDisabledNow": true
+        },
+        "afterCancelFocus": {
+          "activeTag": "BUTTON",
+          "isTargetSwatch": true,
+          "rowSwatchDisabledNow": false
+        },
+        "rootCause": "web/config.html:294 if (!palette.open) renderAgents(...) 在 save() 的 finally 中因 palette.open=true 跳过重绘；save() 第 361 行禁用了包括触发器在内的行内按钮，随后 closePalette() 对已 disabled 的旧 paletteOpener 调用 focus() 无效"
+      },
+      "expected": "调色盘保存关闭后焦点回到该客户端的色板按钮（A-05 / Dialog 契约），且触发按钮不残留 disabled",
+      "recommendation": "在 closePalette() 中先关闭弹窗再触发列表重绘（或在关闭后按 source 重新查询当前 DOM 中未 disabled 的 [data-focus=color] 按钮聚焦），并在 save() finally 中对未重绘行显式恢复按钮 disabled=false",
+      "ownerFiles": [
+        "web/config.html"
+      ]
+    },
+    {
+      "id": "SHIP-LAYOUT-001",
+      "severity": "P2",
+      "surface": "Config",
+      "title": "Config 客户端行内「绑定」开关 76px 固定宽度不足：扣除 30px 轨道与 10px gap 后标签仅剩 16px，「绑定」折成两行并把按钮撑高至 50px（规格约 40px）",
+      "confirmed": true,
+      "measured": {
+        "switchGeo": {
+          "btnW": 76,
+          "btnH": 50,
+          "labelW": 16,
+          "labelH": 34,
+          "lineHeight": 17.05,
+          "wrapped": true,
+          "bg": "rgb(255, 255, 255)",
+          "trackBg": "rgb(17, 17, 20)",
+          "color": "rgb(17, 17, 20)"
+        }
+      },
+      "expected": "「绑定」两字单行完整显示（不折行），开关高度稳定在约 40px、与 40px 色板按钮对齐",
+      "recommendation": "为 .agent .ops .td-switch 增加 white-space: nowrap 并调整宽度/min-width（如 88–92px）或缩减 gap/padding，使 30px 轨道 + 标签单行容纳",
+      "ownerFiles": [
+        "web/config.html",
+        "web/ui/terafin.css"
+      ]
+    }
+  ],
+  "metrics": {
+    "ledgerDialogFocus": {
+      "ledgerFocusOpen": {
+        "inside": false,
+        "activeId": "usageOpenModal"
+      },
+      "ledgerAfterEsc": {
+        "closed": true,
+        "activeId": "BODY",
+        "activeIsTrigger": false
+      }
+    },
+    "tokenContrast": {
+      "dark": {
+        "primary/canvas": 21,
+        "secondary/canvas": 10.76,
+        "muted/canvas": 7.7,
+        "primary/default": 19.66,
+        "secondary/default": 10.08,
+        "muted/default": 7.21,
+        "primary/raised": 18.22,
+        "secondary/raised": 9.34,
+        "muted/raised": 6.68,
+        "primary/inset": 20.14,
+        "secondary/inset": 10.32,
+        "muted/inset": 7.38,
+        "success/default": 12.9,
+        "warning/default": 13.64,
+        "danger/default": 10.36,
+        "info/default": 11.79,
+        "disabled/default(exempt)": 4.01
+      },
+      "light": {
+        "primary/canvas": 17.3,
+        "secondary/canvas": 9.59,
+        "muted/canvas": 5.98,
+        "primary/default": 18.85,
+        "secondary/default": 10.44,
+        "muted/default": 6.52,
+        "primary/raised": 15.98,
+        "secondary/raised": 8.85,
+        "muted/raised": 5.52,
+        "primary/inset": 16.56,
+        "secondary/inset": 9.18,
+        "muted/inset": 5.72,
+        "success/default": 5.48,
+        "warning/default": 7.09,
+        "danger/default": 6.47,
+        "info/default": 5.93,
+        "disabled/default(exempt)": 3.43
+      }
+    },
+    "renderedTextContrast": {
+      "dark": {
+        "total": 858,
+        "failCount": 0,
+        "scopes": {
+          "overview": {
+            "total": 167,
+            "failCount": 0,
+            "distinctFailCount": 0,
+            "fails": []
+          },
+          "clients": {
+            "total": 174,
+            "failCount": 0,
+            "distinctFailCount": 0,
+            "fails": []
+          },
+          "history": {
+            "total": 208,
+            "failCount": 0,
+            "distinctFailCount": 0,
+            "fails": []
+          },
+          "system": {
+            "total": 85,
+            "failCount": 0,
+            "distinctFailCount": 0,
+            "fails": []
+          },
+          "ledger": {
+            "total": 200,
+            "failCount": 0,
+            "distinctFailCount": 0,
+            "fails": []
+          },
+          "guide": {
+            "total": 24,
+            "failCount": 0,
+            "distinctFailCount": 0,
+            "fails": []
+          }
+        }
+      },
+      "light": {
+        "total": 858,
+        "failCount": 40,
+        "scopes": {
+          "overview": {
+            "total": 167,
+            "failCount": 14,
+            "distinctFailCount": 4,
+            "fails": [
+              {
+                "id": "log",
+                "cls": "",
+                "text": "[stress] line 0\n[stres",
+                "ratio": 1,
+                "size": 11,
+                "color": "rgba(255, 255, 255, 0.72)",
+                "opacity": 1,
+                "bg": [
+                  255,
+                  255,
+                  255
+                ],
+                "threshold": 4.5,
+                "count": 1
+              },
+              {
+                "id": "",
+                "cls": "u-tag estimated",
+                "text": "逆向估算",
+                "ratio": 1.36,
+                "size": 9,
+                "color": "rgb(252, 211, 77)",
+                "opacity": 1,
+                "bg": [
+                  254,
+                  247,
+                  235
+                ],
+                "threshold": 4.5,
+                "count": 4
+              },
+              {
+                "id": "",
+                "cls": "u-tag exact",
+                "text": "日志计量",
+                "ratio": 1.41,
+                "size": 9,
+                "color": "rgb(110, 231, 183)",
+                "opacity": 1,
+                "bg": [
+                  236,
+                  249,
+                  245
+                ],
+                "threshold": 4.5,
+                "count": 8
+              },
+              {
+                "id": "usageOpenModal",
+                "cls": "btn usage-open-btn",
+                "text": "热力图账本",
+                "ratio": 1.58,
+                "size": 10,
+                "color": "rgb(125, 211, 252)",
+                "opacity": 1,
+                "bg": [
+                  241,
+                  250,
+                  255
+                ],
+                "threshold": 4.5,
+                "count": 1
+              }
+            ]
+          },
+          "clients": {
+            "total": 174,
+            "failCount": 1,
+            "distinctFailCount": 1,
+            "fails": [
+              {
+                "id": "log",
+                "cls": "",
+                "text": "[stress] line 0\n[stres",
+                "ratio": 1,
+                "size": 11,
+                "color": "rgba(255, 255, 255, 0.72)",
+                "opacity": 1,
+                "bg": [
+                  255,
+                  255,
+                  255
+                ],
+                "threshold": 4.5,
+                "count": 1
+              }
+            ]
+          },
+          "history": {
+            "total": 208,
+            "failCount": 1,
+            "distinctFailCount": 1,
+            "fails": [
+              {
+                "id": "log",
+                "cls": "",
+                "text": "[stress] line 0\n[stres",
+                "ratio": 1,
+                "size": 11,
+                "color": "rgba(255, 255, 255, 0.72)",
+                "opacity": 1,
+                "bg": [
+                  255,
+                  255,
+                  255
+                ],
+                "threshold": 4.5,
+                "count": 1
+              }
+            ]
+          },
+          "system": {
+            "total": 85,
+            "failCount": 1,
+            "distinctFailCount": 1,
+            "fails": [
+              {
+                "id": "log",
+                "cls": "",
+                "text": "[stress] line 0\n[stres",
+                "ratio": 1,
+                "size": 11,
+                "color": "rgba(255, 255, 255, 0.72)",
+                "opacity": 1,
+                "bg": [
+                  255,
+                  255,
+                  255
+                ],
+                "threshold": 4.5,
+                "count": 1
+              }
+            ]
+          },
+          "ledger": {
+            "total": 200,
+            "failCount": 14,
+            "distinctFailCount": 4,
+            "fails": [
+              {
+                "id": "",
+                "cls": "p-share",
+                "text": "(12)",
+                "ratio": 1.19,
+                "size": 9,
+                "color": "rgb(186, 230, 253)",
+                "opacity": 1,
+                "bg": [
+                  227,
+                  246,
+                  254
+                ],
+                "threshold": 4.5,
+                "count": 1
+              },
+              {
+                "id": "",
+                "cls": "u-tag estimated",
+                "text": "逆向估算",
+                "ratio": 1.36,
+                "size": 9,
+                "color": "rgb(252, 211, 77)",
+                "opacity": 1,
+                "bg": [
+                  254,
+                  247,
+                  235
+                ],
+                "threshold": 4.5,
+                "count": 4
+              },
+              {
+                "id": "",
+                "cls": "u-tag exact",
+                "text": "日志计量",
+                "ratio": 1.41,
+                "size": 9,
+                "color": "rgb(110, 231, 183)",
+                "opacity": 1,
+                "bg": [
+                  236,
+                  249,
+                  245
+                ],
+                "threshold": 4.5,
+                "count": 8
+              },
+              {
+                "id": "",
+                "cls": "",
+                "text": "TOKEN LEDGER · 热力图账本",
+                "ratio": 1.67,
+                "size": 9,
+                "color": "rgb(125, 211, 252)",
+                "opacity": 1,
+                "bg": [
+                  255,
+                  255,
+                  255
+                ],
+                "threshold": 4.5,
+                "count": 1
+              }
+            ]
+          },
+          "guide": {
+            "total": 24,
+            "failCount": 9,
+            "distinctFailCount": 3,
+            "fails": [
+              {
+                "id": "",
+                "cls": "g-num",
+                "text": "01",
+                "ratio": 1.57,
+                "size": 10,
+                "color": "rgb(125, 211, 252)",
+                "opacity": 1,
+                "bg": [
+                  239,
+                  250,
+                  254
+                ],
+                "threshold": 4.5,
+                "count": 4
+              },
+              {
+                "id": "",
+                "cls": "",
+                "text": "QUICK START · 使用指南",
+                "ratio": 1.67,
+                "size": 9,
+                "color": "rgb(125, 211, 252)",
+                "opacity": 1,
+                "bg": [
+                  255,
+                  255,
+                  255
+                ],
+                "threshold": 4.5,
+                "count": 1
+              },
+              {
+                "id": "",
+                "cls": "mini",
+                "text": "前往「通道 · 客户端」配置 →",
+                "ratio": 1.67,
+                "size": 10,
+                "color": "rgb(125, 211, 252)",
+                "opacity": 1,
+                "bg": [
+                  255,
+                  255,
+                  255
+                ],
+                "threshold": 4.5,
+                "count": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    "forcedColorsEmulation": {
+      "forcedColorsMatches": true,
+      "focusedTag": "BUTTON",
+      "outlineStyle": "solid",
+      "outlineWidth": "2px",
+      "tabBorder": [
+        "1px",
+        "solid"
+      ],
+      "indistinctButtons": 0,
+      "totalSampled": 20
+    },
+    "configRenderedTextContrast": {
+      "dark": {
+        "total": 159,
+        "failCount": 0,
+        "distinctFailCount": 0,
+        "fails": []
+      },
+      "light": {
+        "total": 159,
+        "failCount": 0,
+        "distinctFailCount": 0,
+        "fails": []
+      }
+    },
+    "configSwitchGeometry": {
+      "btnW": 76,
+      "btnH": 50,
+      "labelW": 16,
+      "labelH": 34,
+      "lineHeight": 17.05,
+      "wrapped": true,
+      "bg": "rgb(255, 255, 255)",
+      "trackBg": "rgb(17, 17, 20)",
+      "color": "rgb(17, 17, 20)"
+    }
+  },
+  "screenshots": [
+    "evidence/261221-d70b824/config-dark-zh-1024x768.png",
+    "evidence/261221-d70b824/config-light-1024x768.png",
+    "evidence/261221-d70b824/console-offline-overlay.png",
+    "evidence/261221-d70b824/console-overview-dark-zh-1000x660.png",
+    "evidence/261221-d70b824/console-overview-en-720x460-dpr2.png",
+    "evidence/261221-d70b824/console-overview-light-zh-1000x660.png",
+    "evidence/261221-d70b824/console-theme-synced-light.png",
+    "evidence/261221-d70b824/console-usage-light-zh-1000x660.png",
+    "evidence/261221-d70b824/tray-expanded-thinking.png"
+  ],
+  "failures": [],
+  "passed": true,
+  "summary": {
+    "gatesPassed": 39,
+    "gatesTotal": 39,
+    "openFindings": 12,
+    "bySeverity": {
+      "P1": 4,
+      "P2": 7,
+      "P3": 1
+    },
+    "p1Findings": 4,
+    "p2Findings": 7,
+    "p3Findings": 1
+  }
+}

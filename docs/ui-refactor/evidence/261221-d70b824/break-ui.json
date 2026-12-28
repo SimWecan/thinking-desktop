@@ -1,0 +1,2053 @@
+{
+  "generatedAt": "2026-12-28T06:09:38.207Z",
+  "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "webRoot": "/Users/sim/Documents/MCPServer/repo/Thinking Desktop/.td-worktrees/td_ui_09_ship_readiness_and_learn_taste-r1/web",
+  "fixture": {
+    "agents": 40
+  },
+  "checks": [
+    {
+      "name": "Console · 125% DPI · 1280×800: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 1280,
+        "clientWidth": 1280,
+        "scrollWidth": 1280,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console · 125% DPI · 1280×800: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 125% DPI · 1280×800: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 125% DPI · 1280×800: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console · 125% DPI · 1280×800: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console · 125% DPI · 1280×800: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console: 账本数据真实变化重建后焦点仍在原日期柱",
+      "ok": true,
+      "detail": {
+        "before": "2026-12-22",
+        "rebuilt": true,
+        "after": "2026-12-22",
+        "tag": "BUTTON"
+      }
+    },
+    {
+      "name": "Console: 400 SSE + 8 并发轮询下 CLS<0.05 且无横向溢出",
+      "ok": true,
+      "detail": {
+        "cls": 0,
+        "shifts": 0,
+        "sw": 1280,
+        "vw": 1280
+      }
+    },
+    {
+      "name": "Console: 价格输入草稿与焦点在其他客户端变更刷新后保持",
+      "ok": true,
+      "detail": {
+        "fxKeptWhileFocused": true,
+        "liveFocused": true,
+        "draftKept": true,
+        "selStart": null
+      }
+    },
+    {
+      "name": "Console: 20 次客户端轮询保持节点、焦点且不重排子节点",
+      "ok": true,
+      "detail": {
+        "sameNode": true,
+        "activeAct": "color",
+        "childMutations": 0,
+        "cards": 47
+      }
+    },
+    {
+      "name": "Console: /agents 500 故障时保留已有卡片并提供重试入口",
+      "ok": true,
+      "detail": {
+        "beforeCount": 47,
+        "kept": 47,
+        "errorShown": true,
+        "retryVisible": true
+      }
+    },
+    {
+      "name": "Console: 故障恢复后清除错误横幅且保留卡片",
+      "ok": true,
+      "detail": {
+        "errorLeft": false,
+        "cards": 47
+      }
+    },
+    {
+      "name": "Console: 并发健康轮询防重入，不产生 3 组并行请求",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "name": "Console · SSE 400 事件后: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 1280,
+        "clientWidth": 1280,
+        "scrollWidth": 1280,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console · SSE 400 事件后: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · SSE 400 事件后: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · SSE 400 事件后: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console · SSE 400 事件后: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console · SSE 400 事件后: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console: 金额千分位/负数/零值与小数点舍入格式正确且无裸大数",
+      "ok": true,
+      "detail": {
+        "moneyBig": "$12,345,678.90",
+        "moneyNeg": "-$42.50",
+        "moneyZero": "¥0.00",
+        "moneyNull": "$0.00",
+        "up": "53 天 12 小时",
+        "ago12d": "12 天前",
+        "agoSkew": "刚刚",
+        "rawHugeInDom": false
+      }
+    },
+    {
+      "name": "Console: 超长运行时长与相对时间按天进位且时钟回拨不误报",
+      "ok": true,
+      "detail": {
+        "up": "53 天 12 小时",
+        "ago12d": "12 天前",
+        "agoSkew": "刚刚"
+      }
+    },
+    {
+      "name": "Console · 320×720 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 320,
+        "clientWidth": 320,
+        "scrollWidth": 320,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console · 320×720 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 320×720 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 320×720 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console · 320×720 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console · 320×720 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 320×720 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 320,
+        "clientWidth": 320,
+        "scrollWidth": 320,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 客户端详情 · 320×720 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 320×720 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 320×720 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 客户端详情 · 320×720 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 客户端详情 · 320×720 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 (320×720 · 200% DPI): 热力图/端口刷新后焦点保持",
+      "ok": true,
+      "detail": {
+        "cellOk": true,
+        "pillOk": true,
+        "boxLeft": 12,
+        "boxRight": 308,
+        "vw": 320
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 320×720 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 320,
+        "clientWidth": 320,
+        "scrollWidth": 320,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 320×720 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 · 320×720 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 · 320×720 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 账本弹窗 · 320×720 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 320×720 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 320×720 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 320,
+        "clientWidth": 320,
+        "scrollWidth": 320,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 思考回溯 · 320×720 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 320×720 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 320×720 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 思考回溯 · 320×720 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 思考回溯 · 320×720 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 320×720 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 320,
+        "clientWidth": 320,
+        "scrollWidth": 320,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 系统集成 · 320×720 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 320×720 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 320×720 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 系统集成 · 320×720 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 系统集成 · 320×720 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 命令面板: 320px 宽视口内完整显示",
+      "ok": true,
+      "detail": {
+        "open": true,
+        "left": 16,
+        "right": 304,
+        "vw": 320
+      }
+    },
+    {
+      "name": "Console 命令面板: Escape 关闭并恢复触发器焦点",
+      "ok": true,
+      "detail": {
+        "open": false,
+        "triggerFocused": true
+      }
+    },
+    {
+      "name": "Console · 390×844 · 125% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console · 390×844 · 125% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 390×844 · 125% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 390×844 · 125% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console · 390×844 · 125% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console · 390×844 · 125% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 390×844 · 125% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 客户端详情 · 390×844 · 125% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 390×844 · 125% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 390×844 · 125% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 客户端详情 · 390×844 · 125% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 客户端详情 · 390×844 · 125% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 (390×844 · 125% DPI): 热力图/端口刷新后焦点保持",
+      "ok": true,
+      "detail": {
+        "cellOk": true,
+        "pillOk": true,
+        "boxLeft": 12,
+        "boxRight": 378,
+        "vw": 390
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 390×844 · 125% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 390×844 · 125% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 · 390×844 · 125% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 · 390×844 · 125% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 账本弹窗 · 390×844 · 125% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 390×844 · 125% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 390×844 · 125% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 思考回溯 · 390×844 · 125% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 390×844 · 125% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 390×844 · 125% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 思考回溯 · 390×844 · 125% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 思考回溯 · 390×844 · 125% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 390×844 · 125% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 系统集成 · 390×844 · 125% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 390×844 · 125% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 390×844 · 125% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 系统集成 · 390×844 · 125% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 系统集成 · 390×844 · 125% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 720×540 · 1440p@200%缩放: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 720,
+        "clientWidth": 720,
+        "scrollWidth": 720,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console · 720×540 · 1440p@200%缩放: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 720×540 · 1440p@200%缩放: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 720×540 · 1440p@200%缩放: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console · 720×540 · 1440p@200%缩放: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console · 720×540 · 1440p@200%缩放: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 720×540 · 1440p@200%缩放: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 720,
+        "clientWidth": 720,
+        "scrollWidth": 720,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 客户端详情 · 720×540 · 1440p@200%缩放: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 720×540 · 1440p@200%缩放: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 720×540 · 1440p@200%缩放: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 客户端详情 · 720×540 · 1440p@200%缩放: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 客户端详情 · 720×540 · 1440p@200%缩放: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 (720×540 · 1440p@200%缩放): 热力图/端口刷新后焦点保持",
+      "ok": true,
+      "detail": {
+        "cellOk": true,
+        "pillOk": true,
+        "boxLeft": 12,
+        "boxRight": 708,
+        "vw": 720
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 720×540 · 1440p@200%缩放: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 720,
+        "clientWidth": 720,
+        "scrollWidth": 720,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 720×540 · 1440p@200%缩放: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 · 720×540 · 1440p@200%缩放: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 · 720×540 · 1440p@200%缩放: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 账本弹窗 · 720×540 · 1440p@200%缩放: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 720×540 · 1440p@200%缩放: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 720×540 · 1440p@200%缩放: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 720,
+        "clientWidth": 720,
+        "scrollWidth": 720,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 思考回溯 · 720×540 · 1440p@200%缩放: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 720×540 · 1440p@200%缩放: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 720×540 · 1440p@200%缩放: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 思考回溯 · 720×540 · 1440p@200%缩放: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 思考回溯 · 720×540 · 1440p@200%缩放: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 720×540 · 1440p@200%缩放: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 720,
+        "clientWidth": 720,
+        "scrollWidth": 720,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 系统集成 · 720×540 · 1440p@200%缩放: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 720×540 · 1440p@200%缩放: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 720×540 · 1440p@200%缩放: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 系统集成 · 720×540 · 1440p@200%缩放: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 系统集成 · 720×540 · 1440p@200%缩放: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 960×540 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 960,
+        "clientWidth": 960,
+        "scrollWidth": 960,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console · 960×540 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 960×540 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console · 960×540 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console · 960×540 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console · 960×540 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 960×540 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 960,
+        "clientWidth": 960,
+        "scrollWidth": 960,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 客户端详情 · 960×540 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 960×540 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 客户端详情 · 960×540 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 客户端详情 · 960×540 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 客户端详情 · 960×540 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 (960×540 · 200% DPI): 热力图/端口刷新后焦点保持",
+      "ok": true,
+      "detail": {
+        "cellOk": true,
+        "pillOk": true,
+        "boxLeft": 50,
+        "boxRight": 910,
+        "vw": 960
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 960×540 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 960,
+        "clientWidth": 960,
+        "scrollWidth": 960,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 960×540 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 · 960×540 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 账本弹窗 · 960×540 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 账本弹窗 · 960×540 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 账本弹窗 · 960×540 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 960×540 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 960,
+        "clientWidth": 960,
+        "scrollWidth": 960,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 思考回溯 · 960×540 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 960×540 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 思考回溯 · 960×540 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 思考回溯 · 960×540 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 思考回溯 · 960×540 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 960×540 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 960,
+        "clientWidth": 960,
+        "scrollWidth": 960,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 系统集成 · 960×540 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 960×540 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 系统集成 · 960×540 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 系统集成 · 960×540 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 系统集成 · 960×540 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console: 1000 客户端未变化刷新零节点增删且低于 150ms",
+      "ok": true,
+      "detail": {
+        "ms": 11,
+        "writes": 0,
+        "cards": 1000
+      }
+    },
+    {
+      "name": "Console: 1000 客户端搅动仅替换 50 张改名卡、未改名卡零移动且焦点保持",
+      "ok": true,
+      "detail": {
+        "ms": 13,
+        "elementAdds": 50,
+        "elementRemoves": 50,
+        "textWrites": 206,
+        "cards": 1000,
+        "untouchedIdentity": true,
+        "focusKept": true
+      }
+    },
+    {
+      "name": "Console 空态客户端: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 1280,
+        "clientWidth": 1280,
+        "scrollWidth": 1280,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 空态客户端: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 空态客户端: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 空态客户端: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 空态客户端: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 空态客户端: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 空态账本: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 1280,
+        "clientWidth": 1280,
+        "scrollWidth": 1280,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 空态账本: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 空态账本: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 空态账本: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 空态账本: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 空态账本: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray 空态收起: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 64,
+        "clientWidth": 64,
+        "scrollWidth": 64,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Tray 空态收起: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray 空态收起: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray 空态收起: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Tray 空态收起: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Tray 空态收起: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config 空态列表: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 1024,
+        "clientWidth": 1024,
+        "scrollWidth": 1024,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Config 空态列表: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config 空态列表: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config 空态列表: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Config 空态列表: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Config 空态列表: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 单客户端 One 列表: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 单客户端 One 列表: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 单客户端 One 列表: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 单客户端 One 列表: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 单客户端 One 列表: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 单客户端 One 列表: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 单客户端 One 账本: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Console 单客户端 One 账本: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 单客户端 One 账本: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Console 单客户端 One 账本: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Console 单客户端 One 账本: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Console 单客户端 One 账本: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray: 120 条 appearance SSE 合并为少量拉取（≤3 次）",
+      "ok": true,
+      "detail": 2
+    },
+    {
+      "name": "Tray: 120 条 appearance SSE 风暴下 CLS < 0.05",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "name": "Tray: 键盘焦点入口选择单 Agent 后焦点回到综合入口",
+      "ok": true,
+      "detail": {
+        "focusedComposite": true,
+        "expanded": "false"
+      }
+    },
+    {
+      "name": "Tray · 展开与收回: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 96,
+        "clientWidth": 96,
+        "scrollWidth": 96,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Tray · 展开与收回: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray · 展开与收回: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray · 展开与收回: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Tray · 展开与收回: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Tray · 展开与收回: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray: 200% DPI + reduced-motion 下内容特效动画停止",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray · 64px 宽 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 64,
+        "clientWidth": 64,
+        "scrollWidth": 64,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Tray · 64px 宽 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray · 64px 宽 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Tray · 64px 宽 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Tray · 64px 宽 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Tray · 64px 宽 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config · 125% DPI · 1024×768: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 1024,
+        "clientWidth": 1009,
+        "scrollWidth": 1009,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Config · 125% DPI · 1024×768: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config · 125% DPI · 1024×768: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config · 125% DPI · 1024×768: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Config · 125% DPI · 1024×768: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Config · 125% DPI · 1024×768: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config: 状态轮询重建后绑定按钮焦点与来源保持",
+      "ok": true,
+      "detail": {
+        "activeFocus": "bind",
+        "source": "custom-0-enterpriseenterpriseenterprise",
+        "expected": "custom-0-enterpriseenterpriseenterprise"
+      }
+    },
+    {
+      "name": "Config: 色板按钮可通过鼠标/键盘入口打开",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Config: Escape 关闭调色盘并恢复触发按钮焦点",
+      "ok": true,
+      "detail": {
+        "open": false,
+        "focusedColor": "1"
+      }
+    },
+    {
+      "name": "Config: 并发状态轮询不覆盖调色盘草稿或抢夺输入焦点",
+      "ok": true,
+      "detail": {
+        "stillOpen": true,
+        "focusKept": true,
+        "draftKept": true
+      }
+    },
+    {
+      "name": "Config · 320×700 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 320,
+        "clientWidth": 305,
+        "scrollWidth": 305,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Config · 320×700 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config · 320×700 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config · 320×700 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Config · 320×700 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Config · 320×700 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config · 960×540 · 200% DPI: 无页面级横向溢出",
+      "ok": true,
+      "detail": {
+        "innerWidth": 960,
+        "clientWidth": 945,
+        "scrollWidth": 945,
+        "wideElements": []
+      }
+    },
+    {
+      "name": "Config · 960×540 · 200% DPI: 可见操作控件不被推出视口",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config · 960×540 · 200% DPI: 可见图片无破图（404 图标有回退）",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "Config · 960×540 · 200% DPI: 横向滚动容器自身边界在视口内",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "Config · 960×540 · 200% DPI: 不渲染 NaN/undefined/null 或注入元素",
+      "ok": true,
+      "detail": {
+        "badTokens": [],
+        "injected": false
+      }
+    },
+    {
+      "name": "Config · 960×540 · 200% DPI: 无未捕获页面异常",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "surfaces": {
+    "Console · 125% DPI · 1280×800": {
+      "innerWidth": 1280,
+      "clientWidth": 1280,
+      "scrollWidth": 1280,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.07678292617797852,
+        "count": 1
+      }
+    },
+    "Console · SSE 400 事件后": {
+      "innerWidth": 1280,
+      "clientWidth": 1280,
+      "scrollWidth": 1280,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0,
+        "count": 0
+      }
+    },
+    "Console · 320×720 · 200% DPI": {
+      "innerWidth": 320,
+      "clientWidth": 320,
+      "scrollWidth": 320,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.0006165130991994599,
+        "count": 2
+      }
+    },
+    "Console 客户端详情 · 320×720 · 200% DPI": {
+      "innerWidth": 320,
+      "clientWidth": 320,
+      "scrollWidth": 320,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.0006165130991994599,
+        "count": 2
+      }
+    },
+    "Console 账本弹窗 · 320×720 · 200% DPI": {
+      "innerWidth": 320,
+      "clientWidth": 320,
+      "scrollWidth": 320,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.0006165130991994599,
+        "count": 2
+      }
+    },
+    "Console 思考回溯 · 320×720 · 200% DPI": {
+      "innerWidth": 320,
+      "clientWidth": 320,
+      "scrollWidth": 320,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.0006165130991994599,
+        "count": 2
+      }
+    },
+    "Console 系统集成 · 320×720 · 200% DPI": {
+      "innerWidth": 320,
+      "clientWidth": 320,
+      "scrollWidth": 320,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.0006165130991994599,
+        "count": 2
+      }
+    },
+    "Console · 390×844 · 125% DPI": {
+      "innerWidth": 390,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036813556797454843,
+        "count": 2
+      }
+    },
+    "Console 客户端详情 · 390×844 · 125% DPI": {
+      "innerWidth": 390,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036813556797454843,
+        "count": 2
+      }
+    },
+    "Console 账本弹窗 · 390×844 · 125% DPI": {
+      "innerWidth": 390,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036813556797454843,
+        "count": 2
+      }
+    },
+    "Console 思考回溯 · 390×844 · 125% DPI": {
+      "innerWidth": 390,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036813556797454843,
+        "count": 2
+      }
+    },
+    "Console 系统集成 · 390×844 · 125% DPI": {
+      "innerWidth": 390,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036813556797454843,
+        "count": 2
+      }
+    },
+    "Console · 720×540 · 1440p@200%缩放": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036534109582190215,
+        "count": 2
+      }
+    },
+    "Console 客户端详情 · 720×540 · 1440p@200%缩放": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036534109582190215,
+        "count": 2
+      }
+    },
+    "Console 账本弹窗 · 720×540 · 1440p@200%缩放": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036534109582190215,
+        "count": 2
+      }
+    },
+    "Console 思考回溯 · 720×540 · 1440p@200%缩放": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036534109582190215,
+        "count": 2
+      }
+    },
+    "Console 系统集成 · 720×540 · 1440p@200%缩放": {
+      "innerWidth": 720,
+      "clientWidth": 720,
+      "scrollWidth": 720,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036534109582190215,
+        "count": 2
+      }
+    },
+    "Console · 960×540 · 200% DPI": {
+      "innerWidth": 960,
+      "clientWidth": 960,
+      "scrollWidth": 960,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00028811934357317386,
+        "count": 2
+      }
+    },
+    "Console 客户端详情 · 960×540 · 200% DPI": {
+      "innerWidth": 960,
+      "clientWidth": 960,
+      "scrollWidth": 960,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00028811934357317386,
+        "count": 2
+      }
+    },
+    "Console 账本弹窗 · 960×540 · 200% DPI": {
+      "innerWidth": 960,
+      "clientWidth": 960,
+      "scrollWidth": 960,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00028811934357317386,
+        "count": 2
+      }
+    },
+    "Console 思考回溯 · 960×540 · 200% DPI": {
+      "innerWidth": 960,
+      "clientWidth": 960,
+      "scrollWidth": 960,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00028811934357317386,
+        "count": 2
+      }
+    },
+    "Console 系统集成 · 960×540 · 200% DPI": {
+      "innerWidth": 960,
+      "clientWidth": 960,
+      "scrollWidth": 960,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00028811934357317386,
+        "count": 2
+      }
+    },
+    "Console 空态客户端": {
+      "innerWidth": 1280,
+      "clientWidth": 1280,
+      "scrollWidth": 1280,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00009521942138671874,
+        "count": 1
+      }
+    },
+    "Console 空态账本": {
+      "innerWidth": 1280,
+      "clientWidth": 1280,
+      "scrollWidth": 1280,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.0007162269592285157,
+        "count": 2
+      }
+    },
+    "Tray 空态收起": {
+      "innerWidth": 64,
+      "clientWidth": 64,
+      "scrollWidth": 64,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0,
+        "count": 0
+      }
+    },
+    "Config 空态列表": {
+      "innerWidth": 1024,
+      "clientWidth": 1024,
+      "scrollWidth": 1024,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00784654397284612,
+        "count": 1
+      }
+    },
+    "Console 单客户端 One 列表": {
+      "innerWidth": 390,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036813556797454843,
+        "count": 2
+      }
+    },
+    "Console 单客户端 One 账本": {
+      "innerWidth": 390,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.00036813556797454843,
+        "count": 2
+      }
+    },
+    "Tray · 展开与收回": {
+      "innerWidth": 96,
+      "clientWidth": 96,
+      "scrollWidth": 96,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0,
+        "count": 0
+      }
+    },
+    "Tray · 64px 宽 · 200% DPI": {
+      "innerWidth": 64,
+      "clientWidth": 64,
+      "scrollWidth": 64,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0,
+        "count": 0
+      }
+    },
+    "Config · 125% DPI · 1024×768": {
+      "innerWidth": 1024,
+      "clientWidth": 1009,
+      "scrollWidth": 1009,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.4229293132639577,
+        "count": 1
+      }
+    },
+    "Config · 320×700 · 200% DPI": {
+      "innerWidth": 320,
+      "clientWidth": 305,
+      "scrollWidth": 305,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.01523884545416527,
+        "count": 1
+      }
+    },
+    "Config · 960×540 · 200% DPI": {
+      "innerWidth": 960,
+      "clientWidth": 945,
+      "scrollWidth": 945,
+      "wideElements": [],
+      "horizontalOverflow": false,
+      "badControls": [],
+      "badControlCount": 0,
+      "badImages": [],
+      "badImageCount": 0,
+      "badTokens": [],
+      "injected": false,
+      "cls": {
+        "score": 0.09001959631589261,
+        "count": 1
+      }
+    }
+  },
+  "failures": [],
+  "passed": true
+}
