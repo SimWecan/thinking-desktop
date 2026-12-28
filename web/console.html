@@ -546,40 +546,54 @@
   html.td-windows-console body { background: rgba(0,0,0,.78); background-image: none; }
   html.td-windows-console header { background: rgba(11,11,13,.68); backdrop-filter: none; }
 </style>
+<link rel="stylesheet" href="/console/shell.css">
 </head>
 <body>
 
+<a class="skip-link" href="#tabBody" data-i18n="skipContent">跳至主内容</a>
 <header>
   <img class="logo" src="/icon/thinking-desktop.svg?v=261221" alt="">
   <div class="tt">THINKING DESKTOP <span class="thin" data-i18n="consoleSuffix">· 控制台</span></div>
   <span class="ver" id="ver">—</span>
-  <span class="ver" id="verUpdate" style="display:none;cursor:pointer;color:#7dd3fc;border-color:rgba(125,211,252,.4)"></span>
-  <div class="head-ops">
-    <button class="btn wp-toggle on" id="toggleWallpaper" title="开启或关闭桌面壁纸以释放 GPU 与内存"><span class="wp-dot"></span><span id="toggleWallpaperTxt" data-i18n="wpBtnOn">壁纸：开</span></button>
-    <button class="btn" id="restartServer" data-i18n="restartServer">重启服务</button>
-    <button class="btn" id="restartWallpaper" data-i18n="restartWallpaper">重启壁纸</button>
-    <button class="btn ghost" id="restartBoth" data-i18n="restartBoth">全部重启</button>
-    <button class="btn ghost" id="openConfig" data-i18n="openConfig">完整配置</button>
-    <a class="btn ghost" id="openDownload" href="https://software.terrafin.top/thinkingwallpaperdownload.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none" data-i18n="openDownload">下载页 ↗</a>
-    <a class="btn ghost" id="contactDev" href="https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0" target="_blank" rel="noopener noreferrer" style="text-decoration:none" data-i18n="contactDev">联系开发者 ↗</a>
-  </div>
+  <button type="button" class="ver" id="verUpdate" style="display:none;cursor:pointer;color:#7dd3fc" data-i18n-aria="updateAria" aria-label="查看版本更新"></button>
+  <span class="head-spacer"></span>
+  <div class="svc" id="svc" role="status" aria-live="polite" aria-atomic="true"><span class="dot"></span><span id="svcTxt" data-i18n="connecting">连接中…</span><span aria-hidden="true">·</span><span id="svcPort">—</span></div>
   <div class="lang" id="lang" role="group" aria-label="Language / 语言">
-    <button data-lang="zh" class="on" title="中文">中</button>
-    <button data-lang="en" title="English">EN</button>
+    <button type="button" data-lang="zh" class="on" title="中文" aria-pressed="true">中</button>
+    <button type="button" data-lang="en" title="English" aria-pressed="false">EN</button>
   </div>
-  <div class="svc" id="svc"><span class="dot"></span><span id="svcTxt" data-i18n="connecting">连接中…</span></div>
+  <button type="button" class="btn primary" id="commandTrigger" aria-haspopup="dialog" aria-controls="commandPalette" aria-expanded="false" data-i18n-aria="commandOpenAria" aria-label="打开命令面板"><span data-i18n="commandOpen">命令</span><kbd id="commandShortcut">⌘K</kbd></button>
 </header>
 
-<main>
-  <section class="workspace">
-    <nav class="tabs" role="tablist">
-      <button class="tab-btn on" data-tab="overview" data-i18n="tabOverview">概览 · 预览</button>
-      <button class="tab-btn" data-tab="clients" data-i18n="tabClients">通道 · 客户端</button>
-      <button class="tab-btn" data-tab="history" data-i18n="tabHistory">思考流回溯</button>
-      <button class="tab-btn" data-tab="system" data-i18n="tabSystem">系统 · 集成</button>
-    </nav>
+<div class="legacy-actions" hidden aria-hidden="true">
+  <button class="btn wp-toggle on" id="toggleWallpaper" title="开启或关闭桌面壁纸以释放 GPU 与内存"><span class="wp-dot"></span><span id="toggleWallpaperTxt" data-i18n="wpBtnOn">壁纸：开</span></button>
+  <button class="btn" id="restartServer" data-i18n="restartServer">重启服务</button>
+  <button class="btn" id="restartWallpaper" data-i18n="restartWallpaper">重启壁纸</button>
+  <button class="btn ghost" id="restartBoth" data-i18n="restartBoth">全部重启</button>
+  <button class="btn ghost" id="openConfig" data-i18n="openConfig">完整配置</button>
+  <a class="btn ghost" id="openDownload" href="https://software.terrafin.top/thinkingwallpaperdownload.html" target="_blank" rel="noopener noreferrer" data-i18n="openDownload">下载页 ↗</a>
+  <a class="btn ghost" id="contactDev" href="https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0" target="_blank" rel="noopener noreferrer" data-i18n="contactDev">联系开发者 ↗</a>
+</div>
 
-    <div class="tab-body">
+<main>
+  <aside class="sidebar" data-i18n-aria="navLabel" aria-label="控制台导航">
+    <div class="nav-label" data-i18n="navLabel">控制台导航</div>
+    <nav class="tabs" role="tablist" aria-orientation="vertical" data-i18n-aria="navLabel" aria-label="控制台导航">
+      <button type="button" class="tab-btn on" id="tab-overview" role="tab" aria-selected="true" aria-controls="pane-overview" tabindex="0" data-tab="overview" data-i18n="tabOverview">概览 · 预览</button>
+      <button type="button" class="tab-btn" id="tab-clients" role="tab" aria-selected="false" aria-controls="pane-clients" tabindex="-1" data-tab="clients" data-i18n="tabClients">通道 · 客户端</button>
+      <button type="button" class="tab-btn" id="tab-history" role="tab" aria-selected="false" aria-controls="pane-history" tabindex="-1" data-tab="history" data-i18n="tabHistory">思考流回溯</button>
+      <button type="button" class="tab-btn" id="tab-system" role="tab" aria-selected="false" aria-controls="pane-system" tabindex="-1" data-tab="system" data-i18n="tabSystem">系统 · 集成</button>
+    </nav>
+    <div class="connection-card" id="connectionHealth" data-state="connecting">
+      <div class="connection-title"><span class="connection-dot" aria-hidden="true"></span><span data-i18n="healthTitle">连接与端口</span></div>
+      <div id="healthState" data-i18n="healthChecking">正在检查服务…</div>
+      <div id="healthEndpoint">—</div>
+      <span id="healthDetail" data-i18n="healthUnknown">等待首次健康检查</span>
+      <span id="healthChecked"></span>
+    </div>
+  </aside>
+  <section class="workspace">
+    <div class="tab-body" id="tabBody" tabindex="-1">
       <div id="waitBanner" style="display:none;margin-bottom:12px;padding:8px 12px;border:1px solid rgba(245,158,11,.55);background:rgba(245,158,11,.12);border-radius:6px;align-items:center;gap:10px;color:#fde68a">
         <span id="waitBannerText" style="flex:1"></span>
         <button class="btn ghost" id="dismissWaitBtn" style="padding:2px 10px;font-size:10px;border-color:rgba(245,158,11,.5);color:#fbbf24" data-i18n="dismissWaiting">忽略提醒</button>
@@ -986,6 +1000,15 @@
   </div>
 </div>
 
+<dialog class="command-palette" id="commandPalette" aria-labelledby="commandTitle">
+  <div class="command-head"><span id="commandTitle" data-i18n="commandPalette">命令面板</span><kbd>ESC</kbd></div>
+  <input class="command-search" id="commandInput" type="search" autocomplete="off" spellcheck="false"
+    data-i18n-aria="commandSearch" data-i18n-placeholder="commandSearch" aria-label="搜索命令或页面…" placeholder="搜索命令或页面…"
+    aria-controls="commandResults" aria-describedby="commandHint">
+  <div class="command-results" id="commandResults" role="group" data-i18n-aria="commandResultsLabel" aria-label="可用命令"></div>
+  <div class="command-foot" id="commandHint"><span data-i18n="commandHint">↑↓ 选择 · Enter 执行 · Esc 关闭</span><span>THINKING DESKTOP</span></div>
+</dialog>
+
 <div class="down" id="down">
   <div class="box">
     <b data-i18n="svcDownTitle">服务未运行</b>
@@ -1003,5 +1026,6 @@
 <script src="/console/icon-editor.js"></script>
 <script src="/console/clients.js?v=261221"></script>
 <script src="/console/main.js?v=261221"></script>
+<script src="/console/commands.js"></script>
 </body>
 </html>

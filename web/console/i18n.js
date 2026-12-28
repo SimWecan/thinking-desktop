@@ -13,6 +13,16 @@ const I18N = {
   zh: {
     consoleSuffix: "· 控制台",
     connecting: "连接中…", svcOk: "服务正常", svcDown: "服务离线",
+    skipContent: "跳至主内容", navLabel: "控制台导航", updateAria: "查看版本更新",
+    commandOpen: "命令", commandOpenAria: "打开命令面板（Command K 或 Control K）", commandPalette: "命令面板",
+    commandSearch: "搜索命令或页面…", commandResultsLabel: "可用命令", commandEmpty: "没有匹配的命令",
+    commandHint: "↑↓ 选择 · Enter 执行 · Esc 关闭",
+    commandGroupNav: "导航", commandGroupActions: "操作", commandGroupTools: "工具",
+    cmdWallpaperEnable: "开启壁纸", cmdWallpaperDisable: "关闭壁纸（省电）",
+    cmdOpenLedger: "打开 Token 热力图账本", cmdOpenGuide: "查看使用指南",
+    healthTitle: "连接与端口", healthChecking: "正在检查服务…", healthUnknown: "等待首次健康检查",
+    healthCheckOk: "HTTP 健康检查通过 · {n} 个通道", healthCheckFailed: "健康检查失败 · 自动重连中",
+    healthCheckedAt: "最近检查 {time}",
     tabOverview: "概览 · 预览", tabClients: "通道 · 客户端", tabHistory: "思考流回溯", tabSystem: "系统 · 集成",
     previewTitle: "桌面预览 · 拖拽圆环移动，滚轮缩放，双击定位",
     previewAria: "桌面预览：拖拽或双击移动圆环，滚轮缩放，方向键微调，0 重置",
@@ -176,6 +186,16 @@ const I18N = {
   en: {
     consoleSuffix: "· CONSOLE",
     connecting: "Connecting…", svcOk: "Service online", svcDown: "Service offline",
+    skipContent: "Skip to main content", navLabel: "Console navigation", updateAria: "View version update",
+    commandOpen: "Commands", commandOpenAria: "Open command palette (Command K or Control K)", commandPalette: "Command Palette",
+    commandSearch: "Search commands or pages…", commandResultsLabel: "Available commands", commandEmpty: "No matching commands",
+    commandHint: "↑↓ Navigate · Enter Run · Esc Close",
+    commandGroupNav: "Navigate", commandGroupActions: "Actions", commandGroupTools: "Tools",
+    cmdWallpaperEnable: "Enable wallpaper", cmdWallpaperDisable: "Disable wallpaper (Eco)",
+    cmdOpenLedger: "Open Token heatmap ledger", cmdOpenGuide: "Open quick start guide",
+    healthTitle: "Connection & Port", healthChecking: "Checking service…", healthUnknown: "Waiting for first health check",
+    healthCheckOk: "HTTP health check passed · {n} channels", healthCheckFailed: "Health check failed · Reconnecting",
+    healthCheckedAt: "Last checked {time}",
     tabOverview: "Overview", tabClients: "Channels · Clients", tabHistory: "Thought History", tabSystem: "System",
     previewTitle: "DESKTOP PREVIEW · Drag to move · Scroll to zoom · Double-click to place",
     previewAria: "Desktop preview: drag or double-click to move the ring, scroll to zoom, arrow keys to nudge, 0 to reset",
@@ -376,10 +396,14 @@ function applyLang() {
   document.querySelectorAll("[data-i18n-html]").forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
   document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.setAttribute("placeholder", t(el.dataset.i18nPlaceholder)); });
-  document.querySelectorAll("#lang button").forEach((b) => b.classList.toggle("on", b.dataset.lang === LANG));
+  document.querySelectorAll("#lang button").forEach((b) => {
+    const selected = b.dataset.lang === LANG;
+    b.classList.toggle("on", selected);
+    b.setAttribute("aria-pressed", String(selected));
+  });
   const msg = $("restartMsg");
   if (msg && msg.dataset.i18n) msg.textContent = t(msg.dataset.i18n);
-  if ($("svcTxt")) $("svcTxt").textContent = t(svcState === "down" ? "svcDown" : svcState === "ok" ? "svcOk" : "connecting");
+  if (typeof renderConnectionHealth === "function") renderConnectionHealth();
   if (logEmpty && $("log")) $("log").textContent = t("noLogs");
   if (typeof pollAx === "function") pollAx();
   if (typeof renderUpdateState === "function") renderUpdateState();
@@ -392,6 +416,7 @@ function applyLang() {
   if (typeof renderBinds === "function") renderBinds();
   if (typeof ringLayout === "function") ringLayout();
   if (typeof fitPreview === "function") fitPreview();
+  window.TDCommands?.render();
 }
 
 document.querySelectorAll("#lang button").forEach((b) => {
