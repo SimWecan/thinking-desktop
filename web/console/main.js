@@ -225,6 +225,49 @@ function renderConnectionHealth() {
 }
 renderConnectionHealth();
 
+function channelRowContent(c) {
+  const kindsTxt = (c.kinds || []).map((k) => (k === "activity" && c.dedupedActivity) ? `${k}(${LANG === "en" ? "deduped" : "自动去重"})` : k).join(" · ");
+  return `<td title="${escHtml(c.source)}">${escHtml(c.source)}</td>` +
+    `<td style="color:var(--dim)" title="${escHtml(kindsTxt)}">${escHtml(kindsTxt)}</td>` +
+    `<td><span class="${c.busy ? "live" : "off"}">${c.busy ? "● " + escHtml(c.turn ? t("stTurn") : c.openTools ? t("stTool") : t("stWork")) : escHtml(t("stIdle"))}</span></td>` +
+    `<td class="num">${Number(c.events) || 0}</td>` +
+    `<td><span class="ago ${c.agoMs != null && c.agoMs < 12000 ? "hot" : ""}">${c.lastType ? escHtml(c.lastType) + " · " : ""}${escHtml(fmtAgo(c.agoMs))}</span></td>`;
+}
+
+function renderChannelTable(connectors) {
+  const body = $("chBody");
+  if (!body) return;
+  if (!connectors.length) {
+    const key = "empty:" + LANG;
+    if (body.dataset.renderKey !== key) {
+      body.innerHTML = `<tr><td colspan="5" style="color:var(--faint)">${escHtml(t("noChannels"))}</td></tr>`;
+      body.dataset.renderKey = key;
+    }
+    return;
+  }
+  const existing = new Map(Array.from(body.querySelectorAll("tr[data-source]")).map((row) => [row.dataset.source, row]));
+  const desired = connectors.map((c) => {
+    const key = channelRowContent(c), source = String(c.source);
+    let row = existing.get(source);
+    if (!row) {
+      row = document.createElement("tr");
+      row.dataset.source = source;
+    }
+    if (row.dataset.renderKey !== key) {
+      row.innerHTML = key;
+      row.dataset.renderKey = key;
+    }
+    return row;
+  });
+  const keep = new Set(desired);
+  for (const node of Array.from(body.children)) if (!keep.has(node)) node.remove();
+  let cursor = body.firstElementChild;
+  for (const row of desired) {
+    if (row !== cursor) body.insertBefore(row, cursor || null);
+    cursor = row.nextSibling;
+  }
+}
+
 async function poll() {
   try {
     const [h, v, st] = await Promise.all([
@@ -236,12 +279,10 @@ async function poll() {
     const wb = $("waitBanner"), wbt = $("waitBannerText");
     const wList = (st && Array.isArray(st.waitingInputs)) ? st.waitingInputs : [];
     if (wb && wbt) {
-      if (wList.length > 0) {
-        wb.style.display = "flex";
-        wbt.textContent = wList.map((w) => `⚠ ${w.title || "等待确认"} · ${w.role || w.source}${w.message ? ` — ${w.message}` : ""}`).join(" | ");
-      } else {
-        wb.style.display = "none";
-      }
+      const nextDisplay = wList.length > 0 ? "flex" : "none";
+      if (wb.style.display !== nextDisplay) wb.style.display = nextDisplay;
+      const nextText = wList.map((w) => `⚠ ${w.title || "等待确认"} · ${w.role || w.source}${w.message ? ` — ${w.message}` : ""}`).join(" | ");
+      if (wbt.textContent !== nextText) wbt.textContent = nextText;
     }
     $("down").classList.remove("show");
     svcState = "ok";
@@ -250,35 +291,25 @@ async function poll() {
     lastHealthCheckAt = Date.now();
     renderConnectionHealth();
     if (!upSince || Math.abs(h.uptimeMs - (Date.now() - upSince)) > 3000) upSince = Date.now() - h.uptimeMs;
-    $("uptime").textContent = fmtUptime(h.uptimeMs);
-    if ($("cpu")) $("cpu").textContent = (Number(h.cpuPct) || 0).toFixed(1);
-    if ($("rss")) $("rss").textContent = h.rssMb;
+    setTextIfChanged("uptime", fmtUptime(h.uptimeMs));
+    setTextIfChanged("cpu", (Number(h.cpuPct) || 0).toFixed(1));
+    setTextIfChanged("rss", h.rssMb);
     const verNorm = String(v || "").trim().replace(/^v/i, "");
     if (verNorm && !currentAppVersion) {
       currentAppVersion = verNorm;
       renderGuideStatus();
     }
-    $("ver").textContent = verNorm ? "v" + verNorm : "—";
-    $("conns").textContent = h.connectors.length;
-    if (h.load != null) $("load").textContent = Number(h.load).toFixed(2);
-    if (h.cores != null) $("cores").textContent = h.cores;
+    setTextIfChanged("ver", verNorm ? "v" + verNorm : "—");
+    setTextIfChanged("conns", h.connectors.length);
+    if (h.load != null) setTextIfChanged("load", Number(h.load).toFixed(2));
+    if (h.cores != null) setTextIfChanged("cores", h.cores);
     if (h.wallpaper && typeof h.wallpaper.enabled === "boolean" && !wallpaperBusy && h.wallpaper.enabled !== wallpaperEnabled) {
       wallpaperEnabled = h.wallpaper.enabled;
       renderWallpaperToggle();
     }
     pushCpuSample(h.cpuPct || 0);
     if (activeTab === "overview" && typeof pollUsage === "function") pollUsage();
-    $("chBody").innerHTML = h.connectors.map((c) => {
-      const kindsTxt = (c.kinds || []).map((k) => (k === "activity" && c.dedupedActivity) ? `${k}(${LANG === "en" ? "deduped" : "自动去重"})` : k).join(" · ");
-      return `
-      <tr>
-        <td>${escHtml(c.source)}</td>
-        <td style="color:var(--dim)">${escHtml(kindsTxt)}</td>
-        <td><span class="${c.busy ? "live" : "off"}">${c.busy ? "● " + escHtml(c.turn ? t("stTurn") : c.openTools ? t("stTool") : t("stWork")) : escHtml(t("stIdle"))}</span></td>
-        <td class="num">${Number(c.events) || 0}</td>
-        <td><span class="ago ${c.agoMs != null && c.agoMs < 12000 ? "hot" : ""}">${c.lastType ? escHtml(c.lastType) + " · " : ""}${escHtml(fmtAgo(c.agoMs))}</span></td>
-      </tr>`;
-    }).join("") || `<tr><td colspan="5" style="color:var(--faint)">${escHtml(t("noChannels"))}</td></tr>`;
+    renderChannelTable(Array.isArray(h.connectors) ? h.connectors : []);
     if (restarting && h.uptimeMs > 0 && h.uptimeMs < 15000) {
       restarting = false;
       $("restartMsg").textContent = t("restarted");
@@ -524,6 +555,18 @@ function usageMetaForSource(source) {
   return FALLBACK[source] || { name: source, color: "#93c5fd" };
 }
 
+function setMarkupIfChanged(element, key, html, onUpdate) {
+  if (!element || element.dataset.renderKey === key) return false;
+  element.dataset.renderKey = key;
+  element.innerHTML = html;
+  onUpdate?.();
+  return true;
+}
+function setNodeText(node, value) {
+  const text = String(value ?? "");
+  if (node && node.textContent !== text) node.textContent = text;
+}
+
 function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", switchBtnId = "uSwitchAllBtn" } = {}) {
   if (!listEl) return;
   const allRows = Object.entries(active?.bySource || {})
@@ -536,8 +579,10 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
     const hintBtn = usageScope === "bound" && !filterSource
       ? ` <button class="mini" id="${escHtml(switchBtnId)}" style="margin-left:6px">${escHtml(t("uTryScanAll"))}</button>`
       : "";
-    listEl.innerHTML = `<div class="note" style="margin:0;padding:4px 2px">${escHtml(usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound"))}${hintBtn}</div>${note}`;
-    $(switchBtnId)?.addEventListener("click", () => setUsageScopeValue("all", true));
+    const html = `<div class="note" style="margin:0;padding:4px 2px">${escHtml(usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound"))}${hintBtn}</div>${note}`;
+    setMarkupIfChanged(listEl, html, html, () => {
+      document.getElementById(switchBtnId)?.addEventListener("click", () => setUsageScopeValue("all", true));
+    });
     return;
   }
   const maxTotal = Math.max(1, allRows[0].total || 1);
@@ -546,7 +591,7 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
     : m === "hybrid" ? t("uMethodHybrid")
     : t("uMethodLive");
   const methodCls = (m) => (m === "exact" || m === "estimated" || m === "hybrid" || m === "live") ? m : "live";
-  listEl.innerHTML = rows.map((r) => {
+  const html = rows.map((r) => {
     const meta = usageMetaForSource(r.source);
     const pct = Math.max(3, Math.round(((r.total || 0) / maxTotal) * 100));
     const pTotal = (r.input || 0) + (r.cacheRead || 0);
@@ -557,9 +602,7 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
     const rateTip = rate
       ? t("uRateTip", {
           sym: rate.currencySymbol || (rate.currency === "CNY" ? "¥" : "$"),
-          in: rate.input,
-          cache: rate.cacheRead,
-          out: rate.output,
+          in: rate.input, cache: rate.cacheRead, out: rate.output,
           tag: rate.isCustom ? t("pTagCustom") : t("pTagDefault"),
         })
       : "";
@@ -575,7 +618,7 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
           <span class="u-cost" title="${escHtml(rateTip)}">~${escHtml(fmtMoney(costOf(r), rSym))}</span>
         </span>
       </div>
-      <div class="u-bar"><i style="width:${pct}%;background:${meta.color}"></i></div>
+      <div class="u-bar"><i style="transform:scaleX(${(pct / 100).toFixed(3)});background:${meta.color}"></i></div>
       <div class="u-row-sub">
         <span>${escHtml(t("uRowDetail", { in: fmtTok(r.input), cache: fmtTok(r.cacheRead), hit: rHit, out: fmtTok(r.output) }))}</span>
         <span>${escHtml(t("uRowTurns", { turns: r.turns || 0, files: r.filesScanned || 0 }))}</span>
@@ -590,6 +633,7 @@ function renderUsageBreakdownList(listEl, active, curSym, { filterSource = "", s
       }))}</div>` : ""}
     </div>`;
   }).join("") + note;
+  setMarkupIfChanged(listEl, html, html);
 }
 
 function renderUsagePanel() {
@@ -617,37 +661,32 @@ function renderUsagePanel() {
   const hit = Math.round((active.cacheHitRate || 0) * 100);
   const curCode = active.currency || today.currency || week.currency || "USD";
   const curSym = symOf(active, symOf(today, curCode === "CNY" ? "¥" : "$"));
-  if ($("uTotalLbl")) {
-    $("uTotalLbl").textContent = pickedDay
-      ? `${pickedDay.date.slice(5)} ${t("uKpiTotalDay")}`
-      : usagePeriod === "month" ? t("uKpiTotalMonth")
-      : usagePeriod === "week" ? t("uKpiTotalWeek")
-      : usagePeriod === "7d" ? t("uKpiTotal7d")
-      : t("uKpiTotal");
-  }
-  if ($("uCostLbl")) {
-    $("uCostLbl").textContent = t("uKpiCost", { cur: `${curSym} ${curCode}` });
-  }
-  if ($("uTotal")) $("uTotal").textContent = active.totalTokens ? fmtTok(active.totalTokens) : "0";
-  if ($("uInCache")) $("uInCache").textContent = active.totalTokens ? `${fmtTok(active.totalInput)} / ${hit}%` : "—";
-  if ($("uOut")) $("uOut").textContent = active.totalTokens ? fmtTok(active.totalOutput) : "0";
-  if ($("uCost")) $("uCost").textContent = active.totalTokens ? `~${fmtMoney(costOf(active), curSym)}` : fmtMoney(0, curSym);
+  const totalLabel = pickedDay
+    ? `${pickedDay.date.slice(5)} ${t("uKpiTotalDay")}`
+    : usagePeriod === "month" ? t("uKpiTotalMonth")
+    : usagePeriod === "week" ? t("uKpiTotalWeek")
+    : usagePeriod === "7d" ? t("uKpiTotal7d")
+    : t("uKpiTotal");
+  setNodeText($("uTotalLbl"), totalLabel);
+  setNodeText($("uCostLbl"), t("uKpiCost", { cur: `${curSym} ${curCode}` }));
+  setNodeText($("uTotal"), active.totalTokens ? fmtTok(active.totalTokens) : "0");
+  setNodeText($("uInCache"), active.totalTokens ? `${fmtTok(active.totalInput)} / ${hit}%` : "—");
+  setNodeText($("uOut"), active.totalTokens ? fmtTok(active.totalOutput) : "0");
+  setNodeText($("uCost"), active.totalTokens ? `~${fmtMoney(costOf(active), curSym)}` : fmtMoney(0, curSym));
 
-  if (!today.totalTokens && !week.totalTokens && !sum7.totalTokens && !monthSum.totalTokens) {
-    el.textContent = usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound");
-  } else {
-    el.textContent = LANG === "en"
+  const summaryText = !today.totalTokens && !week.totalTokens && !sum7.totalTokens && !monthSum.totalTokens
+    ? (usageScope === "all" ? t("uEmptyAll") : t("uEmptyBound"))
+    : LANG === "en"
       ? `Today: ${fmtTok(today.totalTokens)} (~${fmtMoney(costOf(today), curSym)}) · Week: ${fmtTok(week.totalTokens)} (~${fmtMoney(costOf(week), curSym)}) · 7d: ${fmtTok(sum7.totalTokens)} (~${fmtMoney(costOf(sum7), curSym)}) · Month: ${fmtTok(monthSum.totalTokens)} (~${fmtMoney(costOf(monthSum), curSym)})`
       : `今日：${fmtTok(today.totalTokens)}（约 ${fmtMoney(costOf(today), curSym)}）· 本周：${fmtTok(week.totalTokens)}（约 ${fmtMoney(costOf(week), curSym)}）· 近 7 日：${fmtTok(sum7.totalTokens)}（约 ${fmtMoney(costOf(sum7), curSym)}）· 本月：${fmtTok(monthSum.totalTokens)}（约 ${fmtMoney(costOf(monthSum), curSym)}）`;
-  }
+  if (el.textContent !== summaryText) { el.textContent = summaryText; el.title = summaryText; }
 
-  // 原有预览框维持近 7 日柱状图（蓝色高亮本周，白色高亮今日，点击单日可下钻）
   const barsEl = $("usageBars");
   if (barsEl && days.length) {
     const maxDayTok = Math.max(1, ...days.map((d) => Number(d.totalTokens) || 0));
     const weekStart = week.startDate || "";
     const todayDate = today.date || "";
-    barsEl.innerHTML = days.map((d) => {
+    const html = days.map((d) => {
       const tok = Number(d.totalTokens) || 0;
       const hPct = tok > 0 ? Math.max(10, Math.round((tok / maxDayTok) * 100)) : 0;
       const inWeek = weekStart && d.date >= weekStart;
@@ -656,32 +695,29 @@ function renderUsagePanel() {
       const cls = ["u-day", inWeek ? "in-week" : "", isToday ? "today" : "", isSelected ? "on" : ""].filter(Boolean).join(" ");
       const tip = `${d.date} · ${fmtTok(tok)} tokens · ~${fmtMoney(costOf(d), symOf(d, curSym))}`;
       return `
-      <div class="${cls}" data-date="${escHtml(d.date)}" title="${escHtml(tip)}">
+      <button type="button" class="${cls}" data-date="${escHtml(d.date)}" aria-pressed="${isSelected}" title="${escHtml(tip)}">
         <span class="u-day-val">${tok ? escHtml(fmtTok(tok)) : "0"}</span>
-        <div class="u-day-track"><div class="u-day-fill" style="height:${hPct}%"></div></div>
+        <span class="u-day-track"><span class="u-day-fill" style="height:${hPct}%"></span></span>
         <span class="u-day-lbl">${escHtml(d.date.slice(5))}</span>
-      </div>`;
+      </button>`;
     }).join("");
-    barsEl.querySelectorAll(".u-day").forEach((node) => {
-      node.addEventListener("click", () => {
-        const dt = node.dataset.date;
-        selectedUsageDate = (selectedUsageDate === dt) ? null : dt;
-        renderUsagePanel();
+    setMarkupIfChanged(barsEl, html, html, () => {
+      barsEl.querySelectorAll(".u-day").forEach((node) => {
+        node.addEventListener("click", () => {
+          const dt = node.dataset.date;
+          selectedUsageDate = (selectedUsageDate === dt) ? null : dt;
+          renderUsagePanel();
+        });
       });
     });
   }
 
   renderUsageBreakdownList($("usageBreakdown"), active, curSym, { switchBtnId: "uSwitchAllBtn" });
 
-  const metaEl = $("usageMeta");
-  if (metaEl) {
-    const tm = active.analyzedAt ? new Date(active.analyzedAt).toLocaleTimeString([], { hour12: false }) : "—";
-    metaEl.textContent = t("uFootMeta", {
-      files: active.totalFilesScanned || 0,
-      ms: active.durationMs || 0,
-      time: tm,
-    });
-  }
+  const tm = active.analyzedAt ? new Date(active.analyzedAt).toLocaleTimeString([], { hour12: false }) : "—";
+  setNodeText($("usageMeta"), t("uFootMeta", {
+    files: active.totalFilesScanned || 0, ms: active.durationMs || 0, time: tm,
+  }));
 }
 
 function hmLevel(tokens, maxTok) {
@@ -817,14 +853,16 @@ function renderLedgerModal() {
   const wdaysEl = $("ledgerWdays");
   if (wdaysEl) {
     const labels = String(t("hmWeekdays")).split(",");
-    wdaysEl.innerHTML = labels.map((l) => `<span>${escHtml(l)}</span>`).join("");
+    const html = labels.map((l) => `<span>${escHtml(l)}</span>`).join("");
+    setMarkupIfChanged(wdaysEl, html, html);
   }
 
   // 月度日历热力图
   const hmEl = $("ledgerHeatmap");
   if (hmEl) {
     if (!monthDays.length) {
-      hmEl.innerHTML = `<div class="note" style="grid-column:1/-1;padding:12px;text-align:center">${escHtml(t("ledgerLoadingMonth", { m: activeMonthKey }))}</div>`;
+      const html = `<div class="note" style="grid-column:1/-1;padding:12px;text-align:center">${escHtml(t("ledgerLoadingMonth", { m: activeMonthKey }))}</div>`;
+      setMarkupIfChanged(hmEl, html, html);
     } else {
       const [yNum, mNum] = activeMonthKey.split("-").map(Number);
       const firstWeekday = (new Date(yNum, mNum - 1, 1).getDay() + 6) % 7; // Mon=0..Sun=6
@@ -876,12 +914,13 @@ function renderLedgerModal() {
           <span class="hm-cell-val">${accountMode && ref != null ? "≈" + (LANG !== "en" && ref >= 10000 ? (ref / 10000).toFixed(1) + "万" : fmtTok(ref)) : tok > 0 ? escHtml(fmtTok(tok)) : (isFuture ? "" : "·")}</span>
         </button>`;
       }
-      hmEl.innerHTML = html;
-      hmEl.querySelectorAll(".hm-cell:not(.future)").forEach((node) => {
-        node.addEventListener("click", () => {
-          const dt = node.dataset.date;
-          selectedLedgerDate = (selectedLedgerDate === dt) ? null : dt;
-          renderLedgerModal();
+      setMarkupIfChanged(hmEl, html, html, () => {
+        hmEl.querySelectorAll(".hm-cell:not(.future)").forEach((node) => {
+          node.addEventListener("click", () => {
+            const dt = node.dataset.date;
+            selectedLedgerDate = (selectedLedgerDate === dt) ? null : dt;
+            renderLedgerModal();
+          });
         });
       });
     }
@@ -890,10 +929,8 @@ function renderLedgerModal() {
   // 端口/客户端筛选标签（可点击查看单端口用量与费用）
   const tabsEl = $("ledgerSourceTabs");
   if (tabsEl) {
-    if (!rows.length) {
-      tabsEl.innerHTML = "";
-    } else {
-      const sumTot = Math.max(1, Number(active.totalTokens) || rows.reduce((s, r) => s + (r.total || 0), 0));
+    const html = !rows.length ? "" : (() => {
+      const sumTot = Math.max(1, Number(active.totalTokens) || rows.reduce((sum, r) => sum + (r.total || 0), 0));
       const allPill = `<button type="button" class="port-pill${selectedLedgerSource === "" ? " on" : ""}" data-source="">${escHtml(t("ledgerAllPorts"))} <span class="p-share">(${Object.keys(active.bySource || {}).length})</span></button>`;
       const portPills = rows.map((r) => {
         const meta = usageMetaForSource(r.source);
@@ -901,7 +938,9 @@ function renderLedgerModal() {
         const rSym = symOf(r, curSym);
         return `<button type="button" class="port-pill${selectedLedgerSource === r.source ? " on" : ""}" data-source="${escHtml(r.source)}"><span class="u-dot" style="background:${meta.color}"></span><span>${escHtml(meta.name)}</span><span class="p-share">${share}% · ~${escHtml(fmtMoney(costOf(r), rSym))}</span></button>`;
       }).join("");
-      tabsEl.innerHTML = allPill + portPills;
+      return allPill + portPills;
+    })();
+    setMarkupIfChanged(tabsEl, html, html, () => {
       tabsEl.querySelectorAll(".port-pill").forEach((pill) => {
         pill.addEventListener("click", () => {
           selectedLedgerSource = pill.dataset.source || "";
@@ -909,7 +948,7 @@ function renderLedgerModal() {
           renderLedgerModal();
         });
       });
-    }
+    });
   }
 
   // KPI 面板（选中端口时展示该端口明细，否则展示当前日期/周期汇总）
@@ -922,26 +961,18 @@ function renderLedgerModal() {
   const kpiCost = pickedPort ? costOf(pickedPort) : costOf(active);
   const kpiSym = pickedPort ? symOf(pickedPort, curSym) : curSym;
 
-  if ($("lmTotalLbl")) {
-    if (pickedPort) {
-      $("lmTotalLbl").textContent = t("ledgerPortTotal", { name: usageMetaForSource(pickedPort.source).name });
-    } else if (pickedDay) {
-      $("lmTotalLbl").textContent = `${pickedDay.date.slice(5)} ${t("uKpiTotalDay")}`;
-    } else if (!isCurrentMonth || usagePeriod === "month") {
-      $("lmTotalLbl").textContent = t("uKpiTotalMonth");
-    } else if (usagePeriod === "week") {
-      $("lmTotalLbl").textContent = t("uKpiTotalWeek");
-    } else if (usagePeriod === "7d") {
-      $("lmTotalLbl").textContent = t("uKpiTotal7d");
-    } else {
-      $("lmTotalLbl").textContent = t("uKpiTotal");
-    }
-  }
-  if ($("lmCostLbl")) $("lmCostLbl").textContent = t("uKpiCost", { cur: `${kpiSym} ${curCode}` });
-  if ($("lmTotal")) $("lmTotal").textContent = kpiTotal ? fmtTok(kpiTotal) : pickedPort ? "—" : "0";
-  if ($("lmInCache")) $("lmInCache").textContent = kpiTotal ? `${fmtTok(kpiIn)} / ${kpiHit}%` : "—";
-  if ($("lmOut")) $("lmOut").textContent = kpiTotal ? fmtTok(kpiOut) : "0";
-  if ($("lmCost")) $("lmCost").textContent = kpiTotal ? `~${fmtMoney(kpiCost, kpiSym)}` : fmtMoney(0, kpiSym);
+  const totalLabel = pickedPort
+    ? t("ledgerPortTotal", { name: usageMetaForSource(pickedPort.source).name })
+    : pickedDay ? `${pickedDay.date.slice(5)} ${t("uKpiTotalDay")}`
+    : (!isCurrentMonth || usagePeriod === "month") ? t("uKpiTotalMonth")
+    : usagePeriod === "week" ? t("uKpiTotalWeek")
+    : usagePeriod === "7d" ? t("uKpiTotal7d") : t("uKpiTotal");
+  setNodeText($("lmTotalLbl"), totalLabel);
+  setNodeText($("lmCostLbl"), t("uKpiCost", { cur: `${kpiSym} ${curCode}` }));
+  setNodeText($("lmTotal"), kpiTotal ? fmtTok(kpiTotal) : pickedPort ? "—" : "0");
+  setNodeText($("lmInCache"), kpiTotal ? `${fmtTok(kpiIn)} / ${kpiHit}%` : "—");
+  setNodeText($("lmOut"), kpiTotal ? fmtTok(kpiOut) : "0");
+  setNodeText($("lmCost"), kpiTotal ? `~${fmtMoney(kpiCost, kpiSym)}` : fmtMoney(0, kpiSym));
 
   renderUsageBreakdownList($("ledgerBreakdown"), active, curSym, {
     filterSource: selectedLedgerSource,
@@ -957,9 +988,10 @@ function setUsageStatus(state, error = null) {
   const hasData = Boolean(lastUsageData);
   box.dataset.state = state;
   box.hidden = state === "ready" || (state === "loading" && hasData);
-  text.textContent = state === "error"
+  const nextText = state === "error"
     ? t(hasData ? "usageLoadFailed" : "usageLoadFailedEmpty", { e: error?.message || "unknown" })
     : t(hasData ? "usageRefreshing" : "usageLoading");
+  if (text.textContent !== nextText) { text.textContent = nextText; text.title = nextText; }
   if (retry) retry.hidden = state !== "error";
   if ($("usageCard")) $("usageCard").dataset.state = state;
 }
@@ -1073,7 +1105,7 @@ $("ledgerTodayMonth")?.addEventListener("click", () => {
 $("ledgerGoPricing")?.addEventListener("click", () => {
   closeLedgerModal();
   switchTab("system");
-  setTimeout(() => $("pricingCard")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  setTimeout(() => $("pricingCard")?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }), 60);
 });
 
 async function pollUsage(force = false) {
@@ -1752,7 +1784,7 @@ document.querySelectorAll("[data-guide-jump]").forEach((btn) => {
     closeGuide();
     if (target === "pricing") {
       switchTab("system");
-      setTimeout(() => $("pricingCard")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+      setTimeout(() => $("pricingCard")?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }), 60);
     } else if (target) {
       switchTab(target);
     }

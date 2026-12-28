@@ -25,12 +25,14 @@ async function select(agent) {
   }
 }
 
-let reportTimer = 0;
+let reportTimer = 0, lastReportedHeight = 0;
 function reportHeight() {
   clearTimeout(reportTimer);
   reportTimer = setTimeout(() => {
     const el = document.getElementById("tray");
     const h = Math.ceil(el.getBoundingClientRect().height) + 2;
+    if (h === lastReportedHeight && document.documentElement.style.height === h + "px") return;
+    lastReportedHeight = h;
     document.documentElement.style.height = h + "px";
     document.body.style.height = h + "px";
     const msg = { height: h };
