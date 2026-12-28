@@ -949,9 +949,39 @@ function renderLedgerModal() {
   });
 }
 
+let usageRequest = 0, ledgerRequest = 0;
+
+function setUsageStatus(state, error = null) {
+  const box = $("usageState"), text = $("usageStateText"), retry = $("usageRetry");
+  if (!box || !text) return;
+  const hasData = Boolean(lastUsageData);
+  box.dataset.state = state;
+  box.hidden = state === "ready" || (state === "loading" && hasData);
+  text.textContent = state === "error"
+    ? t(hasData ? "usageLoadFailed" : "usageLoadFailedEmpty", { e: error?.message || "unknown" })
+    : t(hasData ? "usageRefreshing" : "usageLoading");
+  if (retry) retry.hidden = state !== "error";
+  if ($("usageCard")) $("usageCard").dataset.state = state;
+}
+
+function setLedgerStatus(state, error = null) {
+  const box = $("ledgerState"), text = $("ledgerStateText"), retry = $("ledgerRetry");
+  if (!box || !text) return;
+  const hasData = Boolean(ledgerData);
+  const matchingData = Boolean(ledgerData && (!ledgerData.monthKey || ledgerData.monthKey === ledgerMonthKey));
+  box.dataset.state = state;
+  box.hidden = state === "ready" || (state === "loading" && matchingData);
+  text.textContent = state === "error"
+    ? t(hasData ? "usageLoadFailed" : "usageLoadFailedEmpty", { e: error?.message || "unknown" })
+    : t("ledgerLoading");
+  if (retry) retry.hidden = state !== "error";
+}
+
 async function loadLedgerMonth(ym, force = false) {
   const targetYm = ym || currentLocalMonthKey();
+  const request = ++ledgerRequest;
   ledgerMonthKey = targetYm;
+  setLedgerStatus("loading");
   const btn = $("ledgerRescan");
   if (force && btn) { btn.disabled = true; btn.textContent = t("usageRescanning"); }
   try {
@@ -974,17 +1004,25 @@ async function loadLedgerMonth(ym, force = false) {
     }
     if (!data) {
       const qs = new URLSearchParams({ days: "7", scope: usageScope, includeMonth: "1", month: targetYm });
-      data = await (await fetch("/stats/history?" + qs.toString(), { cache: "no-store" })).json();
+      const r = await fetch("/stats/history?" + qs.toString(), { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      data = await r.json();
     }
+    if (request !== ledgerRequest) return;
+    if (!data || !Array.isArray(data.days)) throw new Error("Invalid usage response");
     ledgerData = data;
     if (targetYm === currentLocalMonthKey()) {
       lastUsageData = data;
       lastUsageAt = Date.now();
+      setUsageStatus("ready");
       renderUsagePanel();
     }
+    setLedgerStatus("ready");
     renderLedgerModal();
-  } catch {} finally {
-    if (force && btn) { btn.disabled = false; btn.textContent = t("usageRescan"); }
+  } catch (e) {
+    if (request === ledgerRequest) setLedgerStatus("error", e);
+  } finally {
+    if (request === ledgerRequest && force && btn) { btn.disabled = false; btn.textContent = t("usageRescan"); }
   }
 }
 
@@ -997,11 +1035,11 @@ function openLedgerModal() {
   if (lastUsageData && lastUsageData.monthKey === ledgerMonthKey && Array.isArray(lastUsageData.monthDays)) {
     ledgerData = lastUsageData;
   }
+  const needsLoad = !ledgerData || ledgerData.monthKey !== ledgerMonthKey || !Array.isArray(ledgerData.monthDays);
   pop.classList.add("show");
+  setLedgerStatus(needsLoad ? "loading" : "ready");
   renderLedgerModal();
-  if (!ledgerData || ledgerData.monthKey !== ledgerMonthKey || !Array.isArray(ledgerData.monthDays)) {
-    loadLedgerMonth(ledgerMonthKey, false);
-  }
+  if (needsLoad) loadLedgerMonth(ledgerMonthKey, false);
 }
 
 function closeLedgerModal() {
@@ -1013,6 +1051,7 @@ $("ledgerX")?.addEventListener("click", closeLedgerModal);
 $("ledgerClose")?.addEventListener("click", closeLedgerModal);
 $("ledgerPop")?.addEventListener("click", (e) => { if (e.target === $("ledgerPop")) closeLedgerModal(); });
 $("ledgerRescan")?.addEventListener("click", () => loadLedgerMonth(ledgerMonthKey || currentLocalMonthKey(), true));
+$("ledgerRetry")?.addEventListener("click", () => loadLedgerMonth(ledgerMonthKey || currentLocalMonthKey(), true));
 $("ledgerPrevMonth")?.addEventListener("click", () => {
   selectedLedgerDate = null;
   selectedLedgerSource = "";
@@ -1041,8 +1080,10 @@ async function pollUsage(force = false) {
   const now = Date.now();
   if (!force && now - lastUsageAt < 10000) return;
   lastUsageAt = now;
+  const request = ++usageRequest;
   const el = $("usageLine");
   if (!el) return;
+  setUsageStatus("loading");
   const btn = $("usageRescan");
   if (force && btn) { btn.disabled = true; btn.textContent = t("usageRescanning"); }
   try {
@@ -1065,19 +1106,27 @@ async function pollUsage(force = false) {
     }
     if (!data) {
       const qs = new URLSearchParams({ days: "7", scope: usageScope, includeMonth: "1" });
-      data = await (await fetch("/stats/history?" + qs.toString(), { cache: "no-store" })).json();
+      const r = await fetch("/stats/history?" + qs.toString(), { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      data = await r.json();
     }
+    if (request !== usageRequest) return;
+    if (!data || !Array.isArray(data.days)) throw new Error("Invalid usage response");
     lastUsageData = data;
     if (!ledgerMonthKey || ledgerMonthKey === currentLocalMonthKey()) {
       ledgerData = data;
     }
+    setUsageStatus("ready");
     renderUsagePanel();
     if ($("ledgerPop")?.classList.contains("show")) renderLedgerModal();
-  } catch {} finally {
-    if (force && btn) { btn.disabled = false; btn.textContent = t("usageRescan"); }
+  } catch (e) {
+    if (request === usageRequest) setUsageStatus("error", e);
+  } finally {
+    if (request === usageRequest && force && btn) { btn.disabled = false; btn.textContent = t("usageRescan"); }
   }
 }
 $("usageRescan")?.addEventListener("click", () => pollUsage(true));
+$("usageRetry")?.addEventListener("click", () => pollUsage(true));
 
 let histCache = [];
 async function loadHistory() {

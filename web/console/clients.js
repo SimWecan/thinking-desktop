@@ -41,25 +41,56 @@ async function agentsPost(body, url = "/agents") {
   return d;
 }
 
-async function renderBinds() {
+async function renderBinds({ force = false } = {}) {
   const box = $("bindList");
-  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  const active = document.activeElement;
+  if (!force && active && box.contains(active) && active.matches?.("input, select, textarea")) return;
   const request = ++bindRequest;
+  box.setAttribute("aria-busy", "true");
   try {
     const [s, tc] = await Promise.all([
-      fetch("/agents", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/agents", { cache: "no-store" }).then((r) => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      }),
       fetch("/tools/config", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
     if (request !== bindRequest) return;
+    if (!s || !Array.isArray(s.agents)) throw new Error("Invalid agents response");
     bindCache = s.agents;
     const shown = s.agents.filter((a) => a.enabled || a.custom);
     const bound = new Set(shown.map((a) => a.source));
     const candMap = new Map();
     for (const [k, n] of PRESET_CLIENTS) if (!bound.has(k)) candMap.set(k, n);
     for (const a of s.agents) if (!a.custom && !bound.has(a.source) && !candMap.has(a.source)) candMap.set(a.source, a.name || a.source);
+
+    // 定时刷新保留展开状态与非输入控件焦点；正在编辑时本次刷新已在上方跳过。
+    const openDetails = new Set(Array.from(box.querySelectorAll("details[data-client-details][open]"))
+      .map((el) => el.dataset.clientDetails));
+    const currentFocus = document.activeElement;
+    const focused = currentFocus && box.contains(currentFocus) ? {
+      source: currentFocus.closest("[data-source]")?.dataset.source || "",
+      act: currentFocus.dataset.act || "",
+    } : null;
     box.innerHTML = "";
-    for (const a of shown) box.appendChild(bindRow(a));
+    if (!shown.length) {
+      const empty = document.createElement("div");
+      empty.className = "client-state empty";
+      empty.innerHTML = `<b>${escHtml(t("clientEmptyTitle"))}</b><span>${escHtml(t("clientEmptyBody"))}</span><button type="button" class="mini" data-act="choose">${escHtml(t("clientEmptyAction"))}</button>`;
+      empty.querySelector("button").onclick = () => box.querySelector(".client-add select")?.focus();
+      box.appendChild(empty);
+    }
+    for (const a of shown) {
+      const row = bindRow(a);
+      if (openDetails.has(a.source)) row.querySelector("details").open = true;
+      box.appendChild(row);
+    }
     box.appendChild(emptyRow([...candMap.entries()]));
+    if (focused?.source && focused.act) {
+      const row = Array.from(box.querySelectorAll("[data-source]")).find((el) => el.dataset.source === focused.source);
+      const target = row && Array.from(row.querySelectorAll("[data-act]")).find((el) => el.dataset.act === focused.act);
+      try { target?.focus({ preventScroll: true }); } catch {}
+    }
 
     const unregBox = $("unregPlugins");
     const unreg = (tc && Array.isArray(tc.unregisteredPlugins)) ? tc.unregisteredPlugins : [];
@@ -69,17 +100,19 @@ async function renderBinds() {
         unregBox.innerHTML = "";
       } else {
         unregBox.style.display = "flex";
-        unregBox.innerHTML = `<span style="color:#7dd3fc;font-size:11px">${escHtml(t("unregFound"))}</span>`;
+        unregBox.innerHTML = `<span style="color:var(--td-status-info);font-size:11px">${escHtml(t("unregFound"))}</span>`;
         for (const p of unreg) {
           const btn = document.createElement("button");
           btn.className = "btn ghost";
-          btn.style.cssText = "padding:2px 9px;font-size:10px;border-color:rgba(56,189,248,.45)";
+          btn.style.cssText = "padding:2px 9px;font-size:10px;border-color:var(--td-status-info)";
           btn.textContent = `${p.source} · ${t("quickBind")}`;
           btn.onclick = async () => {
-            await agentsPost({ action: "register", source: p.source });
-            bindNote(`${p.source} ${t("saved")}`);
-            await renderBinds();
-            notifyClientsChanged({ rescan: true });
+            try {
+              await agentsPost({ action: "register", source: p.source });
+              bindNote(`${p.source} ${t("saved")}`);
+              await renderBinds({ force: true });
+              notifyClientsChanged({ rescan: true });
+            } catch (e) { bindNote(t("clientSaveFailed", { e: e.message })); }
           };
           unregBox.appendChild(btn);
         }
@@ -87,7 +120,45 @@ async function renderBinds() {
     }
   } catch (e) {
     if (request !== bindRequest) return;
-    box.innerHTML = `<div class="note" style="padding:10px">${escHtml(t("loadFailed", { e: e.message }))}</div>`;
+    renderBindError(box, e);
+  } finally {
+    box.removeAttribute("aria-busy");
+  }
+}
+
+function renderBindError(box, error) {
+  // 自动刷新失败时保留已有卡片，不能把旧绑定状态替换为空白或“未绑定”。
+  if (!box.querySelector(".client-card, .client-add")) box.innerHTML = "";
+  let state = box.querySelector(".client-state.error");
+  if (!state) {
+    state = document.createElement("div");
+    state.className = "client-state error";
+    box.prepend(state);
+  }
+  state.innerHTML = `<b>${escHtml(t("loadFailed", { e: error.message }))}</b><span>${escHtml(t("clientLoadRecovery"))}</span><button type="button" class="mini">${escHtml(t("retry"))}</button>`;
+  state.querySelector("button").onclick = () => renderBinds();
+}
+
+function clientRowMessage(row, message) {
+  const status = row.querySelector(".client-row-status");
+  if (status) status.textContent = message || "";
+}
+
+async function runClientAction(row, task) {
+  if (row.getAttribute("aria-busy") === "true") return false;
+  row.setAttribute("aria-busy", "true");
+  clientRowMessage(row, t("saving"));
+  try {
+    await task();
+    clientRowMessage(row, "");
+    return true;
+  } catch (e) {
+    const message = t("clientSaveFailed", { e: e.message });
+    clientRowMessage(row, message);
+    bindNote(message);
+    return false;
+  } finally {
+    row.removeAttribute("aria-busy");
   }
 }
 
@@ -103,82 +174,122 @@ function applyUploadedIcon(source, { iconUrl, iconCrop }) {
   img.src = iconUrl;
 }
 
+function validateIconFile(file) {
+  if (!file) return "";
+  const types = ["image/png", "image/gif", "image/webp", "image/jpeg"];
+  const extensionOk = /\.(png|gif|webp|jpe?g)$/i.test(file.name || "");
+  if (!types.includes(file.type) && !(file.type === "" && extensionOk)) return "iconTypeError";
+  if (!file.size) return "cropInvalid";
+  if (file.size > 8 * 1024 * 1024) return "gifTooBig";
+  return "";
+}
+
+function acceptIconFile(agent, file, row) {
+  const error = validateIconFile(file);
+  if (error) {
+    clientRowMessage(row, t(error));
+    bindNote(t(error));
+    return false;
+  }
+  if (file) openIconEditor(agent, file);
+  return true;
+}
+
 function bindRow(a) {
-  const row = document.createElement("div");
-  row.className = "bind-row";
+  const row = document.createElement("article");
+  row.className = "bind-row client-card";
   row.dataset.source = a.source;
   const iconSrc = a.iconUrl || `/icon/${encodeURIComponent(a.icon || a.source)}.png`;
   const color = safeColor(a.color || "#fff");
+  const active = Boolean(a.busy || a.thinking);
   row.innerHTML =
-    `<span class="bind-cell" title="${escHtml(a.name)}">${escHtml(a.name)}${a.custom ? "" : `<span class="hex">${a.installed ? "" : escHtml(t("notInstalled"))}</span>`}</span>` +
-    `<span class="bind-cell">` +
-      `<span class="icon-prev"><img src="${escHtml(iconSrc)}" alt=""></span>` +
-      `<button class="mini" data-act="icon">${escHtml(t("importGif"))}</button>` +
-      `<input type="file" accept="image/png,image/gif,image/webp,image/jpeg" hidden>` +
-    `</span>` +
-    `<span class="bind-cell">` +
-      `<input type="text" value="${escHtml(a.path || "")}" placeholder="${escHtml(t("defaultPath"))}">` +
-      `<button class="mini" data-act="browse">${escHtml(t("browse"))}</button>` +
-    `</span>` +
-    `<span class="bind-cell">` +
-      `<button class="swatch" data-act="color" aria-label="${escHtml(t("particleColor"))}" style="background:${color}"></button>` +
-      `<button class="mini hex" data-act="hex">${escHtml((a.color || "").toUpperCase())}</button>` +
-    `</span>` +
-    `<label class="bind-cap" title="${escHtml(t("bindTextTip"))}"><input type="checkbox" data-act="cap" ${a.captureText ? "checked" : ""}><span>${escHtml(t("bindText"))}</span></label>` +
-    `<button class="mini" data-act="del" title="${escHtml(a.custom ? t("remove") : t("disable"))}">${a.custom ? "−" : "◻"}</button>`;
+    `<div class="client-card-summary">` +
+      `<span class="client-icon icon-prev"><img src="${escHtml(iconSrc)}" alt=""></span>` +
+      `<div class="client-ident"><div class="client-name-line"><b>${escHtml(a.name)}</b>${a.custom || a.installed ? "" : `<span class="hex">${escHtml(t("notInstalled"))}</span>`}</div>` +
+        `<div class="client-status-line"><span class="client-chip ${a.enabled ? "bound" : ""}">${escHtml(t(a.enabled ? "clientBound" : "clientDisabled"))}</span><span class="client-chip ${active ? "active" : ""}">${escHtml(t(active ? "stWork" : "stIdle"))}</span></div></div>` +
+      `<div class="client-color"><button class="swatch" data-act="color" aria-label="${escHtml(a.name + " · " + t("particleColor"))}" style="background:${color}"></button><button class="mini hex" data-act="hex">${escHtml((a.color || "").toUpperCase())}</button></div>` +
+      `<button class="mini client-remove" data-act="del" title="${escHtml(a.custom ? t("remove") : t("disable"))}" aria-label="${escHtml(a.name + " · " + (a.custom ? t("remove") : t("disable")))}">${a.custom ? "−" : "◻"}</button>` +
+    `</div>` +
+    `<details class="client-advanced" data-client-details="${escHtml(a.source)}">` +
+      `<summary data-act="advanced"><span>${escHtml(t("clientAdvanced"))}</span><span>${escHtml(t("clientAdvancedHint"))}</span></summary>` +
+      `<div class="client-advanced-body">` +
+        `<section class="client-field"><b>${escHtml(t("bindIcon"))}</b>` +
+          `<div class="icon-dropzone" data-act="icon-drop" role="button" tabindex="0"><span>${escHtml(t("clientIconDrop"))}</span><small>${escHtml(t("clientIconFormats"))}</small><button type="button" class="mini" data-act="icon">${escHtml(t("importGif"))}</button></div>` +
+          `<input type="file" accept="image/png,image/gif,image/webp,image/jpeg" hidden></section>` +
+        `<section class="client-field"><label for="path-${escHtml(a.source)}">${escHtml(t("bindFolder"))}</label><div class="client-path"><input id="path-${escHtml(a.source)}" data-act="path" type="text" value="${escHtml(a.path || "")}" placeholder="${escHtml(t("defaultPath"))}"><button class="mini" data-act="browse">${escHtml(t("browse"))}</button></div></section>` +
+        `<label class="bind-cap client-capture" title="${escHtml(t("bindTextTip"))}"><input type="checkbox" data-act="cap" ${a.captureText ? "checked" : ""}><span>${escHtml(t("bindText"))}</span><small>${escHtml(t("bindTextTip"))}</small></label>` +
+      `</div><div class="client-row-status" role="status" aria-live="polite"></div>` +
+    `</details>`;
 
   TDIcon.apply(row.querySelector(".icon-prev img"), a.iconCrop);
   const path = row.querySelector("input[type=text]");
-  path.onchange = async () => {
+  path.onchange = () => runClientAction(row, async () => {
     await agentsPost({ source: a.source, path: path.value.trim() });
     bindNote(path.value.trim() ? t("folderSaved") : t("pathReset"));
-    await renderBinds();
+    await renderBinds({ force: true });
     notifyClientsChanged({ rescan: true });
-  };
+  });
   row.querySelector('[data-act="browse"]').onclick = () => openFs(a, path);
   row.querySelector('[data-act="color"]').onclick = (e) => openPalette(a, e.currentTarget);
   row.querySelector('[data-act="hex"]').onclick = (e) => openPalette(a, e.currentTarget);
   row.querySelector('[data-act="cap"]').onchange = async (e) => {
-    await agentsPost({ source: a.source, enabled: true, captureText: e.target.checked });
-    await renderBinds();
-    notifyClientsChanged({ rescan: false });
+    const ok = await runClientAction(row, async () => {
+      await agentsPost({ source: a.source, enabled: true, captureText: e.target.checked });
+      await renderBinds({ force: true });
+      notifyClientsChanged({ rescan: false });
+    });
+    if (!ok) e.target.checked = a.captureText === true;
   };
-  row.querySelector('[data-act="del"]').onclick = async () => {
+  row.querySelector('[data-act="del"]').onclick = () => runClientAction(row, async () => {
     if (a.custom) {
       if (!confirm(t("confirmDelete", { name: a.name }))) return;
       await agentsPost({ action: "remove", source: a.source });
     } else {
       await agentsPost({ source: a.source, enabled: false });
     }
-    await renderBinds();
+    await renderBinds({ force: true });
     notifyClientsChanged({ rescan: true });
-  };
+  });
   const file = row.querySelector('input[type="file"]');
+  const zone = row.querySelector('[data-act="icon-drop"]');
   row.querySelector('[data-act="icon"]').onclick = () => file.click();
+  zone.onclick = (e) => { if (!e.target.closest("button")) file.click(); };
+  zone.onkeydown = (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    file.click();
+  };
   file.onchange = () => {
     const f = file.files && file.files[0];
     file.value = "";
-    if (!f) return;
-    if (f.size > 8 * 1024 * 1024) { bindNote(t("gifTooBig")); return; }
-    openIconEditor(a, f);
+    acceptIconFile(a, f, row);
   };
+  zone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    zone.classList.add("is-dragover");
+  });
+  zone.addEventListener("dragleave", (e) => {
+    if (!e.relatedTarget || !zone.contains(e.relatedTarget)) zone.classList.remove("is-dragover");
+  });
+  zone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    zone.classList.remove("is-dragover");
+    acceptIconFile(a, e.dataTransfer?.files?.[0], row);
+  });
   return row;
 }
 
 function emptyRow(candidates) {
-  const row = document.createElement("div");
-  row.className = "bind-row empty";
+  const row = document.createElement("article");
+  row.className = "bind-row empty client-add";
   row.innerHTML =
-    `<span class="bind-cell"><select><option value="">${escHtml(t("chooseClient"))}</option>` +
+    `<div class="client-add-copy"><b>${escHtml(t("clientAddTitle"))}</b><span>${escHtml(t("clientAddHint"))}</span></div>` +
+    `<label><span class="sr-only">${escHtml(t("chooseClient"))}</span><select><option value="">${escHtml(t("chooseClient"))}</option>` +
       candidates.map(([k, n]) => `<option value="${escHtml(k)}">${escHtml(n)}</option>`).join("") +
-      `<option value="__custom__">${escHtml(t("customEllipsis"))}</option></select></span>` +
-    `<span class="bind-cell"><span class="icon-prev empty">—</span></span>` +
-    `<span class="bind-cell"><input type="text" placeholder="${escHtml(t("pickClientFirst"))}" disabled></span>` +
-    `<span class="bind-cell"><span class="swatch" style="background:transparent;border-style:dashed"></span></span>` +
-    `<span></span>` +
-    `<span></span>`;
+      `<option value="__custom__">${escHtml(t("customEllipsis"))}</option></select></label><div class="client-row-status" role="status"></div>`;
   const sel = row.querySelector("select");
-  sel.onchange = async () => {
+  sel.onchange = () => runClientAction(row, async () => {
     const v = sel.value;
     if (!v) return;
     const label = (PRESET_CLIENTS.find(([k]) => k === v) || [, v])[1];
@@ -192,9 +303,9 @@ function emptyRow(candidates) {
     } else {
       await agentsPost({ action: "create", name: label, color: CUSTOM_COLORS[v] || "#8B5CF6" });
     }
-    await renderBinds();
+    await renderBinds({ force: true });
     notifyClientsChanged({ rescan: true });
-  };
+  });
   return row;
 }
 
@@ -286,7 +397,7 @@ function bindPaletteEvents() {
     try {
       await agentsPost({ source: target.source, color: hex });
       if (pal.target === target) $("palettePop").classList.remove("show");
-      await renderBinds();
+      await renderBinds({ force: true });
       notifyClientsChanged({ rescan: false });
     } catch {
       $("palError").textContent = t("saveFailed");
@@ -332,7 +443,7 @@ function bindFsEvents() {
     fsState.input.value = fsState.path;
     await agentsPost({ source: fsState.agent.source, path: fsState.path });
     bindNote(t("folderSaved"));
-    await renderBinds();
+    await renderBinds({ force: true });
     notifyClientsChanged({ rescan: true });
   };
 }
