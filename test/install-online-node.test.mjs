@@ -21,6 +21,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const macTest = (name, fn) => test(name, { skip: process.platform !== "darwin" ? "macOS install-online.sh 专属测试" : false }, fn);
 const SCRIPT_PATH = join(ROOT, "scripts/install-online.sh");
 const PLIST_PATH = join(ROOT, "macos/com.simwecan.thinking-desktop.plist");
 const VERSION_PROBE = 'const [M,m]=process.versions.node.split(".").map(Number); process.exit(M>22||(M===22&&m>=5)?0:1)';
@@ -94,7 +95,7 @@ function runResolve(body, env = {}) {
   );
 }
 
-test("脚本语法与静态契约：bash -n 通过、写 plist 路径不再裸用 command -v node、探测 PATH 与 plist 一致", (t) => {
+macTest("脚本语法与静态契约：bash -n 通过、写 plist 路径不再裸用 command -v node、探测 PATH 与 plist 一致", (t) => {
   assert.ok(blockMatch, "TD_NODE_RESOLVE 标记块必须存在");
   const syntax = spawnSync("bash", ["-n", SCRIPT_PATH], { encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
@@ -110,7 +111,7 @@ test("脚本语法与静态契约：bash -n 通过、写 plist 路径不再裸�
   assert.ok(scriptSrc.includes(`env -i PATH="${pathMatch[1]}"`), "干净环境校验 PATH 必须与 plist 同步");
 });
 
-test("故障复现：包装脚本在宿主环境下通过版本检查，在 launchd 干净环境下失败并被 td_node_ok 拦截", (t) => {
+macTest("故障复现：包装脚本在宿主环境下通过版本检查，在 launchd 干净环境下失败并被 td_node_ok 拦截", (t) => {
   if (!realNode) return t.skip("本机未找到真实 Node 22.5+ 二进制，跳过行为测试");
   // 1. 在宿主环境下（有 FAKE_REAL_NODE）包装脚本能通过旧版检查 —— 旧逻辑正是因此误判
   const hostRun = spawnSync(wrapperNode, ["-e", VERSION_PROBE], {
@@ -138,7 +139,7 @@ test("故障复现：包装脚本在宿主环境下通过版本检查，在 laun
   assert.equal(r.status, 0, r.stderr);
 });
 
-test("核心回归：PATH 首位是包装 node 时，td_resolve_node 优先返回真实固定路径而非包装脚本", (t) => {
+macTest("核心回归：PATH 首位是包装 node 时，td_resolve_node 优先返回真实固定路径而非包装脚本", (t) => {
   if (!realNode) return t.skip("本机未找到真实 Node 22.5+ 二进制，跳过行为测试");
   const env = { PATH: `${wrapDir}:/usr/bin:/bin` };
   const r = runResolve(`
@@ -159,7 +160,7 @@ test("核心回归：PATH 首位是包装 node 时，td_resolve_node 优先返�
   assert.ok(rDefault.stdout.trim().startsWith("/"), "返回值必须是绝对路径");
 });
 
-test("优先级与回退：TD_NODE_BIN 显式指定、无效候选跳过、PATH 符号链接回退、拒绝 shell 函数与全坏返回非 0", (t) => {
+macTest("优先级与回退：TD_NODE_BIN 显式指定、无效候选跳过、PATH 符号链接回退、拒绝 shell 函数与全坏返回非 0", (t) => {
   if (!realNode) return t.skip("本机未找到真实 Node 22.5+ 二进制，跳过行为测试");
   // 1. 显式 TD_NODE_BIN 优先于候选列表
   const r1 = runResolve('td_resolve_node', {
@@ -213,7 +214,7 @@ test("优先级与回退：TD_NODE_BIN 显式指定、无效候选跳过、PATH 
   assert.equal(r4.status, 0, r4.stderr);
 });
 
-test("端到端替换：含空格的真实 NODE_BIN 经 sed 写入 LaunchAgent plist 后结构合法且无包装脚本残留", (t) => {
+macTest("端到端替换：含空格的真实 NODE_BIN 经 sed 写入 LaunchAgent plist 后结构合法且无包装脚本残留", (t) => {
   if (!realNode) return t.skip("本机未找到真实 Node 22.5+ 二进制，跳过行为测试");
   const outPlist = join(tmp, "com.simwecan.thinking-desktop.plist");
   const installDir = join(tmp, "Install Root");

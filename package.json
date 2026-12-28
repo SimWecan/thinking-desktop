@@ -20,7 +20,7 @@
     "release:check": "node scripts/release-check.mjs",
     "build:pkg": "bash scripts/build-pkg.sh",
     "build:portable": "bash scripts/build-macos-portable.sh",
-    "build:win": "bash scripts/build-win.sh",
+    "build:win": "node scripts/build-win.mjs",
     "build:tools": "bash scripts/build-tools.sh",
     "test:injection": "node scripts/isolated-injection-test.mjs"
   },

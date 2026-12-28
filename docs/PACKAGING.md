@@ -21,7 +21,15 @@ postinstall 把属主交给控制台用户、写 LaunchAgents、启动数据服�
 
 ## Windows（.zip + Inno Setup 脚本）
 
-本机（macOS）没有 .NET/NSIS 工具链，产物是**源码安装包**：解压后
+`npm run build:win` 直接调用跨平台 `scripts/build-win.mjs`（`scripts/build-win.sh` 为兼容薄包装）：
+纯 Node `zlib` 生成固定时间戳的可复现 zip，排除私有配置与 `win/ThinkingDesktopWallpaper/bin|obj`，并写出 `Thinking-Desktop-win.zip.sha256`。
+
+GitHub Actions 的 `.github/workflows/windows-ci.yml` 在微软托管的真实 `windows-latest` 机器上自动执行：
+`.NET 8 Release 编译与自包含发布` → `PS 5.1 与 PS 7 双引擎解析安装脚本` → `npm test` → `npm run build:win` →
+`解压 zip 隔离启动服务冒烟` → 上传 CI 产物（`ThinkingDesktopWallpaper-prebuilt-win-x64-*.zip` 为免装 .NET 的自包含宿主）。
+打 `v*` 标签时自动把自包含预编译宿主包附加到 GitHub Release（源码包仍由 `release.yml` 统一发布，避免同名覆盖）。
+
+本机（macOS）没有 .NET/NSIS 工具链，`npm run build:win` 默认产物是**源码安装包**：解压后
 `powershell -NoProfile -ExecutionPolicy Bypass -File win\install.ps1`
 （前置 Node.js 22.5+、.NET 8 SDK、WebView2 Runtime；装完自动注册任务计划自启并启动壁纸）。
 

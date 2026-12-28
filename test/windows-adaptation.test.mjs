@@ -7,8 +7,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -18,6 +20,7 @@ import {
   buildWindowsRestartPlan,
 } from "../server/platform/index.mjs";
 import { MIME } from "../server/routes/pages.mjs";
+import { buildWindowsPackage, includeInWindowsPackage, stageWindowsPackage } from "../scripts/build-win.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readUtf8 = (rel) => readFileSync(join(ROOT, rel), "utf8");
@@ -183,4 +186,93 @@ test("Windows 控制台与窄屏 CSS：默认 ≥1080 CSS px 三栏尺寸、深�
 
   const html = readUtf8("web/console.html");
   assert.ok(!html.includes("html.td-windows-console body { background: rgba(0,0,0,.78)"), "移除半透明灰底规则");
+});
+
+test("跨平台 build-win 打包：白名单排除私有配置与 dotnet bin/obj，生成可复现且 sha256 自洽的 zip", () => {
+  assert.equal(includeInWindowsPackage("config/pricing.json"), false);
+  assert.equal(includeInWindowsPackage("config/agents.json"), false);
+  assert.equal(includeInWindowsPackage("win/ThinkingDesktopWallpaper/bin/Release/app.dll"), false);
+  assert.equal(includeInWindowsPackage("win/ThinkingDesktopWallpaper/obj/project.assets.json"), false);
+  assert.equal(includeInWindowsPackage("test/.td-ship-chrome-x/user-data"), false);
+  assert.equal(includeInWindowsPackage(".DS_Store"), false);
+  assert.equal(includeInWindowsPackage("win/ThinkingDesktopWallpaper/app.ico"), true);
+  assert.equal(includeInWindowsPackage("server/index.mjs"), true);
+
+  const tmp = mkdtempSync(join(tmpdir(), "td-win-build-test-"));
+  try {
+    const distDir = join(tmp, "dist");
+    const r1 = buildWindowsPackage({ distDir });
+    const r2 = buildWindowsPackage({ distDir });
+    assert.equal(r1.sha256, r2.sha256, "相同输入两次构建必须字节级可复现");
+    assert.equal(r1.size, r2.size);
+    assert.ok(existsSync(r1.outVer) && existsSync(r1.outFixed));
+    assert.equal(r1.outVer, r1.outFixed.replace("Thinking-Desktop-win.zip", `Thinking-Desktop-${r1.version}-win.zip`));
+
+    const shaLine = readFileSync(join(distDir, "Thinking-Desktop-win.zip.sha256"), "utf8").trim();
+    assert.equal(shaLine, `${r1.sha256}  Thinking-Desktop-win.zip`);
+
+    // 直接解析 ZIP 中央目录校验路径分隔符与根级结构（无需外部 unzip 命令）
+    const buf = readFileSync(r1.outFixed);
+    assert.equal(buf.readUInt32LE(0), 0x04034b50, "ZIP local file header 魔数正确");
+    const eocdOffset = buf.length - 22;
+    assert.equal(buf.readUInt32LE(eocdOffset), 0x06054b50, "ZIP EOCD 魔数正确");
+    const count = buf.readUInt16LE(eocdOffset + 10);
+    const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+    const names = [];
+    let ptr = cdOffset;
+    for (let i = 0; i < count; i++) {
+      assert.equal(buf.readUInt32LE(ptr), 0x02014b50, "中央目录项魔数正确");
+      const nLen = buf.readUInt16LE(ptr + 28);
+      const eLen = buf.readUInt16LE(ptr + 30);
+      const cLen = buf.readUInt16LE(ptr + 32);
+      names.push(buf.subarray(ptr + 46, ptr + 46 + nLen).toString("utf8"));
+      ptr += 46 + nLen + eLen + cLen;
+    }
+    assert.equal(names.length, count);
+    assert.ok(names.every((n) => !n.includes("\\") && !n.startsWith("./")), "ZIP 内路径必须使用正斜杠且无 ./ 前缀");
+    assert.ok(names.includes("server/index.mjs") && names.includes("win/ThinkingDesktopWallpaper/app.ico"));
+    assert.ok(!names.some((n) => n.includes("/bin/") || n.includes("/obj/") || n.endsWith("pricing.json")));
+
+    // 用真实 stageWindowsPackage 验证对模拟仓库的过滤行为
+    const fakeRoot = join(tmp, "fake-root");
+    mkdirSync(join(fakeRoot, "config"), { recursive: true });
+    mkdirSync(join(fakeRoot, "win/ThinkingDesktopWallpaper/bin"), { recursive: true });
+    mkdirSync(join(fakeRoot, "test/.td-junk"), { recursive: true });
+    writeFileSync(join(fakeRoot, "package.json"), '{"version":"1.0.0"}');
+    writeFileSync(join(fakeRoot, "config/pricing.json"), "{}");
+    writeFileSync(join(fakeRoot, "win/ThinkingDesktopWallpaper/bin/locked.exe"), "x");
+    writeFileSync(join(fakeRoot, "test/.td-junk/a.json"), "{}");
+    const staged = stageWindowsPackage(join(tmp, "stage"), fakeRoot);
+    assert.deepEqual(staged, ["package.json"]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("windows-ci GitHub Actions 工作流：真实 Windows 编译、双 PS 解析、全量测试、打包、冒烟与产物上传", () => {
+  const wfPath = join(ROOT, ".github/workflows/windows-ci.yml");
+  assert.ok(existsSync(wfPath), "必须存在 .github/workflows/windows-ci.yml");
+  const yml = readFileSync(wfPath, "utf8");
+  assert.match(yml, /runs-on:\s*windows-latest/);
+  assert.match(yml, /branches:\s*\[main\]/);
+  assert.match(yml, /tags:\s*\["v\*"/);
+  assert.match(yml, /pull_request:/);
+  assert.match(yml, /workflow_dispatch:/);
+  assert.ok(yml.includes("actions/setup-node@v4") && yml.includes('node-version: "24"'), "配置 Node 24（与 node:sqlite 匹配）");
+  assert.ok(yml.includes("actions/setup-dotnet@v4") && yml.includes("dotnet build") && yml.includes("dotnet publish"));
+  assert.ok(yml.includes("shell: powershell") && yml.includes("shell: pwsh"), "同时用 PS 5.1 与 PS 7 解析校验脚本");
+  assert.ok(yml.includes("Parser]::ParseFile"), "用 AST Parser 检查 PS 语法而非执行安装");
+  assert.ok(yml.includes("npm test") && yml.includes("npm run build:win"));
+  assert.ok(yml.includes("Expand-Archive") && yml.includes("scripts/smoke-server.mjs"), "解压 win.zip 并做真实服务冒烟");
+  assert.ok(yml.includes("actions/upload-artifact@v4") && yml.includes("if-no-files-found: error"));
+  assert.ok(yml.includes("softprops/action-gh-release@v2"), "标签推送时附带预编译宿主到 Release");
+  // 防与 release.yml 同名源码包互相覆盖
+  assert.ok(yml.includes("ThinkingDesktopWallpaper-prebuilt-win-x64-*.zip"));
+
+  const smokeSrc = readUtf8("scripts/smoke-server.mjs");
+  assert.ok(smokeSrc.includes('THINKING_DESKTOP_CONNECTORS: "off"'), "冒烟必须使用 connectors=off 隔离真实连接器");
+  assert.ok(smokeSrc.includes("THINKING_DESKTOP_PORT"), "冒烟必须使用随机空闲端口而非占用 7799");
+
+  const pkgJson = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  assert.equal(pkgJson.scripts["build:win"], "node scripts/build-win.mjs", "npm run build:win 直接调跨平台 Node 脚本");
 });
