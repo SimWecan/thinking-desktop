@@ -96,6 +96,14 @@ function overRing(ev) {
   return Math.hypot(ev.clientX - cx, ev.clientY - cy) <= ringHitRadius() + 16;
 }
 
+let ringHintTimer = 0;
+function setRingInteraction(state) {
+  STAGE.dataset.interaction = state;
+  HANDLE.classList.toggle("is-dragging", state === "dragging");
+  const hint = $("ringDragHint");
+  if (hint) hint.textContent = t(state === "dragging" ? "ringDragging" : state === "keyboard" ? "ringKeyboard" : "ringDragHint");
+}
+
 let drag = null;
 STAGE.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || !overRing(e)) return;
@@ -103,11 +111,17 @@ STAGE.addEventListener("pointerdown", (e) => {
   drag = { dx: e.clientX - (rect.left + ring.x * rect.width), dy: e.clientY - (rect.top + ring.y * rect.height), id: e.pointerId };
   try { STAGE.setPointerCapture(e.pointerId); } catch (err) {}
   STAGE.style.cursor = "grabbing";
+  setRingInteraction("dragging");
   try { STAGE.focus({ preventScroll: true }); } catch (err) {}
   e.preventDefault();
 });
 STAGE.addEventListener("pointermove", (e) => {
-  if (!drag) { STAGE.style.cursor = overRing(e) ? "grab" : "default"; return; }
+  if (!drag) {
+    const hover = overRing(e);
+    STAGE.style.cursor = hover ? "grab" : "default";
+    setRingInteraction(hover ? "hover" : "idle");
+    return;
+  }
   const rect = STAGE.getBoundingClientRect();
   ring = TDRing.clampRing({
     ...ring,
@@ -116,9 +130,17 @@ STAGE.addEventListener("pointermove", (e) => {
   });
   applyRing(true);
 });
-function endDrag() { if (!drag) return; drag = null; STAGE.style.cursor = "grab"; }
+function endDrag() {
+  if (!drag) return;
+  drag = null;
+  STAGE.style.cursor = "grab";
+  setRingInteraction("hover");
+  applyRing(true, true);
+}
 STAGE.addEventListener("pointerup", endDrag);
 STAGE.addEventListener("pointercancel", endDrag);
+STAGE.addEventListener("lostpointercapture", endDrag);
+STAGE.addEventListener("pointerleave", () => { if (!drag) setRingInteraction("idle"); });
 
 STAGE.addEventListener("dblclick", (e) => {
   ring = { ...ring, ...TDRing.fromMove(STAGE.getBoundingClientRect(), e.clientX, e.clientY) };
@@ -149,6 +171,9 @@ STAGE.addEventListener("keydown", (e) => {
   e.preventDefault();
   ring = TDRing.clampRing(next);
   applyRing(true, e.key === "Home" || e.key === "0");
+  setRingInteraction("keyboard");
+  clearTimeout(ringHintTimer);
+  ringHintTimer = setTimeout(() => setRingInteraction("idle"), 700);
 });
 
 $("ringReset").onclick = () => { ring = { ...DEFAULT_RING }; applyRing(true, true); STAGE.focus({ preventScroll: true }); };
