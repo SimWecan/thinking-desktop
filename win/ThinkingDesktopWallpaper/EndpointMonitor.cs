@@ -89,18 +89,25 @@ internal sealed class EndpointMonitor : IDisposable
         finally { checking = false; }
     }
 
-    public void Attach(WebView2 view, string path)
+    /// <summary>
+    /// 把 WebView 绑定到当前端点。渲染进程失败时重新导航；浏览器进程退出时
+    /// 调用宿主的重建工厂，因为失效的 CoreWebView2 不能靠 Reload 恢复。
+    /// </summary>
+    public void Attach(WebView2 view, string path, Func<Task<WebView2>> recreateView = null)
     {
         if (disposed || view.IsDisposed) return;
         var core = view.CoreWebView2;
         ulong navigation = 0;
         int generation = 0;
+        bool recovering = false;
+
         void Navigate()
         {
             if (disposed || current == null || view.IsDisposed) return;
             generation++;
             navigation = 0;
-            core.Navigate(current.Origin + path);
+            try { core.Navigate(current.Origin + path); }
+            catch (InvalidOperationException) { /* 控件正销毁；由 Disposed 清理订阅 */ }
         }
 
         core.Settings.IsBuiltInErrorPageEnabled = false;
@@ -114,6 +121,36 @@ internal sealed class EndpointMonitor : IDisposable
             var failed = generation;
             await Task.Delay(2000);
             if (generation == failed) Navigate();
+        };
+        core.ProcessFailed += async (_, e) =>
+        {
+            if (disposed || view.IsDisposed || recovering) return;
+            if (e.ProcessFailedKind != Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                // 渲染进程退出、无响应或崩溃：回到当前端点，保留端点热迁移语义。
+                Navigate();
+                return;
+            }
+
+            if (recreateView == null) return;
+            recovering = true;
+            generation++; // 使旧页面尚未完成的导航/重试立即失效。
+            while (!disposed && !view.IsDisposed)
+            {
+                try
+                {
+                    // 宿主负责创建、初始化并 Attach 新控件，再 Dispose 旧控件。
+                    // 成功后旧视图 Disposed 会退订本次闭包，因此无需额外恢复动作。
+                    var replacement = await recreateView();
+                    if (replacement != null && !replacement.IsDisposed) return;
+                }
+                catch
+                {
+                    // WebView2 Runtime 尚未可用或窗口正在切换；有界退避后重试。
+                }
+                try { await Task.Delay(2000); }
+                catch (OperationCanceledException) { return; }
+            }
         };
         Changed += Navigate;
         view.Disposed += (_, _) => Changed -= Navigate;

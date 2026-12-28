@@ -13,17 +13,44 @@ namespace ThinkingDesktopWallpaper;
 internal static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
-        // 单实例守卫：防止计划任务自启与手动启动叠出双层壁纸与重复托盘
-        using var singleInstance = new Mutex(true, @"Local\ThinkingDesktopWallpaper", out var createdNew);
+        var consoleOnly = args.Contains("--console", StringComparer.OrdinalIgnoreCase);
+        // 控制台与壁纸可以独立运行；同类进程仍保持单实例，避免叠出双层渲染。
+        using var singleInstance = new Mutex(true,
+            consoleOnly ? @"Local\ThinkingDesktopConsole" : @"Local\ThinkingDesktopWallpaper",
+            out var createdNew);
         if (!createdNew) return;
 
         ApplicationConfiguration.Initialize();
 
         using var endpoints = new EndpointMonitor();
+        if (consoleOnly)
+        {
+            using var console = new ConsoleForm(endpoints);
+            endpoints.Start();
+            Application.Run(console);
+            return;
+        }
+
         var walls = new List<WallForm>();
         var workerW = Win32.FindWorkerW();
+        ConsoleForm console = null;
+
+        void ShowConsole()
+        {
+            if (console == null || console.IsDisposed)
+            {
+                console = new ConsoleForm(endpoints);
+                console.Show();
+            }
+            else
+            {
+                console.Show();
+                if (console.WindowState == FormWindowState.Minimized) console.WindowState = FormWindowState.Normal;
+                console.Activate();
+            }
+        }
 
         void BuildWalls()
         {
@@ -47,6 +74,44 @@ internal static class Program
                     TopMost = false,
                 };
                 var v = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+
+                async Task InitializeWallView(WebView2 target)
+                {
+                    await target.EnsureCoreWebView2Async();
+                    endpoints.Attach(target, $"/wall?screen={screenIdx}&role={role}", RecreateWallView);
+                }
+
+                async Task<WebView2> RecreateWallView()
+                {
+                    if (w.IsDisposed || w.Disposing) return null;
+                    var next = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+                    w.Controls.Add(next);
+                    next.BringToFront();
+                    try
+                    {
+                        await InitializeWallView(next);
+                    }
+                    catch
+                    {
+                        w.Controls.Remove(next);
+                        next.Dispose();
+                        throw;
+                    }
+                    if (w.IsDisposed || w.Disposing)
+                    {
+                        next.Dispose();
+                        return null;
+                    }
+                    var previous = v;
+                    v = next;
+                    if (previous != null && !previous.IsDisposed)
+                    {
+                        w.Controls.Remove(previous);
+                        previous.Dispose();
+                    }
+                    return next;
+                }
+
                 w.Controls.Add(v);
                 w.Load += async (_, _) =>
                 {
@@ -58,8 +123,7 @@ internal static class Program
                     {
                         Win32.ToBottom(w.Handle);
                     }
-                    await v.EnsureCoreWebView2Async();
-                    endpoints.Attach(v, $"/wall?screen={screenIdx}&role={role}");
+                    await InitializeWallView(v);
                 };
                 w.Show();
                 walls.Add(w);
@@ -85,29 +149,80 @@ internal static class Program
             TransparencyKey = KEY,
         };
         var trayView = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = KEY };
-        tray.Controls.Add(trayView);
-        tray.Load += async (_, _) =>
+
+        void OnTrayMessage(object sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
         {
-            await trayView.EnsureCoreWebView2Async();
-            // 页面通过 chrome.webview.postMessage({height}) 上报内容高度，窗口跟着伸缩
-            trayView.CoreWebView2.WebMessageReceived += (_, e) =>
+            try
             {
-                try
+                var json = e.TryGetWebMessageAsString();
+                if (string.IsNullOrWhiteSpace(json)) json = e.WebMessageAsJson;
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("height", out var h) && h.TryGetDouble(out var height))
                 {
-                    var json = e.TryGetWebMessageAsString();
-                    if (string.IsNullOrWhiteSpace(json)) json = e.WebMessageAsJson;
-                    using var doc = System.Text.Json.JsonDocument.Parse(json);
-                    if (doc.RootElement.TryGetProperty("height", out var h) && h.TryGetDouble(out var height))
-                    {
-                        var wa = Screen.FromControl(tray).WorkingArea;
-                        var newH = Math.Max(52, Math.Min(640, (int)Math.Round(height)));
-                        tray.Bounds = new Rectangle(wa.Right - tray.Width - 10, wa.Top + 8, tray.Width, newH);
-                    }
+                    var wa = Screen.FromControl(tray).WorkingArea;
+                    var newH = Math.Max(52, Math.Min(640, (int)Math.Round(height)));
+                    tray.Bounds = new Rectangle(wa.Right - tray.Width - 10, wa.Top + 8, tray.Width, newH);
                 }
-                catch { /* 忽略坏消息 */ }
-            };
-            endpoints.Attach(trayView, "/tray.html");
+            }
+            catch { /* 忽略坏消息 */ }
+        }
+
+        async Task InitializeTrayView(WebView2 target)
+        {
+            await target.EnsureCoreWebView2Async();
+            // 页面通过 chrome.webview.postMessage({height}) 上报内容高度，窗口跟着伸缩
+            target.CoreWebView2.WebMessageReceived += OnTrayMessage;
+            endpoints.Attach(target, "/tray.html", RecreateTrayView);
+        }
+
+        async Task<WebView2> RecreateTrayView()
+        {
+            if (tray.IsDisposed || tray.Disposing) return null;
+            var next = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = KEY };
+            tray.Controls.Add(next);
+            next.BringToFront();
+            try
+            {
+                await InitializeTrayView(next);
+            }
+            catch
+            {
+                tray.Controls.Remove(next);
+                next.Dispose();
+                throw;
+            }
+            if (tray.IsDisposed || tray.Disposing)
+            {
+                next.Dispose();
+                return null;
+            }
+            var previous = trayView;
+            trayView = next;
+            if (previous != null && !previous.IsDisposed)
+            {
+                tray.Controls.Remove(previous);
+                previous.Dispose();
+            }
+            return next;
+        }
+
+        tray.Controls.Add(trayView);
+        tray.Load += async (_, _) => await InitializeTrayView(trayView);
+
+        // 系统通知区提供可发现的控制台入口；网页 Tray 继续保持纯透明、只显示厂商图标。
+        using var trayMenu = new ContextMenuStrip();
+        trayMenu.Items.Add("打开控制台", null, (_, _) => ShowConsole());
+        trayMenu.Items.Add(new ToolStripSeparator());
+        trayMenu.Items.Add("退出", null, (_, _) => Application.Exit());
+        using var notifyIcon = new NotifyIcon
+        {
+            Text = "Thinking Desktop",
+            Icon = SystemIcons.Application,
+            ContextMenuStrip = trayMenu,
+            Visible = true,
         };
+        notifyIcon.DoubleClick += (_, _) => ShowConsole();
+        tray.ContextMenuStrip = trayMenu;
 
         // 屏幕插拔或分辨率变化时重建壁纸并重新贴边托盘
         SystemEvents.DisplaySettingsChanged += (_, _) =>
