@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, unlinkSync, rmSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -51,8 +51,8 @@ test("SqlitePollConnector：启动跳历史、增量消费，且日志轮换后�
       assert.equal(got.length, 1);
       assert.equal(got[0].payload.target, "live-4");
 
-      // 模拟日志库轮换：删旧库建新库（新 inode，id 从 1 起算，低于旧库的 _lastId=4）
-      unlinkSync(file);
+      // 模拟真实日志轮换：旧库改名归档（rename 兼容 Windows 文件占用），原位建新库（新文件 ID，id 从 1 起算）
+      renameSync(file, file + ".rotated-old");
       initDb(file, [["ERROR", "rotated-1"]]);
       c._poll();
     } finally {
