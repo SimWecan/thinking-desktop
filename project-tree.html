@@ -14,7 +14,7 @@
     h1 { margin:0 0 6px; font-size:20px; }
     .sub { color:var(--muted); font-size:13px; margin:0 0 12px; }
     .bar { height:8px; border-radius:999px; background:rgba(255,255,255,.07); overflow:hidden; }
-    .bar > i { display:block; height:100%; width:100%; background:linear-gradient(90deg,var(--mint),var(--blue)); }
+    .bar > i { display:block; height:100%; width:93%; background:linear-gradient(90deg,var(--mint),var(--blue)); }
     ul { list-style:none; padding-left:22px; margin:10px 0; border-left:1px dashed var(--line); }
     .wrap > ul { padding-left:0; border-left:0; }
     .node { border:1px solid var(--line); background:var(--panel); border-radius:12px; padding:11px 14px; margin:8px 0; }
@@ -23,6 +23,15 @@
     .task-check { width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center; color:var(--muted); flex:0 0 16px; }
     .task-check svg { width:16px; height:16px; display:block; }
     .pill { font-size:11px; padding:1px 8px; border-radius:999px; border:1px solid var(--line); }
+    .pill-ai-done { background:rgba(110,231,192,.14); font-weight:650; }
+    ul.is-collapsed { display:none; }
+    .tree-toggle { width:14px; height:16px; padding:0; border:0; background:transparent; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; flex:0 0 14px; color:var(--muted); }
+    .tree-toggle::before { content:""; width:0; height:0; border-left:5px solid currentColor; border-top:4px solid transparent; border-bottom:4px solid transparent; transform:rotate(90deg); transition:transform .12s; }
+    .tree-toggle.is-closed::before { transform:rotate(0deg); }
+    .tree-toggle-space { display:inline-block; width:14px; height:16px; flex:0 0 14px; }
+    .tree-actions { display:flex; gap:8px; margin-top:10px; }
+    .tree-actions button { background:rgba(255,255,255,.05); color:var(--muted); border:1px solid var(--line); border-radius:6px; font-size:12px; padding:2px 10px; cursor:pointer; }
+    .tree-actions button:hover { color:var(--text); border-color:var(--mint); }
     .goal { margin:6px 0 0; color:var(--muted); font-size:13px; }
     .foot { margin-top:7px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:11.5px; color:var(--muted); }
     code { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; background:rgba(114,183,255,.1); padding:1px 6px; border-radius:5px; color:#cfe6ff; }
@@ -33,24 +42,25 @@
   <div class="wrap">
     <header>
       <h1>Thinking Desktop · 工程进度树</h1>
-      <p class="sub">任务「T6 · 端口避让、后台热迁移全链路测试与文档更新」已通过审批并标为完成 · 来源：ProjectShow 审批中心 · 真实叶进度：6/6 (100%)</p>
+      <p class="sub">任务「TD-UI8 · 执行 Break-UI 极限压测（多客户端/高频刷新/窄窗/高缩放）」已合并完成 · 来源：ProjectShow 审批中心 · 真实叶进度：14/15 (93%)</p>
       <div class="bar"><i></i></div>
+      <div class="tree-actions"><button type="button" data-tree-bulk="expand">全部展开</button><button type="button" data-tree-bulk="collapse">全部收起</button></div>
     </header>
     <ul>
   <li data-task-id="phase_td_port_core" data-parent-id="" data-status="done" data-difficulty="" data-direction="">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段 1 · 端口探测、动态避让与后台冲突自愈核心</span></strong>
+        <strong class="node-title"><button type="button" class="tree-toggle is-closed" data-tree-toggle="phase_td_port_core" aria-expanded="false" aria-label="展开子任务：阶段 1 · 端口探测、动态避让与后台冲突自愈核心" title="展开子任务"></button><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段 1 · 端口探测、动态避让与后台冲突自愈核心</span></strong>
         <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">为 Thinking Desktop 实现启动端口探测（7799 优先、占用时自动避让空闲端口）、runtime.json 原子落盘、后台长驻端口冲突巡检与无感热迁移引擎。</p>
       <div class="foot"><code>server/**</code> <code>test/**</code> </div>
     </div>
-<ul>
+<ul class="subtree is-collapsed">
   <li data-task-id="td_port_01_guard_core" data-parent-id="phase_td_port_core" data-status="done" data-difficulty="" data-direction="">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T1 · 端口探测、7799 优先绑定与空闲端口避让核心</span></strong>
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T1 · 端口探测、7799 优先绑定与空闲端口避让核心</span></strong>
         <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">新建 server/core/port-guard.mjs 并在 server/index.mjs 接入：启动时优先探测 127.0.0.1:7799，未占用则按默认端口运行，被占用时自动避让绑定空闲端口并原子写入 data/runtime.json（含 pid、activePort、preferredPort、fallbackReason、epoch）。</p>
@@ -61,7 +71,7 @@
   <li data-task-id="td_port_02_monitor_hot_migrate" data-parent-id="phase_td_port_core" data-status="done" data-difficulty="" data-direction="">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T2 · 后台长驻端口冲突巡检与无感热迁移引擎</span></strong>
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T2 · 后台长驻端口冲突巡检与无感热迁移引擎</span></strong>
         <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">在 port-guard.mjs 中实现后台周期巡检与监听异常/冲突检测；冲突发生时先绑定新空闲端口并通过 /health 自检，再原子更新 runtime.json 与广播迁移事件，最后优雅排空旧监听避免中断用户使用。</p>
@@ -72,7 +82,7 @@
   <li data-task-id="td_port_03_runtime_endpoint" data-parent-id="phase_td_port_core" data-status="done" data-difficulty="" data-direction="">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T3 · 运行时端点公告 API 与 SSE 迁移事件广播</span></strong>
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T3 · 运行时端点公告 API 与 SSE 迁移事件广播</span></strong>
         <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">扩展 /health 与 /api/runtime/endpoint 接口返回 activePort、preferredPort、fallbackReason、migratedAt 与 migrationEpoch；热迁移时推送 runtime.port_migrated SSE 事件并校验本机实例签名。</p>
@@ -85,17 +95,17 @@
   <li data-task-id="phase_td_port_clients" data-parent-id="" data-status="done" data-difficulty="" data-direction="">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段 2 · 全链路客户端动态寻址、无感重连与验证</span></strong>
+        <strong class="node-title"><button type="button" class="tree-toggle is-closed" data-tree-toggle="phase_td_port_clients" aria-expanded="false" aria-label="展开子任务：阶段 2 · 全链路客户端动态寻址、无感重连与验证" title="展开子任务"></button><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段 2 · 全链路客户端动态寻址、无感重连与验证</span></strong>
         <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">去除 macOS/Windows 宿主、Web 控制台、MCP 工具及 IDE/浏览器扩展对 7799 端口的硬编码，接入 runtime.json 动态发现与热迁移自动重连，并完成端到端回归测试。</p>
       <div class="foot"><code>macos/**</code> <code>win/**</code> <code>web/**</code> <code>tools/**</code> <code>test/**</code> <code>AI_SETUP.md</code> </div>
     </div>
-<ul>
+<ul class="subtree is-collapsed">
   <li data-task-id="td_port_04_native_hosts" data-parent-id="phase_td_port_clients" data-status="done" data-difficulty="" data-direction="">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T4 · macOS 与 Windows 原生宿主动态发现端口与重连</span></strong>
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T4 · macOS 与 Windows 原生宿主动态发现端口与重连</span></strong>
         <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">改造 macos/main.swift、macos/console/main.swift 与 win/ThinkingDesktopWallpaper/**，去除 7799 硬编码；启动及运行期监听 data/runtime.json 变化并在端口迁移时平滑切换 WebView 与 API 目标地址。</p>
@@ -106,7 +116,7 @@
   <li data-task-id="td_port_05_web_and_mcp" data-parent-id="phase_td_port_clients" data-status="done" data-difficulty="" data-direction="">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T5 · Web 前端、MCP 工具与浏览器/VSCode 扩展动态寻址</span></strong>
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T5 · Web 前端、MCP 工具与浏览器/VSCode 扩展动态寻址</span></strong>
         <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">更新 web/** 前端 SSE 自动重连与端口迁移切换逻辑；改造 tools/thinking-desktop-tools/client.mjs、mcp-server.mjs 及 VSCode/浏览器扩展从 runtime.json 自动读取真实端口并在请求失败时重新探测。</p>
@@ -117,11 +127,146 @@
   <li data-task-id="td_port_06_tests_and_docs" data-parent-id="phase_td_port_clients" data-status="done" data-difficulty="" data-direction="">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T6 · 端口避让、后台热迁移全链路测试与文档更新</span></strong>
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>T6 · 端口避让、后台热迁移全链路测试与文档更新</span></strong>
         <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">编写自动化测试覆盖 7799 空闲默认绑定、7799 被占用自动避让、后台模拟冲突触发热迁移与客户端无感切换，并更新 AI_SETUP.md 说明动态端口发现与排查方法。</p>
       <div class="foot"><code>test/**</code> <code>AI_SETUP.md</code> <span class="meta">依赖：td_port_04_native_hosts, td_port_05_web_and_mcp</span></div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+  <li data-task-id="phase_td_ui_foundation" data-parent-id="" data-status="ready" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><button type="button" class="tree-toggle is-closed" data-tree-toggle="phase_td_ui_foundation" aria-expanded="false" aria-label="展开子任务：阶段三 · UI 重构基线、双端原生壳体与语义 Token" title="展开子任务"></button><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段三 · UI 重构基线、双端原生壳体与语义 Token</span></strong>
+        <span class="pill" title="全部 3/3 个有效子任务已完成" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">基于五大 UI Skill 建立 Thinking Desktop 设计上下文，升级 macOS/Windows 双端原生壳体与对话框体验，并统一三端语义化设计 Token。</p>
+      <div class="foot"> <span class="meta">依赖：td_port_06_tests_and_docs</span></div>
+    </div>
+<ul class="subtree is-collapsed">
+  <li data-task-id="td_ui_01_baseline_docs" data-parent-id="phase_td_ui_foundation" data-status="done" data-difficulty="0.38" data-direction="planning">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI1 · 建立 .impeccable.md 设计上下文与三端界面审计基线</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">建立 .impeccable.md 定义品牌语言与双平台一致性原则，完成 Console / Tray / Config 与 macOS/Windows 壳体的现状审计与重构基线清单。</p>
+      <div class="foot"><code>.impeccable.md</code> <code>docs/ui-refactor/**</code> <span class="meta">依赖：td_port_06_tests_and_docs</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_ui_02_native_shells_and_dialogs" data-parent-id="phase_td_ui_foundation" data-status="done" data-difficulty="0.78" data-direction="coding">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI2 · macOS/Windows 原生壳体材质、标题栏与原生对话框改造</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">升级 macOS Console/Wallpaper 融合标题栏、Vibrancy 材质与原生文件/确认对话框，同步对齐 Windows Win11 Mica/Acrylic 窗口壳体与 WebView 生存基线。</p>
+      <div class="foot"><code>macos/console/**</code> <code>macos/main.swift</code> <code>win/ThinkingDesktopWallpaper/**</code> <code>web/console.html</code> <code>web/tray.html</code> <span class="meta">依赖：td_ui_01_baseline_docs</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_ui_03_dual_platform_tokens" data-parent-id="phase_td_ui_foundation" data-status="done" data-difficulty="0.62" data-direction="ui_design">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI3 · 统一双平台语义 Token、浅深色主题与 tabular-nums 排版</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">在 web/ui/ 沉淀 macOS/Windows 双平台语义 Token（表面、边框、状态色、圆角、阴影与字号阶梯），Token 费用与耗时指标全量启用 tabular-nums。</p>
+      <div class="foot"><code>web/ui/**</code> <code>web/console/**</code> <code>web/tray/**</code> <code>web/config.html</code> <code>docs/ui-refactor/**</code> <span class="meta">依赖：td_ui_02_native_shells_and_dialogs</span></div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+  <li data-task-id="phase_td_ui_ia_redesign" data-parent-id="" data-status="draft" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><button type="button" class="tree-toggle is-closed" data-tree-toggle="phase_td_ui_ia_redesign" aria-expanded="false" aria-label="展开子任务：阶段四 · Console / Tray / Config 信息架构与交互重构" title="展开子任务"></button><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段四 · Console / Tray / Config 信息架构与交互重构</span></strong>
+        <span class="pill" title="全部 3/3 个有效子任务已完成" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">重构 Console 控制台、Tray 托盘弹窗与 Config 配置页的信息层级与交互模型，落实单主按钮、渐进披露与原生级拖拽/快捷键体验。</p>
+      <div class="foot"> <span class="meta">依赖：phase_td_ui_foundation</span></div>
+    </div>
+<ul class="subtree is-collapsed">
+  <li data-task-id="td_ui_04_console_sidebar_and_header" data-parent-id="phase_td_ui_ia_redesign" data-status="done" data-difficulty="0.65" data-direction="ui_design">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI4 · Console 侧边栏导航、单主按钮顶栏与快捷键命令面板</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">重构 Console 侧边栏与顶栏布局，收敛主操作至唯一主按钮，接入 ⌘K/Ctrl+K 命令面板与全键盘焦点流，清晰展示服务连接与端口健康状态。</p>
+      <div class="foot"><code>web/console.html</code> <code>web/console/**</code> <code>web/ui/**</code> <span class="meta">依赖：td_ui_03_dual_platform_tokens</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_ui_05_clients_dragdrop_and_ledger" data-parent-id="phase_td_ui_ia_redesign" data-status="done" data-difficulty="0.72" data-direction="refactor">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI5 · 客户端列表、拖拽工作区与费用账本渐进披露重构</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">优化 AI 客户端卡片、壁纸/图标拖拽反馈与 Token 费用账本：核心指标一目了然，高阶配置与明细按需展开，补齐空态、加载态与错误恢复引导。</p>
+      <div class="foot"><code>web/console.html</code> <code>web/console/**</code> <code>web/ui/**</code> <code>test/**</code> <span class="meta">依赖：td_ui_04_console_sidebar_and_header</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_ui_06_tray_and_config_alignment" data-parent-id="phase_td_ui_ia_redesign" data-status="done" data-difficulty="0.52" data-direction="ui_design">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI6 · Tray 托盘弹出框与 Config 配置页原生视觉与状态对齐</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">将 Tray 托盘浮窗与 Config 配置页全面接入统一 Token 与组件规范，压缩冗余信息密度，确保高频开关、模型状态与壁纸切换单手可达。</p>
+      <div class="foot"><code>web/tray.html</code> <code>web/tray/**</code> <code>web/config.html</code> <code>web/ui/**</code> <span class="meta">依赖：td_ui_04_console_sidebar_and_header</span></div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+  <li data-task-id="phase_td_ui_polish_ship" data-parent-id="" data-status="draft" data-difficulty="" data-direction="">
+    <div class="node">
+      <div class="node-head">
+        <strong class="node-title"><button type="button" class="tree-toggle" data-tree-toggle="phase_td_ui_polish_ship" aria-expanded="true" aria-label="收起子任务：阶段五 · 手势微交互打磨、极限压测与发布验收" title="收起子任务"></button><span class="task-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span><span>阶段五 · 手势微交互打磨、极限压测与发布验收</span></strong>
+        <span class="pill" style="color:#93a7b8;border-color:#93a7b855;">draft</span>
+      </div>
+      <p class="goal">按 Emil 动效工程与 Break-UI 压测标准完成三端微交互打磨、极端边界加固、全量回归验证与设计规范沉淀。</p>
+      <div class="foot"> <span class="meta">依赖：phase_td_ui_ia_redesign</span></div>
+    </div>
+<ul class="subtree">
+  <li data-task-id="td_ui_07_gestures_and_layout_shift" data-parent-id="phase_td_ui_polish_ship" data-status="done" data-difficulty="0.65" data-direction="coding">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI7 · 消除动态数据布局抖动、打磨动效物理曲线与无障碍焦点</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">消除实时状态轮询与账本更新时的布局抖动，统一 150-240ms ease-out 过渡、按压缩放反馈与拖拽磁吸动效，完整适配 prefers-reduced-motion 与键盘焦点环。</p>
+      <div class="foot"><code>web/console/**</code> <code>web/tray/**</code> <code>web/ui/**</code> <code>web/wall/**</code> <span class="meta">依赖：td_ui_05_clients_dragdrop_and_ledger, td_ui_06_tray_and_config_alignment</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_ui_08_break_ui_stress_test" data-parent-id="phase_td_ui_polish_ship" data-status="done" data-difficulty="0.55" data-direction="debugging">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI8 · 执行 Break-UI 极限压测（多客户端/高频刷新/窄窗/高缩放）</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">构造多客户端并发思考、高频 SSE 刷新、超长会话/模型名、窄窗与 125%-200% DPI 缩放场景压测 Console/Tray/Config，修复溢出、闪烁与焦点丢失。</p>
+      <div class="foot"><code>web/console/**</code> <code>web/tray/**</code> <code>web/ui/**</code> <code>test/**</code> <code>docs/ui-refactor/**</code> <span class="meta">依赖：td_ui_07_gestures_and_layout_shift</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_ui_09_ship_readiness_and_learn_taste" data-parent-id="phase_td_ui_polish_ship" data-status="draft" data-difficulty="0.45" data-direction="review">
+    <div class="node">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span><span>TD-UI9 · 发布前全量 UI 走查、端到端验证与设计品味沉淀</span></strong>
+        <span class="pill" style="color:#93a7b8;border-color:#93a7b855;">draft</span>
+      </div>
+      <p class="goal">执行发布前全量 UI 与无障碍走查，通过单元与发布检查脚本，并将沉淀的组件约束与视觉决策回写 .impeccable.md 与验收记录。</p>
+      <div class="foot"><code>.impeccable.md</code> <code>docs/ui-refactor/**</code> <code>test/**</code> <span class="meta">依赖：td_ui_08_break_ui_stress_test</span></div>
     </div>
 
   </li>
@@ -134,9 +279,9 @@
   "mode": "replace",
   "projectId": "prj_b8681bb3",
   "projectName": "Thinking Desktop",
-  "summary": "任务「T6 · 端口避让、后台热迁移全链路测试与文档更新」已通过审批并标为完成",
+  "summary": "任务「TD-UI8 · 执行 Break-UI 极限压测（多客户端/高频刷新/窄窗/高缩放）」已合并完成",
   "generatedBy": "ProjectShow 审批中心",
-  "updatedAt": "2026-12-21T08:34:37.963Z",
+  "updatedAt": "2026-12-28T05:36:34.524Z",
   "tasks": [
     {
       "id": "phase_td_port_core",
@@ -165,7 +310,8 @@
       ],
       "verifyCommands": [
         "npm test"
-      ]
+      ],
+      "verificationPolicy": "layered"
     },
     {
       "id": "td_port_01_guard_core",
@@ -196,7 +342,8 @@
       ],
       "verifyCommands": [
         "npm test"
-      ]
+      ],
+      "verificationPolicy": "layered"
     },
     {
       "id": "td_port_02_monitor_hot_migrate",
@@ -228,7 +375,8 @@
       ],
       "verifyCommands": [
         "npm test"
-      ]
+      ],
+      "verificationPolicy": "layered"
     },
     {
       "id": "td_port_03_runtime_endpoint",
@@ -260,7 +408,8 @@
       ],
       "verifyCommands": [
         "npm test"
-      ]
+      ],
+      "verificationPolicy": "layered"
     },
     {
       "id": "phase_td_port_clients",
@@ -293,7 +442,8 @@
       ],
       "verifyCommands": [
         "npm test"
-      ]
+      ],
+      "verificationPolicy": "layered"
     },
     {
       "id": "td_port_04_native_hosts",
@@ -325,7 +475,8 @@
       ],
       "verifyCommands": [
         "npm test"
-      ]
+      ],
+      "verificationPolicy": "layered"
     },
     {
       "id": "td_port_05_web_and_mcp",
@@ -360,7 +511,8 @@
       ],
       "verifyCommands": [
         "npm test"
-      ]
+      ],
+      "verificationPolicy": "layered"
     },
     {
       "id": "td_port_06_tests_and_docs",
@@ -392,10 +544,353 @@
       ],
       "verifyCommands": [
         "npm test"
-      ]
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "phase_td_ui_foundation",
+      "parentId": null,
+      "title": "阶段三 · UI 重构基线、双端原生壳体与语义 Token",
+      "status": "ready",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "td_port_06_tests_and_docs"
+      ],
+      "goal": "基于五大 UI Skill 建立 Thinking Desktop 设计上下文，升级 macOS/Windows 双端原生壳体与对话框体验，并统一三端语义化设计 Token。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [],
+      "verifyCommands": [],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_01_baseline_docs",
+      "parentId": "phase_td_ui_foundation",
+      "title": "TD-UI1 · 建立 .impeccable.md 设计上下文与三端界面审计基线",
+      "status": "done",
+      "difficulty": 0.38,
+      "direction": "planning",
+      "dependsOn": [
+        "td_port_06_tests_and_docs"
+      ],
+      "goal": "建立 .impeccable.md 定义品牌语言与双平台一致性原则，完成 Console / Tray / Config 与 macOS/Windows 壳体的现状审计与重构基线清单。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        ".impeccable.md",
+        "docs/ui-refactor/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_02_native_shells_and_dialogs",
+      "parentId": "phase_td_ui_foundation",
+      "title": "TD-UI2 · macOS/Windows 原生壳体材质、标题栏与原生对话框改造",
+      "status": "done",
+      "difficulty": 0.78,
+      "direction": "coding",
+      "dependsOn": [
+        "td_ui_01_baseline_docs"
+      ],
+      "goal": "升级 macOS Console/Wallpaper 融合标题栏、Vibrancy 材质与原生文件/确认对话框，同步对齐 Windows Win11 Mica/Acrylic 窗口壳体与 WebView 生存基线。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        "macos/console/**",
+        "macos/main.swift",
+        "win/ThinkingDesktopWallpaper/**",
+        "web/console.html",
+        "web/tray.html"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_03_dual_platform_tokens",
+      "parentId": "phase_td_ui_foundation",
+      "title": "TD-UI3 · 统一双平台语义 Token、浅深色主题与 tabular-nums 排版",
+      "status": "done",
+      "difficulty": 0.62,
+      "direction": "ui_design",
+      "dependsOn": [
+        "td_ui_02_native_shells_and_dialogs"
+      ],
+      "goal": "在 web/ui/ 沉淀 macOS/Windows 双平台语义 Token（表面、边框、状态色、圆角、阴影与字号阶梯），Token 费用与耗时指标全量启用 tabular-nums。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        "web/ui/**",
+        "web/console/**",
+        "web/tray/**",
+        "web/config.html",
+        "docs/ui-refactor/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "phase_td_ui_ia_redesign",
+      "parentId": null,
+      "title": "阶段四 · Console / Tray / Config 信息架构与交互重构",
+      "status": "draft",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "phase_td_ui_foundation"
+      ],
+      "goal": "重构 Console 控制台、Tray 托盘弹窗与 Config 配置页的信息层级与交互模型，落实单主按钮、渐进披露与原生级拖拽/快捷键体验。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [],
+      "verifyCommands": [],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_04_console_sidebar_and_header",
+      "parentId": "phase_td_ui_ia_redesign",
+      "title": "TD-UI4 · Console 侧边栏导航、单主按钮顶栏与快捷键命令面板",
+      "status": "done",
+      "difficulty": 0.65,
+      "direction": "ui_design",
+      "dependsOn": [
+        "td_ui_03_dual_platform_tokens"
+      ],
+      "goal": "重构 Console 侧边栏与顶栏布局，收敛主操作至唯一主按钮，接入 ⌘K/Ctrl+K 命令面板与全键盘焦点流，清晰展示服务连接与端口健康状态。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        "web/console.html",
+        "web/console/**",
+        "web/ui/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_05_clients_dragdrop_and_ledger",
+      "parentId": "phase_td_ui_ia_redesign",
+      "title": "TD-UI5 · 客户端列表、拖拽工作区与费用账本渐进披露重构",
+      "status": "done",
+      "difficulty": 0.72,
+      "direction": "refactor",
+      "dependsOn": [
+        "td_ui_04_console_sidebar_and_header"
+      ],
+      "goal": "优化 AI 客户端卡片、壁纸/图标拖拽反馈与 Token 费用账本：核心指标一目了然，高阶配置与明细按需展开，补齐空态、加载态与错误恢复引导。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        "web/console.html",
+        "web/console/**",
+        "web/ui/**",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_06_tray_and_config_alignment",
+      "parentId": "phase_td_ui_ia_redesign",
+      "title": "TD-UI6 · Tray 托盘弹出框与 Config 配置页原生视觉与状态对齐",
+      "status": "done",
+      "difficulty": 0.52,
+      "direction": "ui_design",
+      "dependsOn": [
+        "td_ui_04_console_sidebar_and_header"
+      ],
+      "goal": "将 Tray 托盘浮窗与 Config 配置页全面接入统一 Token 与组件规范，压缩冗余信息密度，确保高频开关、模型状态与壁纸切换单手可达。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        "web/tray.html",
+        "web/tray/**",
+        "web/config.html",
+        "web/ui/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "phase_td_ui_polish_ship",
+      "parentId": null,
+      "title": "阶段五 · 手势微交互打磨、极限压测与发布验收",
+      "status": "draft",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "phase_td_ui_ia_redesign"
+      ],
+      "goal": "按 Emil 动效工程与 Break-UI 压测标准完成三端微交互打磨、极端边界加固、全量回归验证与设计规范沉淀。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [],
+      "verifyCommands": [],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_07_gestures_and_layout_shift",
+      "parentId": "phase_td_ui_polish_ship",
+      "title": "TD-UI7 · 消除动态数据布局抖动、打磨动效物理曲线与无障碍焦点",
+      "status": "done",
+      "difficulty": 0.65,
+      "direction": "coding",
+      "dependsOn": [
+        "td_ui_05_clients_dragdrop_and_ledger",
+        "td_ui_06_tray_and_config_alignment"
+      ],
+      "goal": "消除实时状态轮询与账本更新时的布局抖动，统一 150-240ms ease-out 过渡、按压缩放反馈与拖拽磁吸动效，完整适配 prefers-reduced-motion 与键盘焦点环。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        "web/console/**",
+        "web/tray/**",
+        "web/ui/**",
+        "web/wall/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_08_break_ui_stress_test",
+      "parentId": "phase_td_ui_polish_ship",
+      "title": "TD-UI8 · 执行 Break-UI 极限压测（多客户端/高频刷新/窄窗/高缩放）",
+      "status": "done",
+      "difficulty": 0.55,
+      "direction": "debugging",
+      "dependsOn": [
+        "td_ui_07_gestures_and_layout_shift"
+      ],
+      "goal": "构造多客户端并发思考、高频 SSE 刷新、超长会话/模型名、窄窗与 125%-200% DPI 缩放场景压测 Console/Tray/Config，修复溢出、闪烁与焦点丢失。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        "web/console/**",
+        "web/tray/**",
+        "web/ui/**",
+        "test/**",
+        "docs/ui-refactor/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_ui_09_ship_readiness_and_learn_taste",
+      "parentId": "phase_td_ui_polish_ship",
+      "title": "TD-UI9 · 发布前全量 UI 走查、端到端验证与设计品味沉淀",
+      "status": "draft",
+      "difficulty": 0.45,
+      "direction": "review",
+      "dependsOn": [
+        "td_ui_08_break_ui_stress_test"
+      ],
+      "goal": "执行发布前全量 UI 与无障碍走查，通过单元与发布检查脚本，并将沉淀的组件约束与视觉决策回写 .impeccable.md 与验收记录。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [],
+      "allowedPaths": [
+        ".impeccable.md",
+        "docs/ui-refactor/**",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test",
+        "npm run release:check"
+      ],
+      "verificationPolicy": "layered"
     }
   ]
 }
+  </script>
+  <script>
+  (function () {
+    "use strict";
+    // 纯只读视图折叠：只切换子 ul 的 is-collapsed 显隐 class，绝不修改 #projectshow-tree 或 data-status 等数据属性
+    var storeKey = "ps-html-tree-collapsed:" + "prj_b8681bb3";
+    function childrenUl(li) {
+      for (var i = 0; i < li.children.length; i++) {
+        if (li.children[i].tagName === "UL") return li.children[i];
+      }
+      return null;
+    }
+    function setBtnState(btn, collapse) {
+      var li = btn.closest("li");
+      if (!li) return;
+      var ul = childrenUl(li);
+      if (ul) ul.classList.toggle("is-collapsed", collapse);
+      btn.classList.toggle("is-closed", collapse);
+      btn.setAttribute("aria-expanded", String(!collapse));
+      btn.title = collapse ? "展开子任务" : "收起子任务";
+      btn.setAttribute("aria-label", (collapse ? "展开" : "收起") + "子任务");
+    }
+    function persistState() {
+      try {
+        var closed = [];
+        document.querySelectorAll(".tree-toggle").forEach(function (b) {
+          if (b.getAttribute("aria-expanded") === "false") closed.push(b.getAttribute("data-tree-toggle"));
+        });
+        localStorage.setItem(storeKey, JSON.stringify(closed));
+      } catch (e) {}
+    }
+    function findBtnById(id) {
+      var all = document.querySelectorAll(".tree-toggle");
+      for (var i = 0; i < all.length; i++) if (all[i].getAttribute("data-tree-toggle") === id) return all[i];
+      return null;
+    }
+    try {
+      var saved = JSON.parse(localStorage.getItem(storeKey) || "null");
+      if (Array.isArray(saved)) {
+        saved.forEach(function (id) { var b = findBtnById(id); if (b) setBtnState(b, true); });
+      }
+    } catch (e) {}
+    document.addEventListener("click", function (ev) {
+      var target = ev.target;
+      if (!target || !target.closest) return;
+      var toggle = target.closest(".tree-toggle");
+      if (toggle) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setBtnState(toggle, toggle.getAttribute("aria-expanded") !== "false");
+        persistState();
+        return;
+      }
+      var bulk = target.closest("[data-tree-bulk]");
+      if (bulk) {
+        ev.preventDefault();
+        var expand = bulk.getAttribute("data-tree-bulk") === "expand";
+        document.querySelectorAll(".tree-toggle").forEach(function (b) { setBtnState(b, !expand); });
+        persistState();
+      }
+    });
+  })();
   </script>
 </body>
 </html>
