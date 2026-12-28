@@ -43,7 +43,10 @@ export class SqlitePollConnector extends Connector {
   }
 
   _close() {
-    this._stmt = null;
+    if (this._stmt) {
+      try { this._stmt.close?.(); } catch {}
+      this._stmt = null;
+    }
     if (this._db) {
       try { this._db.close(); } catch {}
       this._db = null;
@@ -55,10 +58,14 @@ export class SqlitePollConnector extends Connector {
       console.warn(`[${this.source}] db not found: ${this.path}`);
       return;
     }
-    // 从最新位置开始，避免把历史日志全部 replay
-    this._open();
-    const r = this._db.prepare(`SELECT MAX(id) AS m FROM ${this.table}`).get();
-    this._lastId = r?.m ?? 0;
+    // 从最新位置开始，避免把历史日志全部 replay；读取后立即关闭句柄，空闲期不锁 Windows 数据库文件
+    try {
+      this._open();
+      const r = this._db.prepare(`SELECT MAX(id) AS m FROM ${this.table}`).get();
+      this._lastId = r?.m ?? 0;
+    } finally {
+      this._close();
+    }
 
     this._timer = setInterval(() => this._poll(), this.intervalMs);
     this._timer.unref?.();
@@ -75,10 +82,12 @@ export class SqlitePollConnector extends Connector {
     try {
       const ino = statSync(this.path).ino;
       const rotated = this._ino !== null && ino !== this._ino;
-      if (!this._db || !this._stmt || rotated) {
-        this._open();
-        if (rotated) this._lastId = 0;   // 日志库轮换后自增 id 重新起算，不能沿用旧库高水位
+      if (rotated) {
+        this._ino = ino;
+        this._lastId = 0;   // 日志库轮换后自增 id 重新起算，不能沿用旧库高水位
       }
+      // 按需打开、查完即关：Windows 上 SQLite 默认不共享删除权限，长期持有句柄会阻塞宿主日志轮换/清理
+      this._open();
       const rows = this._stmt.all(this._lastId, this.maxBatch);
       for (const row of rows) {
         this._lastId = Math.max(this._lastId, row.id);
@@ -86,10 +95,12 @@ export class SqlitePollConnector extends Connector {
         if (type) this.emit({ type, payload: this.payloadFn(row) });
       }
     } catch (err) {
-      if (!String(err.message).includes("busy")) {
-        console.warn(`[${this.source}] poll error: ${err.message}`);
-        this._close();
-      }
+      // 轮换瞬间或宿主写入事务繁忙导致的 EBUSY/busy/locked 视为本轮暂不可读，下一轮自动恢复，不刷屏告警
+      const msg = String(err?.message || "");
+      const transient = err?.code === "EBUSY" || msg.includes("busy") || msg.includes("locked");
+      if (!transient) console.warn(`[${this.source}] poll error: ${msg}`);
+    } finally {
+      this._close();
     }
   }
 }

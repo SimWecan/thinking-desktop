@@ -40,7 +40,9 @@ test("SqlitePollConnector：启动跳历史、增量消费，且日志轮换后�
     c.onEvent = (e) => got.push(e);
     try {
       c.start();
+      assert.equal(c._db, null, "start 完成后不得残留打开的数据库句柄（Windows 文件锁保护）");
       c._poll();
+      assert.equal(c._db, null, "_poll 完成后必须释放数据库句柄");
       assert.equal(got.length, 0, "启动前历史行不应回放");
 
       // 正常追加第 4 行
