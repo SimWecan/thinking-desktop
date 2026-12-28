@@ -273,7 +273,7 @@ var hoverCountdownTimer: Timer?
 var hoverCountdownEnd: Date?
 
 func pushCountdown(_ left: TimeInterval) {
-    guard let wv = hoverPanel?.contentView as? WKWebView else { return }
+    guard let wv = hoverWebView() else { return }
     let sec = String(format: "%.1f", max(0, left))
     wv.evaluateJavaScript("window.__tdHoverCountdown && window.__tdHoverCountdown(\(sec))") { _, _ in }
 }
@@ -354,20 +354,34 @@ func makeHoverPanel() -> NSPanel {
     panel.hasShadow = true
     panel.ignoresMouseEvents = true    // 只看不改：不挡住下面的窗口点击
     panel.hidesOnDeactivate = false
+
+    // 仅悬停看板使用 Vibrancy；全屏壁纸与右上角图标栏仍保持透明、无额外底板。
+    let material = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+    material.autoresizingMask = [.width, .height]
+    material.material = .popover
+    material.blendingMode = .behindWindow
+    material.state = .active
+    panel.contentView = material
+
     let cfg = WKWebViewConfiguration()
-    let wv = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
+    let wv = WKWebView(frame: material.bounds, configuration: cfg)
     wv.autoresizingMask = [.width, .height]
     wv.setValue(false, forKey: "drawsBackground")
     if #available(macOS 12.0, *) { wv.underPageBackgroundColor = .clear }
     hoverPanelNav = ReloadingNav(wv, path: "/wall?panel=1")
-    panel.contentView = wv
+    material.addSubview(wv)
     return panel
+}
+
+func hoverWebView(_ panel: NSPanel? = nil) -> WKWebView? {
+    let root = (panel ?? hoverPanel)?.contentView
+    return root?.subviews.compactMap { $0 as? WKWebView }.first
 }
 
 func showHoverPanel() {
     if hoverPanel == nil { hoverPanel = makeHoverPanel(); hoverLogLine("panel created") }
     guard let p = hoverPanel else { return }
-    (p.contentView as? WKWebView)?.evaluateJavaScript("window.__tdPanelVisible && window.__tdPanelVisible(true)") { _, _ in }
+    hoverWebView(p)?.evaluateJavaScript("window.__tdPanelVisible && window.__tdPanelVisible(true)") { _, _ in }
     positionHoverPanel(p)
     p.alphaValue = 0
     p.orderFrontRegardless()
@@ -381,7 +395,7 @@ func showHoverPanel() {
 func hideHoverPanel() {
     cancelHoverCountdown()
     guard let p = hoverPanel, p.isVisible else { return }
-    (p.contentView as? WKWebView)?.evaluateJavaScript("window.__tdPanelVisible && window.__tdPanelVisible(false)") { _, _ in }
+    hoverWebView(p)?.evaluateJavaScript("window.__tdPanelVisible && window.__tdPanelVisible(false)") { _, _ in }
     NSAnimationContext.runAnimationGroup({ ctx in
         ctx.duration = 0.14
         p.animator().alphaValue = 0

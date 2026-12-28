@@ -81,6 +81,8 @@ let endpoint = EndpointMonitor()
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
+// 控制台固定使用 TerraFin 深色外观，避免系统浅色模式把 Vibrancy 渲染成白底白字。
+app.appearance = NSAppearance(named: .darkAqua)
 
 // 单实例：重复双击只把已有窗口提到前台，不再开第二个控制台
 if let bid = Bundle.main.bundleIdentifier {
@@ -142,10 +144,45 @@ final class ConsoleNav: NSObject, WKNavigationDelegate {
     }
 }
 
-/// 文件选择与外链新窗口：WKWebView 默认不会响应 <input type=file> 和 target="_blank"，
-/// 必须实现 runOpenPanelWith 与 createWebViewWith。
+/// 文件选择、原生脚本对话框与外链新窗口。
 final class ConsoleUI: NSObject, WKUIDelegate {
     static let shared = ConsoleUI()
+
+    private func present(_ alert: NSAlert, for webView: WKWebView,
+                         completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        if let window = webView.window {
+            alert.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            completion(alert.runModal())
+        }
+    }
+
+    func webView(_ webView: WKWebView,
+                 runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Thinking Desktop"
+        alert.informativeText = message
+        alert.addButton(withTitle: "好")
+        present(alert, for: webView) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView,
+                 runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "确认操作"
+        alert.informativeText = message
+        alert.addButton(withTitle: "确定")
+        alert.addButton(withTitle: "取消")
+        present(alert, for: webView) { response in
+            completionHandler(response == .alertFirstButtonReturn)
+        }
+    }
 
     func webView(_ webView: WKWebView,
                  createWebViewWith configuration: WKWebViewConfiguration,
@@ -197,29 +234,92 @@ final class ConsoleTitleObserver: NSObject {
 }
 let titleObserver = ConsoleTitleObserver()
 
+func installMainMenu() {
+    let main = NSMenu()
+    let appItem = NSMenuItem()
+    main.addItem(appItem)
+    let appMenu = NSMenu()
+    appItem.submenu = appMenu
+    appMenu.addItem(withTitle: "关于 Thinking Desktop",
+                    action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: "隐藏 Thinking Desktop", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: "退出 Thinking Desktop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+    let editItem = NSMenuItem()
+    main.addItem(editItem)
+    let editMenu = NSMenu(title: "编辑")
+    editItem.submenu = editMenu
+    for (title, action, key) in [
+        ("撤销", Selector(("undo:")), "z"),
+        ("重做", Selector(("redo:")), "Z"),
+        ("剪切", Selector(("cut:")), "x"),
+        ("拷贝", Selector(("copy:")), "c"),
+        ("粘贴", Selector(("paste:")), "v"),
+        ("全选", Selector(("selectAll:")), "a"),
+    ] {
+        editMenu.addItem(withTitle: title, action: action, keyEquivalent: key)
+    }
+
+    let windowItem = NSMenuItem()
+    main.addItem(windowItem)
+    let windowMenu = NSMenu(title: "窗口")
+    windowItem.submenu = windowMenu
+    windowMenu.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windowMenu.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    app.mainMenu = main
+    NSApp.windowsMenu = windowMenu
+}
+
 let rect = NSRect(x: 0, y: 0, width: 1000, height: 660)
 let window = NSWindow(
     contentRect: rect,
-    styleMask: [.titled, .closable, .miniaturizable, .resizable],
+    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
     backing: .buffered,
     defer: false)
 window.title = "Thinking Desktop 控制台"
+window.titleVisibility = .hidden
+window.titlebarAppearsTransparent = true
+window.isMovableByWindowBackground = false
+window.tabbingMode = .disallowed
+window.backgroundColor = .clear
+window.isOpaque = false
 window.minSize = NSSize(width: 720, height: 460)
 window.center()
 window.delegate = winDelegate
 
+let material = NSVisualEffectView(frame: rect)
+material.autoresizingMask = [.width, .height]
+material.material = .underWindowBackground
+material.blendingMode = .behindWindow
+material.state = .active
+window.contentView = material
+
 let cfg = WKWebViewConfiguration()
 cfg.applicationNameForUserAgent = "ThinkingDesktopConsole/261221"
-let wv = WKWebView(frame: rect, configuration: cfg)
+let hostClass = WKUserScript(source: """
+    (() => {
+      const apply = () => document.documentElement?.classList.add('td-macos-console');
+      apply();
+      document.addEventListener('DOMContentLoaded', apply, { once: true });
+    })();
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+cfg.userContentController.addUserScript(hostClass)
+let wv = WKWebView(frame: material.bounds, configuration: cfg)
 wv.autoresizingMask = [.width, .height]
+wv.setValue(false, forKey: "drawsBackground")
+if #available(macOS 12.0, *) { wv.underPageBackgroundColor = .clear }
 wv.navigationDelegate = ConsoleNav.shared
 wv.uiDelegate = ConsoleUI.shared
 titleObserver.window = window
 wv.addObserver(titleObserver, forKeyPath: "title", options: [.new], context: nil)
-window.contentView = wv
+material.addSubview(wv)
 // 控制台每次打开都向服务端重新取页面，确保拿到最新 td_token Cookie
 endpoint.start { ConsoleNav.shared.load(wv) }
 
+installMainMenu()
 window.makeKeyAndOrderFront(nil)
 app.activate(ignoringOtherApps: true)
 app.run()
