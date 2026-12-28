@@ -1,12 +1,13 @@
 /**
  * console/preview.js — 桌面圆环实时预览（拖拽定位、滚轮缩放、方向键微调、预设与多屏策略）
+ * 拖拽阶段 1:1 跟踪，释放阶段做阈值内磁吸；装饰性归位在减少动态下即时完成。
  */
 "use strict";
 
 const STAGE = $("prevStage"), HANDLE = $("ringHandle"), PREV = $("prevHalo"), FIT = $("prevFit");
 const DEFAULT_RING = { x: 0.5, y: 0.5, scale: 0.30 };
 let ring = { ...DEFAULT_RING };
-let ringSaveTimer = 0;
+let ringSaveTimer = 0, handleSettleTimer = 0;
 let previewScale = 1;
 
 const DESKTOP = (() => {
@@ -15,6 +16,14 @@ const DESKTOP = (() => {
   return w >= 640 && h >= 400 ? { w, h } : { w: 1512, h: 982 };
 })();
 STAGE.style.aspectRatio = `${DESKTOP.w} / ${DESKTOP.h}`;
+
+function setPreviewText(node, text) {
+  const value = String(text);
+  if (node && node.textContent !== value) node.textContent = value;
+}
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+}
 
 let bandCache = 0;
 function bandPx() {
@@ -35,19 +44,22 @@ function fitPreview() {
   PREV.style.height = DESKTOP.h + "px";
   previewScale = Math.min(w / DESKTOP.w, h / DESKTOP.h);
   FIT.style.transform = `scale(${previewScale})`;
-  const desk = $("ringDesk");
-  if (desk) desk.textContent = t("deskMeta", { w: DESKTOP.w, h: DESKTOP.h, p: Math.round(previewScale * 100) });
+  setPreviewText($("ringDesk"), t("deskMeta", { w: DESKTOP.w, h: DESKTOP.h, p: Math.round(previewScale * 100) }));
   ringLayout();
 }
 
 function ringLayout() {
   const w = STAGE.clientWidth, h = STAGE.clientHeight;
   if (!w || !h) return;
-  const r = TDRing.pixelRadius(w, h, ring);
-  HANDLE.style.width = HANDLE.style.height = r * 2 + "px";
-  HANDLE.style.left = ring.x * 100 + "%";
-  HANDLE.style.top = ring.y * 100 + "%";
-  $("ringMeta").textContent = `x ${ring.x.toFixed(2)} · y ${ring.y.toFixed(2)} · ${ring.scale.toFixed(2)}×`;
+  const r = TDRing.pixelRadius(w, h, ring), diameter = r * 2 + "px";
+  if (HANDLE.style.width !== diameter) HANDLE.style.width = diameter;
+  if (HANDLE.style.height !== diameter) HANDLE.style.height = diameter;
+  if (HANDLE.style.left !== "0px") HANDLE.style.left = "0px";
+  if (HANDLE.style.top !== "0px") HANDLE.style.top = "0px";
+  // left/top 固定为 0，移动只改 transform，避免 pointermove 触发布局计算。
+  const transform = `translate3d(${(ring.x * w - r).toFixed(2)}px, ${(ring.y * h - r).toFixed(2)}px, 0)`;
+  if (HANDLE.style.transform !== transform) HANDLE.style.transform = transform;
+  setPreviewText($("ringMeta"), `x ${ring.x.toFixed(2)} · y ${ring.y.toFixed(2)} · ${ring.scale.toFixed(2)}×`);
   const warn = $("ringWarn");
   if (warn) {
     const ro = (TDRing.pixelRadius(DESKTOP.w, DESKTOP.h, ring) + bandPx()) * previewScale;
@@ -57,7 +69,7 @@ function ringLayout() {
     if (cx + ro > w + 1) cut.push(t("edgeR"));
     if (cy - ro < -1) cut.push(t("edgeU"));
     if (cy + ro > h + 1) cut.push(t("edgeD"));
-    warn.textContent = cut.length ? t("cutWarn", { edges: cut.join(LANG === "en" ? ", " : "、") }) : "";
+    setPreviewText(warn, cut.length ? t("cutWarn", { edges: cut.join(LANG === "en" ? ", " : "、") }) : "");
   }
 }
 
@@ -104,11 +116,40 @@ function setRingInteraction(state) {
   if (hint) hint.textContent = t(state === "dragging" ? "ringDragging" : state === "keyboard" ? "ringKeyboard" : "ringDragHint");
 }
 
+function magneticSnap(value, anchors = [0.25, 0.5, 0.75], threshold = 0.012) {
+  let nearest = null, distance = Infinity;
+  for (const anchor of anchors) {
+    const candidate = Math.abs(value - anchor);
+    if (candidate < distance) { nearest = anchor; distance = candidate; }
+  }
+  return nearest !== null && distance <= threshold ? nearest : value;
+}
+function magneticRingPosition(value) {
+  return TDRing.clampRing({ ...value, x: magneticSnap(value.x), y: magneticSnap(value.y) });
+}
+function settleRing(value) {
+  clearTimeout(handleSettleTimer);
+  ring = magneticRingPosition(value);
+  if (prefersReducedMotion()) {
+    HANDLE.classList.remove("is-settling");
+  } else {
+    HANDLE.classList.add("is-settling");
+  }
+  applyRing(true, true);
+  handleSettleTimer = setTimeout(() => HANDLE.classList.remove("is-settling"), 240);
+}
+
 let drag = null;
 STAGE.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || !overRing(e)) return;
   const rect = STAGE.getBoundingClientRect();
-  drag = { dx: e.clientX - (rect.left + ring.x * rect.width), dy: e.clientY - (rect.top + ring.y * rect.height), id: e.pointerId };
+  clearTimeout(handleSettleTimer);
+  HANDLE.classList.remove("is-settling");
+  drag = {
+    dx: e.clientX - (rect.left + ring.x * rect.width),
+    dy: e.clientY - (rect.top + ring.y * rect.height),
+    id: e.pointerId, start: { ...ring },
+  };
   try { STAGE.setPointerCapture(e.pointerId); } catch (err) {}
   STAGE.style.cursor = "grabbing";
   setRingInteraction("dragging");
@@ -122,6 +163,7 @@ STAGE.addEventListener("pointermove", (e) => {
     setRingInteraction(hover ? "hover" : "idle");
     return;
   }
+  if (e.pointerId !== drag.id) return;
   const rect = STAGE.getBoundingClientRect();
   ring = TDRing.clampRing({
     ...ring,
@@ -130,12 +172,20 @@ STAGE.addEventListener("pointermove", (e) => {
   });
   applyRing(true);
 });
-function endDrag() {
+function endDrag(event) {
   if (!drag) return;
+  const cancelled = event?.type === "pointercancel";
+  ring = cancelled ? { ...drag.start } : magneticRingPosition(ring);
   drag = null;
   STAGE.style.cursor = "grab";
   setRingInteraction("hover");
-  applyRing(true, true);
+  if (cancelled || prefersReducedMotion()) {
+    clearTimeout(handleSettleTimer);
+    HANDLE.classList.remove("is-settling");
+    applyRing(true, true);
+  } else {
+    settleRing(ring);
+  }
 }
 STAGE.addEventListener("pointerup", endDrag);
 STAGE.addEventListener("pointercancel", endDrag);
@@ -144,6 +194,7 @@ STAGE.addEventListener("pointerleave", () => { if (!drag) setRingInteraction("id
 
 STAGE.addEventListener("dblclick", (e) => {
   ring = { ...ring, ...TDRing.fromMove(STAGE.getBoundingClientRect(), e.clientX, e.clientY) };
+  HANDLE.classList.remove("is-settling");
   applyRing(true, true);
 });
 STAGE.addEventListener("wheel", (e) => {
@@ -170,13 +221,19 @@ STAGE.addEventListener("keydown", (e) => {
   if (!handled) return;
   e.preventDefault();
   ring = TDRing.clampRing(next);
+  HANDLE.classList.remove("is-settling");
   applyRing(true, e.key === "Home" || e.key === "0");
   setRingInteraction("keyboard");
   clearTimeout(ringHintTimer);
   ringHintTimer = setTimeout(() => setRingInteraction("idle"), 700);
 });
 
-$("ringReset").onclick = () => { ring = { ...DEFAULT_RING }; applyRing(true, true); STAGE.focus({ preventScroll: true }); };
+$("ringReset").onclick = () => {
+  ring = { ...DEFAULT_RING };
+  HANDLE.classList.remove("is-settling");
+  applyRing(true, true);
+  STAGE.focus({ preventScroll: true });
+};
 $("ringTextMode").onchange = async (e) => {
   try {
     await fetch("/ui", { method: "POST", body: JSON.stringify({ ringText: e.target.value }) });

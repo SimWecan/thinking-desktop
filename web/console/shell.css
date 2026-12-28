@@ -283,6 +283,108 @@ main {
   .client-add { grid-template-columns: 1fr; }
   .client-add .client-row-status { grid-column: 1; }
 }
+/* TD-UI7: reserve dynamic slots and animate only compositor properties. */
+.btn, .mini, .tab-btn, .command-item, .client-remove, .swatch {
+  transition: color var(--td-motion-ui) var(--td-ease-out),
+    background-color var(--td-motion-ui) var(--td-ease-out),
+    border-color var(--td-motion-ui) var(--td-ease-out),
+    opacity var(--td-motion-ui) var(--td-ease-out),
+    transform var(--td-motion-press) var(--td-ease-out);
+}
+.btn:active:not(:disabled), .mini:active:not(:disabled), .tab-btn:active,
+.command-item:active, .client-remove:active:not(:disabled), .swatch:active:not(:disabled) { transform: scale(.97); }
+
+.usage-head { align-items: center; }
+.usage-summary {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.usage-ops { flex: none; min-height: 32px; }
+#usageRescan { min-width: 76px; justify-content: center; }
+#usageState { height: 34px; min-height: 34px; overflow: hidden; }
+#usageState[hidden] { display: flex; visibility: hidden; }
+#usageStateText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ledgerState { height: 34px; min-height: 34px; overflow: hidden; }
+#ledgerState[hidden] { display: flex; visibility: hidden; }
+#ledgerStateText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skip-link { transition: transform var(--td-motion-press) var(--td-ease-out); }
+.port-pill, .hm-cell {
+  transition: color var(--td-motion-ui) var(--td-ease-out), border-color var(--td-motion-ui) var(--td-ease-out), background-color var(--td-motion-ui) var(--td-ease-out), transform var(--td-motion-press) var(--td-ease-out);
+}
+.port-pill:active:not(:disabled), .hm-cell:active:not(:disabled) { transform: scale(.98); }
+.usage-kpis, .u-kpi { min-width: 0; }
+.u-kpi { min-height: 52px; }
+.u-kpi b, .tile b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.u-kpi span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.u-day {
+  appearance: none; width: 100%; background: transparent; color: inherit; font: inherit;
+  transition: border-color var(--td-motion-ui) var(--td-ease-out), background-color var(--td-motion-ui) var(--td-ease-out), transform var(--td-motion-press) var(--td-ease-out);
+}
+.u-day:active { transform: scale(.98); }
+.u-day-track { display: flex; align-items: flex-end; }
+.u-day-fill { display: block; }
+.u-day:focus-visible, .port-pill:focus-visible, .hm-cell:focus-visible,
+.client-advanced summary:focus-visible, .usage-details summary:focus-visible {
+  outline: 2px solid var(--td-border-focus); outline-offset: 2px;
+}
+table.ch { table-layout: fixed; }
+table.ch th:nth-child(1) { width: 18%; }
+table.ch th:nth-child(2) { width: 28%; }
+table.ch th:nth-child(3) { width: 18%; }
+table.ch th:nth-child(4) { width: 10%; }
+table.ch th:nth-child(5) { width: 26%; }
+table.ch td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.u-row-top { flex-wrap: nowrap; }
+.u-name { flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-tag, .u-dot { flex: none; }
+.u-row-sub { flex-wrap: nowrap; }
+.u-row-sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-row-sub > span:last-child { flex: none; text-align: right; }
+.u-right { flex: none; min-width: 116px; justify-content: flex-end; }
+.u-total { min-width: 4.5ch; text-align: right; }
+.u-cost { min-width: 4.5ch; text-align: right; }
+.u-bar > i {
+  width: 100%; transform-origin: left center;
+  transition: transform var(--td-motion-ui) var(--td-ease-out);
+}
+
+/* Pointer tracking is 1:1; release class enables the single 220ms magnetic settle. */
+.ring-handle {
+  will-change: transform;
+  transition: none;
+}
+.ring-handle.is-settling { transition: transform var(--td-motion-snap) var(--td-ease-out); }
+.prev-stage:focus-visible {
+  outline: 2px solid var(--td-border-focus); outline-offset: 3px;
+  box-shadow: 0 0 0 4px var(--td-surface-canvas);
+}
+
+.icon-dropzone {
+  transform-origin: center;
+  transition: transform var(--td-motion-snap) var(--td-ease-out),
+    border-color var(--td-motion-ui) var(--td-ease-out),
+    background-color var(--td-motion-ui) var(--td-ease-out),
+    box-shadow var(--td-motion-ui) var(--td-ease-out);
+}
+.icon-dropzone.is-dragover {
+  transition-property: border-color, background-color, box-shadow;
+  box-shadow: inset 0 0 0 1px var(--td-border-focus), 0 8px 24px -18px var(--td-border-focus);
+}
+.icon-dropzone:focus-visible { outline: 2px solid var(--td-border-focus); outline-offset: 3px; }
+
 @media (prefers-reduced-motion: reduce) {
-  .icon-dropzone { transition: none; }
+  .icon-dropzone,
+  .btn, .mini, .tab-btn, .command-item, .client-remove, .swatch, .u-day,
+  .u-bar > i, .ring-handle, .ring-handle.is-settling, .port-pill, .hm-cell {
+    transition: none !important;
+    animation: none !important;
+  }
+  .btn:active, .mini:active, .tab-btn:active, .command-item:active,
+  .client-remove:active, .swatch:active, .u-day:active, .icon-dropzone.is-dragover,
+  .port-pill:active, .hm-cell:active {
+    transform: none !important;
+  }
+  .prev-stage { scroll-behavior: auto; }
 }

@@ -41,6 +41,51 @@ async function agentsPost(body, url = "/agents") {
   return d;
 }
 
+function clientRowKey(a) {
+  return JSON.stringify([
+    typeof LANG !== "undefined" ? LANG : "", a.source, a.name, a.color, a.icon, a.iconUrl, a.iconCrop, a.path, a.captureText,
+    a.installed, a.custom,
+  ]);
+}
+
+function updateClientStatus(row, a) {
+  const chips = row.querySelectorAll(".client-status-line .client-chip");
+  const boundClass = a.enabled ? "client-chip bound" : "client-chip", boundText = t(a.enabled ? "clientBound" : "clientDisabled");
+  const active = Boolean(a.busy || a.thinking), activeClass = active ? "client-chip active" : "client-chip", activeText = t(active ? "stWork" : "stIdle");
+  if (chips[0]) {
+    if (chips[0].className !== boundClass) chips[0].className = boundClass;
+    if (chips[0].textContent !== boundText) chips[0].textContent = boundText;
+  }
+  if (chips[1]) {
+    if (chips[1].className !== activeClass) chips[1].className = activeClass;
+    if (chips[1].textContent !== activeText) chips[1].textContent = activeText;
+  }
+}
+
+// 只移除离开列表的节点、插入新节点或移动顺序变化的节点；未变化的数据零 DOM 写入。
+function syncKeyedChildren(container, desired) {
+  const keep = new Set(desired);
+  for (const child of Array.from(container.children)) {
+    if (!keep.has(child)) child.remove();
+  }
+  let cursor = container.firstElementChild;
+  for (const item of desired) {
+    if (item !== cursor) container.insertBefore(item, cursor || null);
+    cursor = item.nextSibling;
+  }
+}
+
+function restoreClientFocus(box, focused) {
+  if (!focused?.act) return;
+  const scope = focused.source === "__add__"
+    ? Array.from(box.children).find((el) => el.classList.contains("client-add"))
+    : Array.from(box.querySelectorAll("[data-source]")).find((el) => el.dataset.source === focused.source);
+  const target = scope && Array.from(scope.querySelectorAll("[data-act]")).find((el) => el.dataset.act === focused.act);
+  if (target && document.activeElement !== target) {
+    try { target.focus({ preventScroll: true }); } catch {}
+  }
+}
+
 async function renderBinds({ force = false } = {}) {
   const box = $("bindList");
   const active = document.activeElement;
@@ -64,40 +109,55 @@ async function renderBinds({ force = false } = {}) {
     for (const [k, n] of PRESET_CLIENTS) if (!bound.has(k)) candMap.set(k, n);
     for (const a of s.agents) if (!a.custom && !bound.has(a.source) && !candMap.has(a.source)) candMap.set(a.source, a.name || a.source);
 
-    // 定时刷新保留展开状态与非输入控件焦点；正在编辑时本次刷新已在上方跳过。
     const openDetails = new Set(Array.from(box.querySelectorAll("details[data-client-details][open]"))
       .map((el) => el.dataset.clientDetails));
     const currentFocus = document.activeElement;
     const focused = currentFocus && box.contains(currentFocus) ? {
-      source: currentFocus.closest("[data-source]")?.dataset.source || "",
+      source: currentFocus.closest("[data-source]")?.dataset.source || (currentFocus.closest(".client-add") ? "__add__" : ""),
       act: currentFocus.dataset.act || "",
     } : null;
-    box.innerHTML = "";
+    const directRows = new Map(Array.from(box.children).filter((el) => el.dataset.source)
+      .map((el) => [el.dataset.source, el]));
+    const desired = [];
     if (!shown.length) {
-      const empty = document.createElement("div");
-      empty.className = "client-state empty";
-      empty.innerHTML = `<b>${escHtml(t("clientEmptyTitle"))}</b><span>${escHtml(t("clientEmptyBody"))}</span><button type="button" class="mini" data-act="choose">${escHtml(t("clientEmptyAction"))}</button>`;
-      empty.querySelector("button").onclick = () => box.querySelector(".client-add select")?.focus();
-      box.appendChild(empty);
+      let empty = Array.from(box.children).find((el) => el.classList.contains("client-empty-state"));
+      if (!empty) {
+        empty = document.createElement("div");
+        empty.className = "client-state empty client-empty-state";
+        empty.innerHTML = `<b>${escHtml(t("clientEmptyTitle"))}</b><span>${escHtml(t("clientEmptyBody"))}</span><button type="button" class="mini" data-act="choose">${escHtml(t("clientEmptyAction"))}</button>`;
+        empty.querySelector("button").onclick = () => box.querySelector(".client-add select")?.focus();
+      }
+      desired.push(empty);
     }
     for (const a of shown) {
-      const row = bindRow(a);
-      if (openDetails.has(a.source)) row.querySelector("details").open = true;
-      box.appendChild(row);
+      let row = directRows.get(a.source);
+      if (row && row.dataset.renderKey !== clientRowKey(a)) row = null;
+      if (!row) {
+        row = bindRow(a);
+        if (openDetails.has(a.source)) row.querySelector("details").open = true;
+      }
+      updateClientStatus(row, a);
+      desired.push(row);
     }
-    box.appendChild(emptyRow([...candMap.entries()]));
-    if (focused?.source && focused.act) {
-      const row = Array.from(box.querySelectorAll("[data-source]")).find((el) => el.dataset.source === focused.source);
-      const target = row && Array.from(row.querySelectorAll("[data-act]")).find((el) => el.dataset.act === focused.act);
-      try { target?.focus({ preventScroll: true }); } catch {}
+    const candidates = [...candMap.entries()];
+    const candidateKey = JSON.stringify([LANG, candidates]);
+    let addRow = Array.from(box.children).find((el) => el.classList.contains("client-add"));
+    if (!addRow || addRow.dataset.renderKey !== candidateKey) {
+      addRow = emptyRow(candidates);
+      addRow.dataset.renderKey = candidateKey;
     }
+    desired.push(addRow);
+    syncKeyedChildren(box, desired);
+    restoreClientFocus(box, focused);
 
     const unregBox = $("unregPlugins");
     const unreg = (tc && Array.isArray(tc.unregisteredPlugins)) ? tc.unregisteredPlugins : [];
-    if (unregBox) {
+    const unregKey = JSON.stringify([LANG, unreg.map((p) => p.source)]);
+    if (unregBox && unregBox.dataset.renderKey !== unregKey) {
+      unregBox.dataset.renderKey = unregKey;
       if (!unreg.length) {
         unregBox.style.display = "none";
-        unregBox.innerHTML = "";
+        unregBox.replaceChildren();
       } else {
         unregBox.style.display = "flex";
         unregBox.innerHTML = `<span style="color:var(--td-status-info);font-size:11px">${escHtml(t("unregFound"))}</span>`;
@@ -122,7 +182,7 @@ async function renderBinds({ force = false } = {}) {
     if (request !== bindRequest) return;
     renderBindError(box, e);
   } finally {
-    box.removeAttribute("aria-busy");
+    if (request === bindRequest) box.removeAttribute("aria-busy");
   }
 }
 
@@ -169,6 +229,7 @@ function applyUploadedIcon(source, { iconUrl, iconCrop }) {
   if (!row || !agent) return renderBinds();
   ++bindRequest;
   Object.assign(agent, { iconUrl, iconCrop });
+  row.dataset.renderKey = clientRowKey(agent);
   const img = row.querySelector(".icon-prev img");
   TDIcon.apply(img, iconCrop);
   img.src = iconUrl;
@@ -252,6 +313,10 @@ function bindRow(a) {
   });
   const file = row.querySelector('input[type="file"]');
   const zone = row.querySelector('[data-act="icon-drop"]');
+  const resetZone = () => {
+    zone.classList.remove("is-dragover");
+    zone.style.removeProperty("transform");
+  };
   row.querySelector('[data-act="icon"]').onclick = () => file.click();
   zone.onclick = (e) => { if (!e.target.closest("button")) file.click(); };
   zone.onkeydown = (e) => {
@@ -268,15 +333,25 @@ function bindRow(a) {
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
     zone.classList.add("is-dragover");
+    // 直接写入当前拖放目标自身的 transform；位移上限 5px，不给追踪过程加缓动。
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      const rect = zone.getBoundingClientRect();
+      const clamp = (n) => Math.max(-5, Math.min(5, n));
+      const x = clamp((e.clientX - (rect.left + rect.width / 2)) * 0.04);
+      const y = clamp((e.clientY - (rect.top + rect.height / 2)) * 0.04);
+      zone.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(.99)`;
+    }
   });
   zone.addEventListener("dragleave", (e) => {
-    if (!e.relatedTarget || !zone.contains(e.relatedTarget)) zone.classList.remove("is-dragover");
+    if (!e.relatedTarget || !zone.contains(e.relatedTarget)) resetZone();
   });
   zone.addEventListener("drop", (e) => {
     e.preventDefault();
-    zone.classList.remove("is-dragover");
+    resetZone();
     acceptIconFile(a, e.dataTransfer?.files?.[0], row);
   });
+  zone.addEventListener("dragend", resetZone);
+  row.dataset.renderKey = clientRowKey(a);
   return row;
 }
 
@@ -285,7 +360,7 @@ function emptyRow(candidates) {
   row.className = "bind-row empty client-add";
   row.innerHTML =
     `<div class="client-add-copy"><b>${escHtml(t("clientAddTitle"))}</b><span>${escHtml(t("clientAddHint"))}</span></div>` +
-    `<label><span class="sr-only">${escHtml(t("chooseClient"))}</span><select><option value="">${escHtml(t("chooseClient"))}</option>` +
+    `<label><span class="sr-only">${escHtml(t("chooseClient"))}</span><select data-act="add-select"><option value="">${escHtml(t("chooseClient"))}</option>` +
       candidates.map(([k, n]) => `<option value="${escHtml(k)}">${escHtml(n)}</option>`).join("") +
       `<option value="__custom__">${escHtml(t("customEllipsis"))}</option></select></label><div class="client-row-status" role="status"></div>`;
   const sel = row.querySelector("select");

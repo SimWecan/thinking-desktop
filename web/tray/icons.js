@@ -18,6 +18,8 @@ const MOTION = {
 };
 const ALL_MOTIONS = ["v-sonar", "v-meteor", "v-prism", "v-flow", "v-glow", "v-cursor", "v-ping"];
 const motionClass = (anim) => MOTION[anim] || "v-glow";
+const setTrayText = (node, value) => { const text = String(value); if (node && node.textContent !== text) node.textContent = text; };
+const setTrayAttr = (node, name, value) => { const text = String(value); if (node.getAttribute(name) !== text) node.setAttribute(name, text); };
 
 /* 未使用：图标地址现在直接内联在 <img src>/srcset 里，保留备查
 function SRC_NAME(source) {
@@ -46,7 +48,6 @@ function showLogo(el, img, agent) {
 }
 
 function build() {
-  reportHeight();
 
   // 同一商标的厂商（ChatGPT / Codex）合并成一个图标，点击切到该商标的主来源
   const groups = new Map();
@@ -88,9 +89,9 @@ function build() {
         composite.focus({ preventScroll: true });
       };
     }
-    el.querySelector(".mono").textContent = primary.short || primary.source.slice(0, 2).toUpperCase();
+    setTrayText(el.querySelector(".mono"), primary.short || primary.source.slice(0, 2).toUpperCase());
     showLogo(el, el.querySelector("img.logo"), primary);
-    el.style.setProperty("--c", primary.color);
+    if (el.style.getPropertyValue("--c") !== primary.color) el.style.setProperty("--c", primary.color);
     // 状态分层：思考中 > 未接入（无检测通道）> 未运行（进程探测器确认软件没开）> 静态
     const offline = list.every((a) => a.connected === false);
     const notrun = !offline && !thinking && list.every((a) => a.running === false);
@@ -102,9 +103,10 @@ function build() {
     el.classList.toggle("sel", selected);
     const names = list.map((a) => a.name || a.source).join(" / ");
     const state = thinking ? "思考中" : offline ? "未接入检测通道" : notrun ? "未运行" : "待机";
-    el.title = `${names} · ${state}${selected ? " · 当前形态" : ""}`;
-    el.setAttribute("aria-label", `${el.title}，切换为单一形态`);
-    el.setAttribute("aria-pressed", String(selected));
+    const title = `${names} · ${state}${selected ? " · 当前形态" : ""}`;
+    if (el.title !== title) el.title = title;
+    setTrayAttr(el, "aria-label", `${title}，切换为单一形态`);
+    setTrayAttr(el, "aria-pressed", String(selected));
   }
 
   const solo = view !== "all" ? agents.find((x) => x.source === view) : null;
@@ -114,19 +116,21 @@ function build() {
   for (const m of ALL_MOTIONS) composite.classList.remove(m);
   if (solo) {
     composite.classList.add(motionClass(solo.anim));
-    composite.style.setProperty("--c", solo.color);
+    if (composite.style.getPropertyValue("--c") !== solo.color) composite.style.setProperty("--c", solo.color);
     composite.classList.toggle("think", !!solo.thinking);
-    composite.title = `${solo.name || solo.source} · 当前形态`;
+    if (composite.title !== `${solo.name || solo.source} · 当前形态`) composite.title = `${solo.name || solo.source} · 当前形态`;
     const img = composite.querySelector(".solo");
     const mono = composite.querySelector(".solo-mono");
-    mono.textContent = solo.short || soloIcon.slice(0, 2).toUpperCase();
+    setTrayText(mono, solo.short || soloIcon.slice(0, 2).toUpperCase());
     showLogo(composite, img, solo);
   } else {
     composite.classList.remove("no-icon");
     composite.classList.toggle("think", agents.some((a) => a.enabled && a.thinking));
-    composite.title = "综合形态 · 全部 agent";
+    if (composite.title !== "综合形态 · 全部 agent") composite.title = "综合形态 · 全部 agent";
   }
-  composite.setAttribute("aria-expanded", String(expanded));
-  composite.setAttribute("aria-pressed", String(view === "all"));
-  composite.setAttribute("aria-label", `${composite.title}，${expanded ? "收起客户端列表并返回综合形态" : "展开客户端列表"}`);
+  setTrayAttr(composite, "aria-expanded", String(expanded));
+  setTrayAttr(composite, "aria-pressed", String(view === "all"));
+  setTrayAttr(composite, "aria-label", `${composite.title}，${expanded ? "收起客户端列表并返回综合形态" : "展开客户端列表"}`);
+  // 在 DOM 和展开状态稳定后测量，避免把上一次状态的高度报告给原生宿主。
+  reportHeight();
 }

@@ -153,6 +153,33 @@ header .lang button.on, .usage-periods button.on {
 .td-disclosure[open] > summary::before { content: "−"; }
 .td-disclosure > summary:hover { color: var(--td-text-primary); }
 
+/* TD-UI7: one motion family for UI feedback; tracking gestures never use these transitions. */
+:root {
+  --td-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --td-motion-press: 160ms;
+  --td-motion-ui: 180ms;
+  --td-motion-snap: 220ms;
+}
+
+/* Higher specificity overrides legacy page-level durations without adding inline styles. */
+#tray .icon {
+  transition: opacity var(--td-motion-ui) var(--td-ease-out),
+    box-shadow var(--td-motion-ui) var(--td-ease-out),
+    transform var(--td-motion-press) var(--td-ease-out);
+}
+#tray .icon:active { transform: scale(.97); }
+
+:where(a, button, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--td-border-focus);
+  outline-offset: 3px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .btn:hover { background: transparent; color: var(--td-text-primary); }
+  .btn.ghost:hover { background: transparent; color: var(--td-text-muted); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .td-switch, .td-switch .track, .td-switch .track::after { transition: none; }
+  .td-switch, .td-switch .track, .td-switch .track::after, #tray .icon { transition: none; }
+  #tray .icon:active, .td-switch:active { transform: none; }
 }
