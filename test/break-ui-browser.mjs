@@ -246,7 +246,11 @@ export async function startMockServer(state, { listenPort = 0 } = {}) {
     if (req.method === "POST") {
       const raw = await readBody(req);
       let body = {}; try { body = JSON.parse(raw || "{}"); } catch {}
-      if (path === "/view") { state.view = body.agent || "all"; return send(200, { view: state.view }); }
+      if (path === "/view") {
+        if (state.failViewPost) return send(500, { ok: false, error: "simulated view write failure" });
+        state.view = body.agent || "all";
+        return send(200, { view: state.view });
+      }
       if (path === "/agents") {
         if (state.failAgentPost) return send(500, { ok: false, error: "simulated write failure" });
         if (body.source) state.agents = state.agents.map((a) => a.source === body.source ? { ...a, ...body } : a);
@@ -254,6 +258,7 @@ export async function startMockServer(state, { listenPort = 0 } = {}) {
       }
       if (path === "/ui") { Object.assign(state.ui, body); return send(200, { ok: true, ...state.ui }); }
       if (path === "/wallpaper") {
+        if (state.failWallpaperPost) return send(500, { ok: false, error: "simulated wallpaper write failure" });
         state.wallpaperEnabled = body.enabled !== false;
         return send(200, { ok: true, enabled: state.wallpaperEnabled, running: state.wallpaperEnabled, platform: "darwin" });
       }
@@ -271,7 +276,15 @@ export async function startMockServer(state, { listenPort = 0 } = {}) {
     }
     if (path === "/health") {
       if (state.healthDelayMs) await new Promise((r) => setTimeout(r, state.healthDelayMs));
+      if (state.offline) return send(503, { ok: false, error: "simulated service offline" });
       return send(200, health());
+    }
+    if (path === "/fs") {
+      const dir = url.searchParams.get("path") || "/Users/example";
+      return send(200, {
+        path: dir, parent: dir === "/Users" ? "/" : "/Users",
+        dirs: [{ name: "Library", path: dir + "/Library" }, { name: ".config", path: dir + "/.config" }], files: [],
+      });
     }
     if (path === "/version") return send(200, "261221", "text/plain");
     if (path === "/state") return send(200, { ui: state.ui, waitingInputs: [], agents: state.agents, view: state.view });
@@ -316,10 +329,35 @@ export async function startMockServer(state, { listenPort = 0 } = {}) {
       if (file.startsWith(join(WEB_ROOT, "icon")) && existsSync(file) && statSync(file).isFile()) {
         res.writeHead(200, { "Content-Type": "image/svg+xml" }); res.end(readFileSync(file)); return;
       }
+      return send(404, { error: "svg icon not found" });
+    }
+    if (path.startsWith("/icon/") && path.endsWith(".png")) {
+      // 与 server/routes/icons.mjs 对齐：优先本机已缓存官方商标（只读、不入库），其次 web/icon 自有资产，未命中返回 404 走真实占位回退。
+      const rawName = decodeURIComponent(path.slice(6));
+      const safeName = rawName.replace(/[^a-zA-Z0-9@._-]/g, "");
+      const key = safeName.replace(/(@2x)?\.png$/, "");
+      const worktreeRoot = ROOT.endsWith("/") ? ROOT.slice(0, -1) : ROOT;
+      const wtMark = "/.td-worktrees/";
+      const mainRoot = worktreeRoot.includes(wtMark) ? worktreeRoot.slice(0, worktreeRoot.indexOf(wtMark)) : worktreeRoot;
+      const candidates = [];
+      if (safeName && !safeName.includes("..")) {
+        if (safeName.includes("@2x")) {
+          for (const base of [join(worktreeRoot, "data/icons"), join(mainRoot, "data/icons")]) candidates.push(join(base, key + "@2x.png"));
+        }
+        for (const base of [join(worktreeRoot, "data/icons"), join(mainRoot, "data/icons")]) candidates.push(join(base, key + ".png"));
+        candidates.push(join(WEB_ROOT, "icon", safeName));
+      }
+      for (const file of candidates) {
+        if (existsSync(file) && statSync(file).isFile()) {
+          res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" }); res.end(readFileSync(file)); return;
+        }
+      }
+      return send(404, { error: "no cached icon" });
     }
     if (path.startsWith("/icon/")) {
+      // 自定义上传图标（.gif/.webp 等 iconUrl）：返回可解码占位位图，保证自定义图标走正常图片分支而非 no-icon 回退。
       if (!png) png = readFileSync(join(WEB_ROOT, "icon/thinking-desktop-64.png"));
-      res.writeHead(200, { "Content-Type": "image/png" }); res.end(png); return;
+      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" }); res.end(png); return;
     }
     // 静态资源只允许映射到 WEB_ROOT 目录（默认当前 worktree 的 web/，可用 TD_BREAK_WEB_ROOT 指向基线导出）。
     const safeRel = normalize(path).replace(/^[/\\]+/, "");

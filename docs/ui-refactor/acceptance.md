@@ -1,6 +1,6 @@
 # Thinking Desktop · UI 重构验收矩阵
 
-> 本文定义后续 UI 重构和发版的可重复验收，不表示这些项目当前已经通过。
+> 本文定义后续 UI 重构和发版的长期可重复验收矩阵；矩阵存在不等于项目当前已经通过。**本轮 TD-UI9（2026-12-28）的实际执行记录、分组结论、延期项与发布门禁声明见第 11 节。**
 > 问题 ID 对应 [审计基线](README.md)，设计约束对应 [`.impeccable.md`](../../.impeccable.md)。
 
 ## 1. 每次验收必须记录
@@ -206,3 +206,93 @@ Windows 任一项未运行时，结果必须写“未验证”；不能以 Web �
 4. 所有截图与录像可追溯到版本、环境和场景；旧版本证据不能无说明复用。
 5. Windows 真机、VoiceOver、Narrator、减少动态和高对比度分别记录，不用“浏览器正常”合并代替。
 6. 文档、功能矩阵和实际入口同步更新；保留 `/config` 等兼容路由时，验证其不会成为旧逻辑入口。
+
+
+---
+
+## 11. TD-UI9 发布前全量 UI 与无障碍走查执行记录（2026-12-28）
+
+> 本节是**实际执行结果记录**，与上方第 2～10 节的「长期验收标准」分开阅读。遵循第 10 节规则：未执行的真机与读屏项目一律明确写「未验证」，不拿浏览器结果替代。
+
+### 11.1 执行环境与证据追溯
+
+- 产品版本：`261221`；代码基线提交：`d70b8249617ca2f9a8d6f8796e6d01f4d2f53b81`（含 TD-UI1～TD-UI8 全部合并结果）；初版历史审计基线 `f8f2a8d` 仅作对照。
+- 分支：`td/td_ui_09_ship_readiness_and_learn_taste-r1`；最终提交哈希以该分支 HEAD 为准（提交发生在文档定稿之后，不在文档中预写不存在的哈希）。
+- 宿主环境：macOS `27.2`（Build `26B123`），Apple M6，单主显示器 `1920×1080 @ 60Hz`；Node.js `v24.22.2`；Google Chrome `Chrome/159.0.8154.113`（`--headless=new --disable-gpu`，独立 `user-data-dir`）。
+- 完整环境、视口/DPR、媒体仿真参数与遮挡说明见 [`evidence/261221-d70b824/environment.md`](evidence/261221-d70b824/environment.md)。
+- **代码改动边界核验**：本轮只改动 `.impeccable.md`、`docs/ui-refactor/**`、`test/**`。产品运行代码未改动：`git diff --name-only d70b824 -- web server macos win scripts package.json` 输出为空；浏览器走查报告 `productCodeUnchangedByThisTask === true`。
+- 证据文件：
+  - `docs/ui-refactor/evidence/261221-d70b824/results.json`（Ship-UI 39 个硬门禁 + 12 个带运行时实测的开放 findings）
+  - `docs/ui-refactor/evidence/261221-d70b824/break-ui.json`（Break-UI 223 项压测结果与各表面 CLS/溢出/破图数据）
+  - `docs/ui-refactor/evidence/261221-d70b824/release-check.log`（提交前最后一次 `npm test && npm run release:check` 完整输出日志）
+  - `docs/ui-refactor/evidence/261221-d70b824/` 下 9 张 PNG 截图（全部为合成 mock 数据，不含真实正文或密钥；索引与说明见 [ship-readiness.md 第 6 节](ship-readiness.md#6-截图证据索引)）。
+
+### 11.2 实跑命令与结果
+
+| 命令 | 退出码 | 真实执行结果 | 备注 |
+|---|---:|---|---|
+| `npm test` | 0 | **204 / 204 通过，0 失败**（含新增 `test/ship-readiness.test.mjs` 7 项离线契约测试） | 纯 Node 单测，不依赖 Chrome，不连真实服务端口 |
+| `npm run release:check` | 0 | 脚本退出码 0：内部「单元测试」通过（同一 204 项套件），「端到端场景测试」通过 | 按 `scripts/release-check.mjs` 固定流程执行 |
+| `node scripts/e2e-test.mjs`（由 `release:check` 调用） | 0 | **通过 26 / 26 · 跳过 10（遮挡）** | **不是 36/36 全过**：壁纸宿主窗口被遮挡时 WKWebView 节流光环 iframe 的 rAF，脚本将依赖 rAF 的断言记为跳过单独计数（见 `scripts/e2e-test.mjs:79-95`）。脚本结束已自动还原真实连接器并重启壁纸 |
+| `node test/ship-ui-audit.mjs --strict --out=docs/ui-refactor/evidence/261221-d70b824/results.json --screenshots=docs/ui-refactor/evidence/261221-d70b824` | 0 | **39 / 39 硬门禁通过**，findings=12（P1=4、P2=7、P3=1），无 `fatalError` | 隔离 mock HTTP/SSE + 独立 Chrome；`--strict` 下门禁失败或 fatal 均非零退出 |
+| `node test/break-ui-browser.mjs --strict --out=docs/ui-refactor/evidence/261221-d70b824/break-ui.json` | 0 | **223 / 223 检查通过**，失败 0 | 在 mock 增加默认关闭的故障开关与真实图标回退路由后复跑确认无回归 |
+| `git diff --check` 与允许路径白名单核对 | 0 | 无空白/冲突标记错误；暂存区仅含 `.impeccable.md`、`docs/ui-refactor/**`、`test/**` | 提交前再次核验，禁止越界文件或空提交 |
+
+> 关于 E2E 跳过的说明：`通过 26/26 · 跳过 10（遮挡）` 是该 E2E 脚本在桌面遮挡环境下的真实输出格式。跳过项**没有被计入通过数**，`release:check` 的通过仅表示其脚本判定的必过步骤未失败，不代表被遮挡跳过的 10 项光环动态断言已经验证通过。
+
+### 11.3 验收组结论矩阵（A～G）
+
+| 验收组 | 本轮结论 | 已通过（有实测/单测证据） | 未达标延期项或未验证项 |
+|---|---|---|---|
+| **A · 核心流程** | **部分通过**（Web 主流程核心路径通过，完整组未宣告通过） | 绑定/解绑（解绑只 PATCH `enabled` 不改 `captureText`）、隐私默认正文关闭、保存失败回滚不锁死按钮、HEX 合法/非法校验、壁纸开关与省电模式预览卸载/恢复、视图综合/单一来回切换与失败回滚、商标合并与自定义拆分、服务离线/恢复与查询草稿保留、热力图键盘选中 | 延期项：`SHIP-A11Y-003`（Console 调色盘键盘细节）、`SHIP-A11Y-004`（目录浏览键盘操作受限，有 prompt 缓解）、`SHIP-A11Y-010`（Config 调色盘保存后焦点丢失）、`SHIP-PLAT-001`（Windows UA 下 AX 深链可点）。未验证：A-06 原生 `NSOpenPanel` 导入动图链路、A-08 多屏策略原生一致性、A-21/A-22 全量原生交互路径 |
+| **B · 键盘与语义** | **部分通过（含 P1 延期项）** | 主导航 Tabs 全键盘与 ARIA、响应式 `aria-orientation`、Skip link、命令面板 `⌘K`/`Ctrl+K` 全键盘与回焦、热力图键盘、Tray 原生 button 与 Tab/Enter/Space、Config 66/66 控件 AX 名称、live region 基础契约（日志不播报） | **P1**：`SHIP-A11Y-001`、`SHIP-A11Y-002`、`SHIP-A11Y-003`。**P2**：`SHIP-A11Y-004`、`SHIP-A11Y-005`、`SHIP-A11Y-006`、`SHIP-A11Y-008`、`SHIP-A11Y-010`。**P3**：`SHIP-A11Y-009`。屏幕阅读器 VoiceOver 与 Narrator **未验证** |
+| **C · 视觉、响应式与外观** | **部分通过（含 P1 浅色对比度延期项）** | 深/浅 Token 对比度全 ≥4.5:1；Console 深色 858/858 文本节点通过；Config 深/浅各 159/159 通过；英文 720×460@DPR2、200% 缩放等效视口（720×540、960×540、320×720）无页面级横向溢出或控件推出视口；Web 三端 `prefers-reduced-motion` 仿真无无限动画且保留思考文本；Chrome `forced-colors` 媒体仿真按钮可区分 | **P1**：`SHIP-A11Y-007`（浅色主题 40 个文本节点低于 4.5:1，`#log` 1.00:1 不可见）。**P2**：`SHIP-LAYOUT-001`（「绑定」开关折行撑高至 50px）。未验证：Windows 系统高对比度、macOS「增加对比度」、根 `font-size` 文本缩放、WKWebView/WebView2 原生字体与材质渲染 |
+| **D · macOS 壳体（M-01～M-09）** | **未验证（本轮未做原生壳体自动化回归）** | 仅做只读源码核查：`macos/console/main.swift` 具备 `.fullSizeContentView`、隐藏标题、`NSVisualEffectView`、`NSOpenPanel`、`minSize 720×460`（源码事实，不计作通过）。`release:check` 内 E2E 覆盖了真实服务重启与壁纸重启场景（26 项通过、10 项遮挡跳过） | `M-01`～`M-09` 原生壳体专项（单实例/重复双击、WebContent 回收恢复、原生 sheet 文件面板、Finder 前台切换、环带悬停与点击穿透、多屏插拔排列、系统 AX 授权联动）本轮均**未验证**；Wallpaper 减少动态原生联动**未验证** |
+| **E · Windows 壳体（W-01～W-09）** | **全部未验证（Windows 真机未执行）** | 仅 Web 层在 Windows UA 下验证 `Ctrl K` 快捷键与打开命令面板；源码确认已有 `ConsoleForm.cs`（单实例 Mutex、托盘菜单与双击打开） | `W-01`～`W-09` 全部**未验证**；源码仍存 `UI-010`（`TrayForm TopMost=true`）、`UI-011`（无环带悬停链路）；Web 层 `SHIP-PLAT-001`（P2）。遵守第 7 节规则：不用 Web 页面截图代替 Windows shell 验收 |
+| **F · 性能与更新稳定性** | **部分通过（DOM 与高频更新稳定达标；60s profile 未验证）** | `setMarkupIfChanged` 跳过不变重写、keyed 客户端原位调和（20 次轮询保节点与焦点、不重建子节点）、价格草稿保留、Tray `icons` 复用与 `setTrayAttr`/`setTrayText` 比较后写、`poll`/`pollLogs` 单飞 `finally` 释放、Tray 尾随补跑与 120ms appearance 合并器、400 SSE + 8 并发轮询 `CLS<0.05`（SSE 后实测 CLS=0） | 第 8 节要求的 **60 秒** idle / 单 active / 多 active / Tray 展开 / 账本打开的 CPU、内存与长任务 profile、资源回落曲线与原生壁纸帧率均**未验证** |
+| **G · 隐私、真实数据与测试隔离** | **Web 与测试数据隔离通过** | 正文采集默认关闭、未绑定客户端正文勾选框禁用且未勾选、绑定与正文授权分离、失败保留草稿、禁用时不伪造最新状态、静态脚本无网络外呼、浏览器截图全为合成数据无真实密钥/正文；E2E 经 `THINKING_DESKTOP_CONNECTORS=off` 隔离并在结束恢复真实配置 | 原生文件面板/系统权限宿主侧链路（M-04 等）**未验证**；`SHIP-A11Y-005` 离线背景可聚焦属焦点管理问题已计入 B 组 |
+
+### 11.4 延期记录（按第 10 节规则 3 记录，不删除验收项）
+
+**回退与兜底总原则**：本轮（TD-UI9）**未修改任何产品运行代码**，合并本任务分支本身不改变线上 UI 行为，无 UI 功能回退风险。下表「后续修复工作包的回退策略」指下一轮获准修改对应 `web/**` 或 `win/**` 源码时的安全做法。
+
+#### 表 A：已确认的 12 项开放 Findings 延期表
+
+| ID / 级别 | 影响 | 当前缓解方式 | 后续修复工作包与回退策略 | 负责人角色（不指定虚构个人） |
+|---|---|---|---|---|
+| `SHIP-A11Y-001`（P1） | 屏幕阅读器把周期/来源筛选当 tablist 却读不到 tab 角色或选中态，语义混乱 | 视觉上 `.on` 高亮清晰，按钮本身可 Tab/Enter 点击 | 工作包：Console 筛选分段语义修正（`web/console.html`、`web/console/main.js`）。回退：纯 ARIA/属性改动可单文件 revert | Console 前端负责人 + 无障碍负责人 |
+| `SHIP-A11Y-002`（P1） | 指南/账本模态 Tab 逸出到背景、无初始焦点、关闭焦点落 `BODY`，键盘与读屏用户迷失位置 | 键盘仍可按 `Escape` 关闭弹窗，页面可通过 Shift+Tab/Skip link 找回 | 工作包：迁移原生 `<dialog>` 或补焦点圈定/inert/回焦（`web/console.html`、`web/console/main.js`）。回退：原生迁移若遇壳体样式兼容问题可单提交 revert 回自绘实现 | Console 前端负责人 |
+| `SHIP-A11Y-003`（P1） | Console 调色盘色相滑块读屏无名、预设色块键盘不可达、非 HEX 聚焦处 Escape 关不掉 | 聚焦 `#palHex` 后 `Escape` 可关闭并回焦触发器，HEX 输入可键盘完成换色 | 工作包：Console 调色盘键盘与命名收口（`web/console.html`、`web/console/clients.js`）。回退：独立交互修复可单提交 revert | Console 前端负责人 |
+| `SHIP-A11Y-007`（P1） | 浅色主题实时日志白字白底完全不可读（1.00:1），计量/估算标签与多处青色强调文字难读（1.19–1.67:1） | 深色主题完全正常（858/858 达标）；Config 浅色正常（159/159 达标）；切换深色主题可立即正常使用 | 工作包：Console 浅色前景色 Token 化（`web/console.html` 的 `#log`、`.u-tag`、`#usageOpenModal`、`.p-share`、指南样式改用 `--td-text-*` / `--td-status-*`）。回退：纯 CSS 色值改动，revert 即恢复原状 | 设计系统负责人 + Console 前端负责人 |
+| `SHIP-A11Y-004`（P2） | 目录浏览器无 dialog 语义/Escape、目录项不可键盘选择、打开弹 `window.prompt` | 原生 prompt 可键盘输入路径，底部按钮可 Tab 到达 | 工作包：目录浏览器组件化去 prompt（`web/console/clients.js`、`web/console.html`）。回退：保留旧路径输入入口可单提交 revert | Console 前端负责人 |
+| `SHIP-A11Y-005`（P2） | 全屏离线层显示时键盘仍能聚焦背后控件，视觉焦点被遮挡 | 离线恢复自动进行，恢复后背景操作立即可用 | 工作包：离线状态焦点隔离（`main` `inert` 切换或改内联横幅）。回退：单行属性切换可 revert | Console 前端负责人 |
+| `SHIP-A11Y-006`（P2） | 壁纸开关失败/重启结果写入 `#restartMsg` 时读屏不主动播报 | 文本可见，`#svc` 与 Config `#notice` 已有 live 语义 | 工作包：给 `#restartMsg` 加 `role="status" aria-live="polite"`（错误场景评估 `role="alert"`）。回退：属性级改动可 revert | Console 前端负责人 |
+| `SHIP-PLAT-001`（P2） | Windows UA 下显示 macOS AX 授权按钮并跳转 `x-apple.systempreferences` 深链（Windows 无效链接） | 不影响其他功能；WebView2 默认大概率拒绝未知 scheme，但不应暴露死入口 | 工作包：AX 区块按平台/宿主能力门控渲染（`web/console/main.js`）并由 Windows 壳体拦截非 http(s)/loopback scheme。回退：条件渲染改动可 revert | 跨平台壳体负责人 |
+| `SHIP-A11Y-008`（P2） | Tray 展开后不能用方向键漫游或 Escape 收起 | `Tab`、`Enter`、`Space` 与点击均可完成选择与收起，主流程键盘可用 | 工作包：Tray 容器 keydown 漫游与 Escape 收起（`web/tray/main.js`、`web/tray/icons.js`）。回退：新增 keydown 分支可单文件 revert | Tray 前端负责人 |
+| `SHIP-A11Y-009`（P3） | 单一思考态下常驻综合入口 `title`/`aria-label` 只有「当前形态」，reduced-motion 下思考文字线索弱 | 展开态各厂商按钮 `aria-label` 均含「思考中」；亮度与光晕提供非动效提示 | 工作包：`icons.js` 在 `solo.thinking` 时把「思考中」加入 `composite.title`（`aria-label` 自动带出）。回退：文案拼接改动可 revert | Tray 前端负责人 |
+| `SHIP-A11Y-010`（P2） | Config 调色盘保存颜色后焦点掉到 `BODY`、触发色板与绑定按钮短暂残留 disabled（至下次轮询） | 取消（Escape）回焦完全正常；主流程仍可从页首 Tab 到达，5s 轮询后按钮恢复可用 | 工作包：调整 `save()`/`closePalette()` 顺序（先关弹窗再 `load()` 重绘或关闭后按 source 查新按钮聚焦，并在 `finally` 兜底恢复按钮 disabled）。回退：逻辑顺序改动可单文件 revert | Config 前端负责人 |
+| `SHIP-LAYOUT-001`（P2） | Config 行内「绑定」两字竖排折成两行，开关高度从 40px 撑到 50px | 读屏 `aria-label` 完整，点击区域更大不影响功能 | 工作包：调整 `.agent .ops .td-switch` 宽度/min-width 与 `white-space: nowrap`（`web/config.html`、`web/ui/terafin.css`），补窄屏回退。回退：纯 CSS 尺寸改动可 revert | Config 前端 / 视觉负责人 |
+
+#### 表 B：未验证平台、原生壳体与读屏延期验收项
+
+| 范围 | 影响 | 当前缓解方式 | 后续工作包与回退策略 | 负责人角色 |
+|---|---|---|---|---|
+| Windows 真机 E 组 `W-01`～`W-09`（含源码未闭合 `UI-010`/`UI-011`） | 可能遮挡其他应用（`TrayForm TopMost=true`）、缺少环带悬停交互、DPI/多屏/WorkerW 层级问题未暴露 | 源码已有 `ConsoleForm` 与端点监控；文档与 README 明确 Windows 未真机验证，不以 Web 截图替代 | 工作包：Windows 壳体桌面可见性门控、环带输入桥 + Windows 真机全矩阵（含 100/125/150/200% DPI、多屏负坐标、Win+D、全屏应用）。回退：壳体特性可用配置开关灰度启用，异常时回退上一安装包 | Windows 壳体维护者（需 Windows 真机环境） |
+| macOS 原生壳体 D 组 `M-01`～`M-09` 原生自动化与真机走查 | 融合标题栏/Vibrancy 改动后的点击穿透、多屏、WebContent 回收与系统面板行为未经本轮真机逐项验证 | 既有 `release:check` 内 E2E 覆盖了服务与壁纸重启场景并通过必过步骤；本轮未改 `macos/` 代码 | 工作包：在允许构建/测试 `macos/**` 的独立任务中编译并执行原生壳体回归与多屏插拔测试。回退：未改壳体源码无回退需求；后续壳体修改按 PR 单提交 revert | macOS 壳体维护者 |
+| VoiceOver（macOS WKWebView/Safari 实际宿主） | AX 属性虽部分验证，但真实朗读顺序、重复播报与 `role=tablist` 误报体验未知 | 已修复/确认日志不播报、主要状态 `role=status`；P1 语义问题已列入阻断声明 | 工作包：在原生 WKWebView 宿主上用 VoiceOver 跑 `acceptance.md` §4 屏幕阅读器清单，修复验证后更新本节状态。回退：测试与标注更新无产品回退 | macOS 无障碍测试负责人 / QA 负责人 |
+| Narrator（Windows WebView2 实际宿主） | Windows 读屏下的按钮名称、pressed 状态与播报完全未经实测 | 标记为**未验证**，不合并入「读屏通过」 | 工作包：Windows 真机 WebView2 + Narrator 执行 §4 清单并记录证据。回退：无产品代码改动 | Windows 无障碍测试负责人 / QA 负责人 |
+| 系统级高对比度（Windows 高对比度、macOS 增加对比度）与 Wallpaper reduced-motion | Chrome 媒体仿真不能覆盖系统色对色板/透明 Tray 的覆盖效果；壁纸粒子动画低运动表现未真机确认 | Chrome `forced-colors` 仿真下按钮文字/底色可区分；Web 三端 `prefers-reduced-motion` 已达标 | 工作包：双平台系统设置实测 + Wallpaper 减少动态视觉验证。回退：无产品代码改动 | 平台 QA 负责人 + 设计负责人 |
+| F 组 60 秒长时性能与内存 profile | 无法排除长时间运行后的内存爬升或慢速重排（已有 DOM 稳定性通过证据不能替代） | DOM 稳定性、轮询单飞、CLS 与无冗余 DOM 写入已有单测/浏览器证据 | 工作包：固定电源与数据条件下采集 60s×多场景 Performance/Memory profile 并记录基线对比。回退：无产品代码改动 | 性能负责人 |
+
+### 11.5 发布门禁最终声明（对照第 10 节）
+
+1. **规则 1（`npm test` 与 diff 核对）**：满足。`npm test` 204/204 通过，`npm test && npm run release:check` 已在本轮提交前实跑且退出码为 0，改动经 `git diff --check` 与路径白名单核对。
+2. **规则 2（A/B/C/F/G 全通过，壳体对应 D/E 通过）**：**未完全满足**。A/B/C/F 组均存在未闭合项，其中 B、C 组各有 P1 延期项；D 组本轮未验证，E 组（Windows 真机）全部未验证。
+3. **规则 3（P0/P1 不进入「已完成的跨平台 UI」声明）**：严格执行。当前确认的 P1 开放项为 **`SHIP-A11Y-001`、`SHIP-A11Y-002`、`SHIP-A11Y-003`、`SHIP-A11Y-007`**（另源码级未验证的 `UI-010`、`UI-011` 也未闭合）。上述 P1 已在 11.4 完整记录影响、缓解、回退与负责人角色。
+4. **规则 4（证据可追溯、不混用旧证据）**：满足。全部本轮截图与 JSON 位于 `evidence/261221-d70b824/` 并关联基线 `d70b824` 与环境记录；初版基线 `f8f2a8d` 的审计内容明确标为历史快照。
+5. **规则 5（Windows 真机、VoiceOver、Narrator、减少动态与高对比度分别记录）**：满足「分别记录」要求——Web 减少动态仿真已验证达标，原生 Wallpaper/系统减少动态联动未验证；Windows 真机、VoiceOver、Narrator、Windows 系统高对比度与 macOS 增加对比度均明确记录为**未验证**。
+6. **规则 6（文档、矩阵与入口同步）**：已同步。`.impeccable.md`、`README.md` 追踪表、`tokens.md`（已有）与本节一致；`/config` 保留为独立中文聚焦配置/兼容视图的现状已记录，未声称已合并为单一入口。
+
+> **最终判定**：
+> - **允许合并的范围结论**：本任务作为「发布前走查脚本、离线契约回归测试、证据归档与设计契约回写」工作包，满足派工验收命令 `npm test && npm run release:check` 通过的要求，可以提交合并。
+> - **不允许宣告的产品结论**：**不得对外宣称 Thinking Desktop `261221` 已完成「跨平台全量 UI 与无障碍验收」或「可无障碍发布」**。对外发布若要引用无障碍或跨平台结论，必须先修复并复验 4 项 P1（`SHIP-A11Y-001`、`SHIP-A11Y-002`、`SHIP-A11Y-003`、`SHIP-A11Y-007`），并在 Windows 真机、VoiceOver、Narrator 与系统高对比度上补齐实测证据；若产品负责人决定在 P1 未清零或未验证平台情况下发布，必须将其记录为**带已知无障碍/平台风险的受限发布决策**，而非引用本报告作为「全量验收通过」证明。
