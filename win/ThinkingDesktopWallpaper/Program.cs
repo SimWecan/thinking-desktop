@@ -27,9 +27,9 @@ internal static class Program
         using var endpoints = new EndpointMonitor();
         if (consoleOnly)
         {
-            using var console = new ConsoleForm(endpoints);
+            using var consoleApp = new ConsoleForm(endpoints);
             endpoints.Start();
-            Application.Run(console);
+            Application.Run(consoleApp);
             return;
         }
 
@@ -305,9 +305,9 @@ static class Win32
     [DllImport("user32.dll")]
     static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll", SetLastError = true)]
-    static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
+    static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
     [DllImport("user32.dll", SetLastError = true)]
-    static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string? className, string? windowTitle);
+    static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string className, string windowTitle);
     [DllImport("user32.dll")]
     static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
     [DllImport("user32.dll")]
