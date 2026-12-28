@@ -10,9 +10,19 @@ let expanded = new URLSearchParams(location.search).has("expanded");   // ?expan
 let view = "all", agents = [];
 
 async function select(agent) {
+  const previous = view;
   view = agent;
-  await fetch("/view", { method: "POST", body: JSON.stringify({ agent }) });
-  build();
+  composite.setAttribute("aria-busy", "true");
+  try {
+    const response = await fetch("/view", { method: "POST", body: JSON.stringify({ agent }) });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+  } catch (error) {
+    view = previous;
+    fetch("/debug", { method: "POST", body: JSON.stringify({ client: "tray", pageError: "view: " + error.message }) }).catch(() => {});
+  } finally {
+    composite.removeAttribute("aria-busy");
+    build();
+  }
 }
 
 let reportTimer = 0;
@@ -68,7 +78,12 @@ async function shot() {
       } catch { cloneImgs[i].remove(); }
     }
 
-    const css = Array.from(document.querySelectorAll("style")).map((n) => n.textContent).join("\n");
+    // 外链 Token / 组件样式也必须进入自检 SVG；@import 递归展开，避免 SVG 外链失效。
+    const readRules = (sheet) => Array.from(sheet.cssRules || [])
+      .map((rule) => rule.styleSheet ? readRules(rule.styleSheet) : rule.cssText).join("\n");
+    const css = Array.from(document.styleSheets).map((sheet) => {
+      try { return readRules(sheet); } catch { return ""; }
+    }).join("\n");
     const html = new XMLSerializer().serializeToString(clone);
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${rect.width}" height="${rect.height}">` +

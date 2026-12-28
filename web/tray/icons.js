@@ -66,13 +66,14 @@ function build() {
     const thinking = list.some((a) => a.thinking);
     let el = icons.get(key);
     if (!el) {
-      el = document.createElement("div");
+      el = document.createElement("button");
+      el.type = "button";
       el.innerHTML =
-        `<div class="fx"><i class="aura"></i><i class="ring"></i>` +
-        `<div class="orbit"><i></i><i class="b"></i></div><i class="ping"></i></div>` +
+        `<span class="fx" aria-hidden="true"><i class="aura"></i><i class="ring"></i>` +
+        `<span class="orbit"><i></i><i class="b"></i></span><i class="ping"></i></span>` +
         `<span class="logoWrap">` +
         `<img class="logo" alt="" draggable="false"><span class="mono"></span>` +
-        `<span class="tilefx"><i class="glow"></i><i class="tide"></i><i class="scan"></i><i class="sheen"></i><i class="meteor"></i><i class="meteor"></i><i class="cursor"></i></span>` +
+        `<span class="tilefx" aria-hidden="true"><i class="glow"></i><i class="tide"></i><i class="scan"></i><i class="sheen"></i><i class="meteor"></i><i class="meteor"></i><i class="cursor"></i></span>` +
         `</span>`;
       tray.appendChild(el);
       icons.set(key, el);
@@ -80,7 +81,12 @@ function build() {
     if (el.dataset.src !== primary.source) {
       el.dataset.src = primary.source;
       el.className = "icon " + motionClass(primary.anim);
-      el.onclick = async () => { await select(primary.source); expanded = false; build(); };
+      el.onclick = async () => {
+        await select(primary.source);
+        expanded = false;
+        build();
+        composite.focus({ preventScroll: true });
+      };
     }
     el.querySelector(".mono").textContent = primary.short || primary.source.slice(0, 2).toUpperCase();
     showLogo(el, el.querySelector("img.logo"), primary);
@@ -92,9 +98,13 @@ function build() {
     el.classList.toggle("offline", offline);
     el.classList.toggle("notrun", notrun);
     el.classList.toggle("hidden", !expanded);
-    el.classList.toggle("sel", list.some((a) => a.source === view));
+    const selected = list.some((a) => a.source === view);
+    el.classList.toggle("sel", selected);
     const names = list.map((a) => a.name || a.source).join(" / ");
-    el.title = names + (thinking ? " · 思考中" : offline ? " · 未接入检测通道" : notrun ? " · 未运行" : "") + (list.some((a) => a.source === view) ? " · 当前形态" : "");
+    const state = thinking ? "思考中" : offline ? "未接入检测通道" : notrun ? "未运行" : "待机";
+    el.title = `${names} · ${state}${selected ? " · 当前形态" : ""}`;
+    el.setAttribute("aria-label", `${el.title}，切换为单一形态`);
+    el.setAttribute("aria-pressed", String(selected));
   }
 
   const solo = view !== "all" ? agents.find((x) => x.source === view) : null;
@@ -106,7 +116,7 @@ function build() {
     composite.classList.add(motionClass(solo.anim));
     composite.style.setProperty("--c", solo.color);
     composite.classList.toggle("think", !!solo.thinking);
-    composite.title = `${solo.name || solo.source} · 当前形态（点击展开）`;
+    composite.title = `${solo.name || solo.source} · 当前形态`;
     const img = composite.querySelector(".solo");
     const mono = composite.querySelector(".solo-mono");
     mono.textContent = solo.short || soloIcon.slice(0, 2).toUpperCase();
@@ -116,4 +126,7 @@ function build() {
     composite.classList.toggle("think", agents.some((a) => a.enabled && a.thinking));
     composite.title = "综合形态 · 全部 agent";
   }
+  composite.setAttribute("aria-expanded", String(expanded));
+  composite.setAttribute("aria-pressed", String(view === "all"));
+  composite.setAttribute("aria-label", `${composite.title}，${expanded ? "收起客户端列表并返回综合形态" : "展开客户端列表"}`);
 }
