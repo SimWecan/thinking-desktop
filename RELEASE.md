@@ -1,4 +1,4 @@
-# Unreleased · Windows 工业级安装接入与运维增强（TD-WIN1 ～ TD-WIN10）
+# Unreleased · Windows 工业级安装接入与运维增强（TD-WIN1 ～ TD-WIN11）
 
 - **安装脚本编码、RunLevel 与免提权/免 SDK 交付**：
   - 修复 `win/install.ps1` 的 `-RunLevel LeastPrivilege` → `Limited` 与 PowerShell 5.1 中文吞引号风险；`scripts/install-online.ps1` 去 BOM 消除 `irm | iex` 首行告警，无 `winget` 时自动回退微软官方 `dotnet-install.ps1 -Architecture x64` 用户级安装并补齐 `ProgramData`/`ALLUSERSPROFILE`/`ProgramFiles`；健康检查改读 `data/runtime.json` `activePort` 并禁用代理直连 `127.0.0.1`。
@@ -8,10 +8,34 @@
 - **纯托盘模式、壁纸自启联动与跨平台探测**：
   - 合入 `--tray` 纯托盘模式与独立编译 `ThinkingDesktopTray.exe`（`win/start-tray-hidden.ps1`），避免被 `/wallpaper` 误判或 `taskkill` 误杀；`setWallpaperRunning(false)` 同步清理壁纸自启而保留 `ThinkingDesktopTray` 自启；安装脚本新增 `-Mode ledger|full`（`$env:TD_MODE=ledger`）一步装成纯托盘账本模式。
   - 修复 `server/agents.mjs` 的 `APP_SUPPORT` 跨平台路径，支持 Windows 自定义盘符（如 `E:\kimi`、`E:\KimiData`）、进程路径辅助发现与有效 `bindings.path`，同步打通 Kimi 状态与会话目录。
-- **原生 zstd、账本竞态修复、分段单价 UI 与一键自检**：
+- **原生 zstd、账本竞态修复、分段单价 UI、一键自检与发布准入收口**：
   - DeepSeek Harness 与 Codex 优先使用 Node 22.15+/24 标准库 `node:zlib` 原生 `zstdDecompressSync`（Windows 免装 `zstd.exe`，旧版 Node 回退 CLI）。
   - 修复 `POST /stats/analyze(sync:true)` 与 `store.saveStats()` 的当日账本写盘竞态，并在控制台「系统 · 集成 → Token 单价」补齐 `rateSchedule` 分段单价查看、载入编辑、新增与删除 UI。
-  - 新增 `scripts/doctor.mjs`（`npm run doctor`）一键运维自检工具并更新 `AI_SETUP.md` / `README.md` 运维指引。
+  - 新增 `scripts/doctor.mjs`（`npm run doctor`）一键运维自检工具并更新 `AI_SETUP.md` / `README.md` 运维指引；升级 `scripts/release-check.mjs` 纳入跨平台 Windows 打包确定性校验、隔离服务冒烟（`scripts/smoke-server.mjs`）与 `doctor` 运行时检查，并新增 `test/win-release-gate.test.mjs` 闭环复核全部 14 项运维报告痛点。
+
+### 14 项 Windows 运维报告痛点闭环对照
+
+| # | 原运维报告痛点 | 对应任务与代码落点 | 自动化回归覆盖 |
+|---|---|---|---|
+| 1 | `irm \| iex` 首行报 UTF-8 BOM 告警 | TD-WIN1 · `scripts/install-online.ps1` 去 BOM + CRLF | `test/windows-adaptation.test.mjs`、`test/win-release-gate.test.mjs` |
+| 2 | 缺 .NET 8 SDK 且无 `winget` 安装中止 | TD-WIN1 / TD-WIN9 · 无 `winget` 回退 `dotnet-install.ps1`，预编译包免 SDK | `test/windows-adaptation.test.mjs`、`test/win-ci-prebuilt-hosts.test.mjs` |
+| 3 | `dotnet-install.ps1` 推断架构为空失败 | TD-WIN1 · 显式传 `-Architecture x64` | `test/windows-adaptation.test.mjs`、`test/win-release-gate.test.mjs` |
+| 4 | `win/install.ps1` 在 PS 5.1 中文吞引号 | TD-WIN1 · UTF-8 带 BOM + CRLF + 规避中文紧贴双引号 | `test/windows-adaptation.test.mjs`、`windows-ci.yml`（PS 5.1/7） |
+| 5 | `New-ScheduledTaskPrincipal` 传非法 `LeastPrivilege` | TD-WIN1 · 修正为 `-RunLevel Limited` | `test/windows-adaptation.test.mjs`、`test/win-release-gate.test.mjs` |
+| 6 | 非提权 `Register-ScheduledTask` 报 `Access is denied` | TD-WIN3 · 平滑降级 `HKCU\Run` + `restartTarget()` 自退出由守护重拉 | `test/win-autostart-and-restart.test.mjs` |
+| 7 | 无 VBScript 引擎导致 `.vbs` 隐藏启动失败 | TD-WIN2 / TD-WIN4 · 纯 ASCII `.ps1` + `.NET ProcessStartInfo` 无窗启动 | `test/win-supervisor-logging.test.mjs`、`test/win-tray-mode.test.mjs` |
+| 8 | 缺 `ProgramData`/`ALLUSERSPROFILE`/`ProgramFiles` 致 `dotnet` 崩溃 | TD-WIN1 · 安装脚本自动补齐系统目录环境变量 | `test/windows-adaptation.test.mjs`、`test/win-release-gate.test.mjs` |
+| 9 | `Program.cs` 编译报 `CS0136` 局部变量同名冲突 | TD-WIN4 · 重命名内层 `consoleApp` 并由 CI 双宿主编校验 | `test/win-release-gate.test.mjs`、`windows-ci.yml` |
+| 10 | Kimi 探测失效（macOS 硬编码路径、自定义盘符） | TD-WIN6 · `resolveAppSupportDir`（`APPDATA`）+ 自定义盘符/进程路径/`bindings.path` | `test/agents.test.mjs`、`test/multi-client-adapters.test.mjs` |
+| 11 | 当日账本写盘竞态被冲空、缺 `rateSchedule` UI | TD-WIN7 · `store.mergeUsage()` 非破坏性回填 + 控制台分段单价管理 UI | `test/pricing.test.mjs`、`test/usage-analyzer.test.mjs` |
+| 12 | 关壁纸仍自启 / 缺纯托盘模式与进程名隔离 | TD-WIN4 / TD-WIN5 · `--tray` + `ThinkingDesktopTray.exe` + 自启联动 + `-Mode ledger` | `test/win-tray-mode.test.mjs`、`test/win-wallpaper-toggle-and-ledger.test.mjs` |
+| 13 | 本机 `127.0.0.1` 健康检查受系统代理干扰超时 | TD-WIN1 / TD-WIN10 · 读 `runtime.json` 并禁代理直连（`WebProxy` / `agent: false`） | `test/windows-adaptation.test.mjs`、`test/doctor.test.mjs` |
+| 14 | 服务静默退出无日志/无守护自愈/缺 `zstd.exe` | TD-WIN2 / TD-WIN8 / TD-WIN10 · 互斥守护 + 10MB 轮转落盘 + 原生 `zstdDecompressSync` + `npm run doctor` | `test/win-supervisor-logging.test.mjs`、`test/zstd-connector.test.mjs`、`test/doctor.test.mjs` |
+
+### 跨平台验证边界说明
+
+- **本机 macOS 发布门禁实跑验证**：全量 `npm test`（含 14 项痛点闭环与契约回归）、`scripts/build-win.mjs` 确定性跨平台 Windows 打包与 SHA-256 自洽校验、`scripts/build-win.sh --prebuilt-dir` 双宿主打包契约、`scripts/smoke-server.mjs` 隔离服务冒烟、`scripts/doctor.mjs` 运维自检，以及 macOS LaunchAgent 端到端场景测试（`scripts/e2e-test.mjs`）。
+- **真实 Windows 环境验证边界**：本机无 Windows 物理机，`.NET 8` 真实原生双宿主编译（`ThinkingDesktopWallpaper.exe` + `ThinkingDesktopTray.exe`）、Windows PowerShell 5.1 / PowerShell 7 真引擎语法解析及真机 `win.zip` 冒烟由 `.github/workflows/windows-ci.yml` 在 `windows-latest` Runner 上执行；正式打 `v*` 标签发版前须确认对应提交的 `windows-ci` 工作流全绿。
 
 # v261228 · 2026-12-28（双平台 UI 全面重构收口、分段调价与账单同步）
 
@@ -248,19 +272,25 @@ npm run release:check
 `release:check` 会依次跑（任一失败即中止发版，退出码非 0）：
 
 1. **单元测试** — `npm test`（`node --test`）：connector 增量消费、事件映射、
-   活动度解析、DSH 会话、Kimi wire、UI 逻辑（winddownCalm）、配置兼容。
-2. **端到端场景测试** — `scripts/e2e-test.mjs`：单 agent / 多 agent 并行 /
-   综合↔单独形态切换（光环缓动落位）/ 动态静默（calm 曲线 → idle + rAF 退出）/
-   活动回归。与真实数据三层隔离（连接器停用 + 统计不载入 + 备份还原），
-   结束后自动恢复服务与壁纸。
-3. **工作区检查** — 列出未提交改动（提醒，不阻断）。
+   活动度解析、DSH 原生 zstd、Kimi wire、UI 逻辑、Windows 运维闭环与打包契约。
+2. **跨平台 Windows 打包与校验一致性** — 在临时目录双次构建 Windows 源码包，验证
+   `Thinking-Desktop-<ver>-win.zip` / `Thinking-Desktop-win.zip` 字节级一致、`.sha256` 自洽、
+   必需运维文件齐全且私有配置与 `bin/obj` 彻底排除（不污染 `dist/`）。
+3. **隔离服务冒烟测试** — `scripts/smoke-server.mjs`：对当前工作区代码以随机回环端口与
+   `THINKING_DESKTOP_CONNECTORS=off` 启动服务，验证 `/health`、`/console`、`/stats/pricing`。
+4. **运维自检 CLI 校验** — `scripts/doctor.mjs --no-probe --json`：校验 Node ≥ 22.5、
+   `node:sqlite`、原生 `zstd` 能力与报告结构。
+5. **端到端场景测试** — `scripts/e2e-test.mjs`（macOS 主仓库且已注册 LaunchAgent 时执行；
+   Windows/CI、隔离 worktree/临时合并验证目录或传 `--skip-e2e` 时显式跳过，可用 `--with-e2e` 强制启用）：
+   单 agent / 多 agent 并行 / 综合↔单独形态切换 / 动态静默 / 活动回归，三层隔离并在结束后自动恢复服务与壁纸。
+6. **工作区检查** — 列出未提交改动（提醒，不阻断）。
 
 ## 人工过一遍（自动化覆盖不到的部分）
 
 - [ ] 配置窗口（`/config`）走查：壁纸预览、各 agent 通道路径、调色盘改色、绑定开关
 - [ ] 托盘走查：综合/单独形态切换、思考中动效、图层拆分（logo 静止 + 内容层动效）
 - [ ] 壁纸实机流畅度：思考时帧率（遥测 `adaptCap`/`paints`）、动态静默过渡观感
-- [ ] Windows 宿主改动了的话：在 Windows 上过一遍安装与自启（本机无 Windows，属跨平台风险项）
+- [ ] Windows 真机 / GitHub Actions `windows-ci`：确认 `windows-latest` 双宿主编译、PS 5.1/7 双引擎解析与 `win.zip` 冒烟全绿
 
 ## 发版动作
 
