@@ -39,6 +39,11 @@ export async function startWithPortGuard(start, { root, preferredPort = DEFAULT_
   };
   try {
     publishRuntime(root, runtime);
+    if (fallbackReason) {
+      console.warn(
+        `[port-guard] 首选端口 ${preferredPort} 不可用（reason=${fallbackReason}），已回退至 127.0.0.1:${runtime.activePort}`,
+      );
+    }
     app.onReady?.(runtime);
   } catch (err) {
     server.close();
@@ -142,6 +147,9 @@ export function monitorPort({
       };
       // 文件替换是切换点。在此之前的失败只撤销候选监听，保留旧端口供下一轮重试。
       publishRuntime(root, updated);
+      console.warn(
+        `[port-guard] 端口迁移 ${previousPort} -> ${activePort}（reason=${updated.fallbackReason}，preferred=${updated.preferredPort}，epoch=${updated.epoch}）`,
+      );
       runtime = updated;
       current = candidate;
       failures = 0;
