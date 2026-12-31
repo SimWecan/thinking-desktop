@@ -288,3 +288,7 @@ npm run release:check
 
 - e2e 新增 P0 基础设施回归（/version、/logs、/console）与 waitWall 轮询助手，P4 静默观测起点确定性重置
 - 单元 48/48，e2e 22/22，release:check 全绿
+
+## 后续许可变更（2026-12-31）
+
+当前源码采用 [MITNC-1.0](./LICENSE)。HALOFLUX 仍采用单独的 [PolyForm Noncommercial 1.0.0](./web/haloflux/LICENSE)。此变更不更新既有安装包。

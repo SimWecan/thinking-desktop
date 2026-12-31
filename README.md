@@ -275,5 +275,8 @@ macos/install.sh
 
 ## 许可
 
-- 本项目代码：MIT（见 LICENSE）
-- `web/haloflux/`：思考形态使用的 **HALOFLUX by Ryder191 (RYDER CODE / Ms MAIKEBAIs CAT)**，[PolyForm Noncommercial License 1.0.0](https://github.com/Ryder191/haloflux)（仅限个人非商业用途，严禁商业使用）。仅追加 `td-bridge` 桥接脚本（事件驱动/去面板/静音/待机暂停），其余原样；画面右下角保留署名。分享本项目视频/截图时须注明 `HALOFLUX by Ryder191 - https://github.com/Ryder191/haloflux`。详见 `web/haloflux/NOTICE.md` 与 LICENSE。
+本仓库的自有代码采用 [MIT + NO CLAUDE License（MITNC-1.0）](./LICENSE)，标识为 `LicenseRef-MITNC-1.0`。这是源码可用许可。第 2 条列出的排除方（包括 Anthropic 及其关联方）不获得授权。其他用户可按协议使用、修改、分发和商用，复制或分发时须保留版权、许可声明和排除条款。
+
+第三方组件单独授权。分发含下列组件的版本时，请同时查看其许可。
+
+- `web/haloflux/`：思考形态使用的 **HALOFLUX by Ryder191 (RYDER CODE / Ms MAIKEBAIs CAT)**，[PolyForm Noncommercial License 1.0.0](https://github.com/Ryder191/haloflux)（仅限个人非商业用途，严禁商业使用）。仅追加 `td-bridge` 桥接脚本（事件驱动/去面板/静音/待机暂停），其余原样；画面右下角保留署名。分享本项目视频/截图时须注明 `HALOFLUX by Ryder191 - https://github.com/Ryder191/haloflux`。详见 [HALOFLUX 声明](./web/haloflux/NOTICE.md)与[组件许可](./web/haloflux/LICENSE)。

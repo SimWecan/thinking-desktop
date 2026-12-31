@@ -18,6 +18,7 @@ fi
 
 rm -f "$OUT_VER" "$OUT_FIXED" "$OUT_FIXED.sha256"
 ( COPYFILE_DISABLE=1; export COPYFILE_DISABLE; cd "$EXT_DIR" && zip -q -r "$OUT_VER" . -x '*.DS_Store' )
+( cd "$ROOT" && zip -q "$OUT_VER" LICENSE )
 cp "$OUT_VER" "$OUT_FIXED"
 ( cd "$ROOT/dist" && shasum -a 256 "$(basename "$OUT_FIXED")" > "$(basename "$OUT_FIXED").sha256" )
 ls -lh "$OUT_VER" "$OUT_FIXED" "$OUT_FIXED.sha256"

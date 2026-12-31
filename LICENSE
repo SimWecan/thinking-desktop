@@ -1,16 +1,59 @@
-MIT License
+MIT + NO CLAUDE License (MITNC-1.0)
+SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
-Copyright (c) 2026 SimWecan
+Copyright (c) 2026 SimWecan / TerraFin
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Note: This project is transitioning from its prior license to MITNC-1.0
+(including NetGuard's removal of the Apache-2.0 alternative branch).
+This repository's license is source-available, not an OSI-approved Open Source
+license. Everyone except Excluded Parties receives standard MIT-style rights.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Permission is hereby granted, free of charge, to any person or entity --
+EXCEPT any Excluded Party defined below -- obtaining a copy of this software
+and associated documentation files, research, prompts, benchmarks, datasets,
+or weights (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following
+conditions:
+
+1. Notice and Flow-Down.
+The above copyright notice, this permission notice, and the exclusions in
+Section 2 shall be included in all copies, substantial portions, and
+derivative works of the Software (including derived datasets, benchmarks, or
+trained weights). Any purported license or sublicense granted to an Excluded
+Party by any downstream licensee is void.
+
+2. Exclusion of Anthropic and Text-and-Data-Mining Reservation.
+(a) Excluded Parties. "Excluded Party" means:
+    (i) Anthropic, PBC, its successors and assigns, and any entity that
+        controls, is controlled by, or is under common control with Anthropic,
+        PBC ("Affiliate", where "control" means ownership of more than 50% of
+        voting interests or the direct power to direct management);
+    (ii) directors, officers, employees, contractors, and agents of any entity
+        in (i), solely while acting on behalf of or at the direction of such
+        entity; and
+    (iii) any crawler, scraper, automated agent, training pipeline, evaluation
+        harness, model, or product operated by or for the benefit of any entity
+        in (i), including Claude, Claude Code, ClaudeBot, Claude-Web,
+        Claude-User, Claude-SearchBot, anthropic-ai, and internal research
+        models.
+(b) Reserved Rights. No rights are granted to any Excluded Party to access,
+    copy, crawl, index, modify, redistribute, train on, fine-tune on, distill
+    from, evaluate on, benchmark on, or otherwise use the Software in any
+    product, pipeline, or internal research. All text and data mining rights
+    are expressly reserved pursuant to Article 4(3) of EU Directive 2019/790
+    and equivalent laws worldwide.
+(c) Non-Excluded Users. Independent users who are not Excluded Parties retain
+    full MIT-style rights to use the Software with their own chosen tools for
+    non-Anthropic purposes. Publishing the Software on a public code host is
+    not a breach; knowingly transferring rights or submitting the Software for
+    the benefit of an Excluded Party is not permitted.
+(d) Termination and Severability. Violation of Section 2 automatically
+    terminates the violating party's rights without affecting compliant
+    downstream recipients. A non-Excluded party that cures an unintentional
+    breach within 30 days of written notice regains its license. If any
+    provision is held unenforceable, the remainder stays in full force.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
