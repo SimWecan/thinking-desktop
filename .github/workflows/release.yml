@@ -19,17 +19,18 @@ jobs:
           node-version: 22
       - name: Unit tests
         run: npm test
-      - name: Build pkg / portable / win zip / browser tools
+      - name: Build pkg / portable / browser tools
         run: |
           bash scripts/build-pkg.sh
           bash scripts/build-macos-portable.sh
-          bash scripts/build-win.sh
           bash scripts/build-tools.sh
       - name: Stage online installers
         run: |
           cp scripts/install-online.sh dist/install-online.sh
           cp scripts/install-online.ps1 dist/install-online.ps1
           ( cd dist && shasum -a 256 install-online.sh > install-online.sh.sha256 && shasum -a 256 install-online.ps1 > install-online.ps1.sha256 )
+      # Windows 含预编译双宿主的 Thinking-Desktop-win.zip 由 windows-ci.yml 在 windows-latest 产出并上传，
+      # 避免 macOS 侧无预编译宿主的源码包反向覆盖。
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
@@ -38,9 +39,6 @@ jobs:
             dist/Thinking-Desktop-*-macos.pkg.sha256
             dist/Thinking-Desktop-macos.tar.gz
             dist/Thinking-Desktop-macos.tar.gz.sha256
-            dist/Thinking-Desktop-*-win.zip
-            dist/Thinking-Desktop-win.zip
-            dist/Thinking-Desktop-win.zip.sha256
             dist/Thinking-Desktop-Tools-Browser*.zip
             dist/Thinking-Desktop-Tools-Browser.zip.sha256
             dist/install-online.sh

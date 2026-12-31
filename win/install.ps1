@@ -173,17 +173,69 @@ try {
 }
 Write-Host ("    自启模式: " + $autostartMode)
 
+function Test-ValidPrebuiltExe {
+  param([string]$ExePath)
+  if ([string]::IsNullOrWhiteSpace($ExePath) -or -not (Test-Path $ExePath)) { return $false }
+  try {
+    $fi = Get-Item $ExePath -ErrorAction Stop
+    if ($fi.Length -lt 4096) { return $false }
+    $fs = [System.IO.File]::OpenRead($ExePath)
+    try {
+      $hdr = New-Object byte[] 2
+      if ($fs.Read($hdr, 0, 2) -ne 2) { return $false }
+      return ($hdr[0] -eq 0x4D -and $hdr[1] -eq 0x5A)
+    } finally {
+      $fs.Dispose()
+    }
+  } catch {
+    return $false
+  }
+}
+
+function Sync-PrebuiltHost {
+  param(
+    [string]$PrebuiltDir,
+    [string]$TargetDir,
+    [string]$ExcludeExeName
+  )
+  New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+  Get-ChildItem -Path $PrebuiltDir -Force | ForEach-Object {
+    if ($ExcludeExeName -and ($_.Name -ieq $ExcludeExeName)) { return }
+    $dest = Join-Path $TargetDir $_.Name
+    if ($_.PSIsContainer) {
+      Copy-Item -Path $_.FullName -Destination $dest -Recurse -Force
+    } else {
+      Copy-Item -Path $_.FullName -Destination $dest -Force
+    }
+  }
+}
+
+$forceBuild = ($env:TD_FORCE_BUILD -eq "1")
+$prebuiltDir = Join-Path $PSScriptRoot "prebuilt"
+$prebuiltWallExe = Join-Path $prebuiltDir "ThinkingDesktopWallpaper.exe"
+$prebuiltTrayExe = Join-Path $prebuiltDir "ThinkingDesktopTray.exe"
+$wallTargetDir = Join-Path $PSScriptRoot "ThinkingDesktopWallpaper\bin\Release\net8.0-windows"
+$trayTargetDir = Join-Path $PSScriptRoot "ThinkingDesktopWallpaper\bin\tray\Release\net8.0-windows"
+
 $trayCsproj = Join-Path $PSScriptRoot "ThinkingDesktopWallpaper\ThinkingDesktopTray.csproj"
-$trayExe = Join-Path $PSScriptRoot "ThinkingDesktopWallpaper\bin\tray\Release\net8.0-windows\ThinkingDesktopTray.exe"
+$trayExe = Join-Path $trayTargetDir "ThinkingDesktopTray.exe"
 $trayLauncher = Join-Path $PSScriptRoot "start-tray-hidden.ps1"
 
 if ($Mode -ne "ledger") {
-  Write-Host "2/3 编译壁纸宿主..."
-  dotnet build "$PSScriptRoot\ThinkingDesktopWallpaper\ThinkingDesktopWallpaper.csproj" -c Release
-  if ($LASTEXITCODE -ne 0) { throw "壁纸宿主编译失败 (dotnet build 退出码 $LASTEXITCODE)" }
+  if (-not $forceBuild -and (Test-ValidPrebuiltExe -ExePath $prebuiltWallExe)) {
+    Write-Host "2/3 检测到预编译壁纸宿主 (ThinkingDesktopWallpaper.exe), 跳过 dotnet build..."
+    Sync-PrebuiltHost -PrebuiltDir $prebuiltDir -TargetDir $wallTargetDir -ExcludeExeName "ThinkingDesktopTray.exe"
+  } else {
+    Write-Host "2/3 编译壁纸宿主..."
+    dotnet build "$PSScriptRoot\ThinkingDesktopWallpaper\ThinkingDesktopWallpaper.csproj" -c Release
+    if ($LASTEXITCODE -ne 0) { throw "壁纸宿主编译失败 (dotnet build 退出码 $LASTEXITCODE)" }
+  }
 }
 
-if (Test-Path $trayCsproj) {
+if (-not $forceBuild -and (Test-ValidPrebuiltExe -ExePath $prebuiltTrayExe)) {
+  Write-Host "2/3 检测到预编译纯托盘宿主 (ThinkingDesktopTray.exe), 跳过 dotnet build..."
+  Sync-PrebuiltHost -PrebuiltDir $prebuiltDir -TargetDir $trayTargetDir -ExcludeExeName "ThinkingDesktopWallpaper.exe"
+} elseif (Test-Path $trayCsproj) {
   Write-Host "2/3 编译纯托盘宿主 (ThinkingDesktopTray.exe)..."
   dotnet build "$trayCsproj" -c Release
   if ($LASTEXITCODE -ne 0) { throw "纯托盘宿主编译失败 (dotnet build 退出码 $LASTEXITCODE)" }
