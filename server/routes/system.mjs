@@ -69,7 +69,9 @@ export function register(router, ctx) {
       : setWallpaperRunning(nextEnabled, { root });
     console.log(`[wallpaper] 壁纸展示已${nextEnabled ? "开启" : "关闭（省电模式）"}（action=${ctl.action}）`);
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ ok: true, enabled: nextEnabled, action: ctl.action, platform: ctl.platform }));
+    const payload = { ok: true, enabled: nextEnabled, action: ctl.action, platform: ctl.platform };
+    if (ctl.autostart) payload.autostart = ctl.autostart;
+    res.end(JSON.stringify(payload));
   });
 
   // 控制台 WKWebView 外链兜底：由服务端通过系统默认浏览器打开白名单 URL（避免 target="_blank" 在旧版宿主中无响应）

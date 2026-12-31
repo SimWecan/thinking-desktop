@@ -1,7 +1,13 @@
 ﻿# Thinking Desktop - Windows 一键安装
 # 1) 安装数据服务登录自启 (优先 Task Scheduler, 权限受限时自动降级为 HKCU\Run + 守护脚本)
-# 2) 编译并启动壁纸+托盘宿主 (需要 .NET 8 SDK 与 WebView2 Runtime)
-# 用法: powershell -NoProfile -ExecutionPolicy Bypass -File win\install.ps1
+# 2) 按模式 (-Mode full|ledger 或 $env:TD_MODE) 编译并启动壁纸宿主 / 纯托盘账本宿主
+# 用法:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File win\install.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File win\install.ps1 -Mode ledger
+param(
+  [string]$Mode = ""
+)
+
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 中文系统默认输出 GBK; 统一 UTF-8, 避免控制台与重定向乱码
 try {
@@ -9,6 +15,19 @@ try {
   $OutputEncoding = [System.Text.Encoding]::UTF8
 } catch {}
 $root = Split-Path $PSScriptRoot -Parent   # 项目根 (install.ps1 在 win/ 下)
+
+if ([string]::IsNullOrWhiteSpace($Mode)) {
+  if (-not [string]::IsNullOrWhiteSpace($env:TD_MODE)) {
+    $Mode = $env:TD_MODE.Trim().ToLower()
+  } else {
+    $Mode = "full"
+  }
+} else {
+  $Mode = $Mode.Trim().ToLower()
+}
+if ($Mode -ne "full" -and $Mode -ne "ledger") {
+  throw ("不支持的安装模式: " + $Mode + " (仅支持 full 或 ledger)")
+}
 
 # 补齐精简终端或计划任务环境下可能缺失的系统目录变量, 避免 NuGet/dotnet 报 path1 空引用
 if ([string]::IsNullOrWhiteSpace($env:ProgramData))     { $env:ProgramData = "C:\ProgramData" }
@@ -42,7 +61,7 @@ foreach ($cand in $nodeCands) {
 if (-not $node) { throw "找不到 Node.js 22.5+ (node.exe): 请先安装 https://nodejs.org/ 后重试." }
 
 # 释放旧进程锁: 停守护进程、托盘/壁纸 exe 与旧 node 服务, 避免 dotnet build 或端口被锁死
-Write-Host "0/3 停止旧守护进程、壁纸进程与本安装的服务进程以释放文件/端口占用..."
+Write-Host ("0/3 停止旧守护进程、壁纸/托盘进程与旧服务进程以释放文件/端口占用 (mode=" + $Mode + ")...")
 $dataDir = Join-Path $root "data"
 $stopSentinel = Join-Path $dataDir "supervisor.stop"
 $pidSentinel = Join-Path $dataDir "supervisor.pid"
@@ -62,6 +81,9 @@ try {
   }
 } catch {}
 Get-Process -Name "ThinkingDesktopWallpaper" -ErrorAction SilentlyContinue | ForEach-Object {
+  try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch {}
+}
+Get-Process -Name "ThinkingDesktopTray" -ErrorAction SilentlyContinue | ForEach-Object {
   try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch {}
 }
 $supervisorMarker = (Join-Path $root "win\server-supervisor.ps1").ToLower()
@@ -87,6 +109,25 @@ try {
 Remove-Item -Path $stopSentinel -Force -ErrorAction SilentlyContinue
 Remove-Item -Path $pidSentinel -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 600
+
+# ledger 纯托盘账本模式: 同步在 config/ui.json 持久化 wallpaperEnabled=false
+if ($Mode -eq "ledger") {
+  $cfgDir = Join-Path $root "config"
+  New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null
+  $uiPath = Join-Path $cfgDir "ui.json"
+  $uiObj = @{}
+  if (Test-Path $uiPath) {
+    try {
+      $parsed = Get-Content -Path $uiPath -Raw -Encoding UTF8 | ConvertFrom-Json
+      if ($parsed) {
+        foreach ($prop in $parsed.PSObject.Properties) { $uiObj[$prop.Name] = $prop.Value }
+      }
+    } catch {}
+  }
+  $uiObj["wallpaperEnabled"] = $false
+  $uiJson = $uiObj | ConvertTo-Json -Depth 6
+  [System.IO.File]::WriteAllText($uiPath, $uiJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
+}
 
 Write-Host "1/3 注册数据服务自启 (优先计划任务, 权限受限时降级为 HKCU\Run 守护自启)..."
 $psCmd = Get-Command powershell.exe -ErrorAction SilentlyContinue
@@ -132,12 +173,47 @@ try {
 }
 Write-Host ("    自启模式: " + $autostartMode)
 
-Write-Host "2/3 编译壁纸宿主..."
-dotnet build "$PSScriptRoot\ThinkingDesktopWallpaper\ThinkingDesktopWallpaper.csproj" -c Release
-if ($LASTEXITCODE -ne 0) { throw "壁纸宿主编译失败 (dotnet build 退出码 $LASTEXITCODE)" }
+$trayCsproj = Join-Path $PSScriptRoot "ThinkingDesktopWallpaper\ThinkingDesktopTray.csproj"
+$trayExe = Join-Path $PSScriptRoot "ThinkingDesktopWallpaper\bin\tray\Release\net8.0-windows\ThinkingDesktopTray.exe"
+$trayLauncher = Join-Path $PSScriptRoot "start-tray-hidden.ps1"
+
+if ($Mode -ne "ledger") {
+  Write-Host "2/3 编译壁纸宿主..."
+  dotnet build "$PSScriptRoot\ThinkingDesktopWallpaper\ThinkingDesktopWallpaper.csproj" -c Release
+  if ($LASTEXITCODE -ne 0) { throw "壁纸宿主编译失败 (dotnet build 退出码 $LASTEXITCODE)" }
+}
+
+if (Test-Path $trayCsproj) {
+  Write-Host "2/3 编译纯托盘宿主 (ThinkingDesktopTray.exe)..."
+  dotnet build "$trayCsproj" -c Release
+  if ($LASTEXITCODE -ne 0) { throw "纯托盘宿主编译失败 (dotnet build 退出码 $LASTEXITCODE)" }
+}
+
+if (-not (Test-Path $runKeyPath)) {
+  New-Item -Path $runKeyPath -Force | Out-Null
+}
+if (Test-Path $trayLauncher) {
+  $trayRunCmd = "`"$psExe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$trayLauncher`" -Root `"$root`""
+  Set-ItemProperty -Path $runKeyPath -Name "ThinkingDesktopTray" -Value $trayRunCmd
+} elseif (Test-Path $trayExe) {
+  Set-ItemProperty -Path $runKeyPath -Name "ThinkingDesktopTray" -Value ("`"$trayExe`" --tray")
+}
+
+if ($Mode -eq "ledger") {
+  Write-Host "3/3 纯托盘账本模式 (-Mode ledger): 跳过壁纸编译与自启, 启动纯托盘宿主..."
+  try { Remove-ItemProperty -Path $runKeyPath -Name "ThinkingDesktopWallpaper" -ErrorAction SilentlyContinue } catch {}
+  if (Test-Path $trayLauncher) {
+    & powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $trayLauncher -Root $root -NoBuild
+  } elseif (Test-Path $trayExe) {
+    Start-Process $trayExe -ArgumentList "--tray" -WorkingDirectory $root
+  }
+  Write-Host "完成 (ledger 纯托盘账本模式). 双击系统托盘图标可随时打开控制台; 配置页: http://127.0.0.1:7799/config"
+  exit 0
+}
 
 Write-Host "3/3 启动壁纸与托盘..."
 $wallExe = Join-Path $PSScriptRoot "ThinkingDesktopWallpaper\bin\Release\net8.0-windows\ThinkingDesktopWallpaper.exe"
 if (-not (Test-Path $wallExe)) { throw "编译产物不存在: $wallExe" }
+Set-ItemProperty -Path $runKeyPath -Name "ThinkingDesktopWallpaper" -Value "`"$wallExe`""
 Start-Process $wallExe -WorkingDirectory $root
 Write-Host "完成. 原生控制台可通过托盘右键 [打开控制台] 或运行 ThinkingDesktopWallpaper.exe --console 打开; 配置页: http://127.0.0.1:7799/config"

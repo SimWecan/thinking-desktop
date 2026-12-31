@@ -7,10 +7,16 @@
 #
 # 用法 (PowerShell):
 #   irm <下载页>/install-online.ps1 | iex
+#   # 纯托盘账本模式 (不装壁纸):
+#   $env:TD_MODE="ledger"; irm <下载页>/install-online.ps1 | iex
 #   # 或本地:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File install-online.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File install-online.ps1 -Mode ledger
 #
-# 可选环境变量: TD_RELEASE_BASE / TD_INSTALL_DIR / TD_NO_OPEN=1 / TD_SKIP_PREREQ=1
+# 可选环境变量: TD_RELEASE_BASE / TD_INSTALL_DIR / TD_MODE=full|ledger / TD_NO_OPEN=1 / TD_SKIP_PREREQ=1
+
+param(
+  [string]$Mode = ""
+)
 
 $ErrorActionPreference = "Stop"
 try {
@@ -26,12 +32,23 @@ $SkipPrereq = ($env:TD_SKIP_PREREQ -eq "1")
 $SkipInstall = ($env:TD_SKIP_INSTALL -eq "1")
 $Force = ($env:TD_FORCE -eq "1")
 $EnableClients = ($env:TD_ENABLE_CLIENTS -eq "1") # 采集许可必须显式给出
+$InstallMode = if (-not [string]::IsNullOrWhiteSpace($Mode)) {
+  $Mode.Trim().ToLower()
+} elseif (-not [string]::IsNullOrWhiteSpace($env:TD_MODE)) {
+  $env:TD_MODE.Trim().ToLower()
+} else {
+  "full"
+}
 $Tmp = Join-Path $env:TEMP ("td-install-" + [guid]::NewGuid().ToString("N"))
 
 function Say($m)  { Write-Host $m }
 function Step($m) { Write-Host $m -ForegroundColor Cyan }
 function Warn($m) { Write-Host $m -ForegroundColor Yellow }
 function Die($m)  { Write-Host ("错误: " + $m) -ForegroundColor Red; exit 1 }
+
+if ($InstallMode -ne "full" -and $InstallMode -ne "ledger") {
+  Die ("不支持的 Mode 参数: " + $InstallMode + " (仅支持 full 或 ledger)")
+}
 
 function Ensure-WindowsEnv {
   # 补齐精简 shell / 容器 / Git Bash 环境下可能缺失的系统目录变量, 避免 NuGet/dotnet 报错
@@ -267,6 +284,7 @@ try {
     Step ("3/5 安装到 " + $InstallDir + "...")
     # 解压前先停壁纸/托盘、守护进程与旧服务进程, 彻底释放 Windows 文件占用锁
     Get-Process -Name "ThinkingDesktopWallpaper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name "ThinkingDesktopTray" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     $installDataDir = Join-Path $InstallDir "data"
     $installStopFile = Join-Path $installDataDir "supervisor.stop"
     $installPidFile = Join-Path $installDataDir "supervisor.pid"
@@ -323,12 +341,12 @@ try {
     @("logs", "data", "config") | ForEach-Object { New-Item -ItemType Directory -Path (Join-Path $InstallDir $_) -Force | Out-Null }
     if (-not (Test-Path (Join-Path $InstallDir "server\index.mjs"))) { Die "安装包结构异常: 缺少 server\index.mjs" }
 
-    # ---------- 4. 注册自启 + 编译启动壁纸 ----------
-    Step "4/5 注册登录自启并编译壁纸宿主..."
+    # ---------- 4. 注册自启 + 编译启动壁纸/纯托盘宿主 ----------
+    Step ("4/5 注册登录自启并编译宿主 (mode=" + $InstallMode + ")...")
     Ensure-WindowsEnv
     $installer = Join-Path $InstallDir "win\install.ps1"
     if (-not (Test-Path $installer)) { Die "安装包缺少 win\install.ps1" }
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $installer
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $installer -Mode $InstallMode
     if ($LASTEXITCODE -ne 0) { Die ("win\install.ps1 执行失败 (退出码 " + $LASTEXITCODE + ")") }
 
     # ---------- 5. 等服务就绪 ----------
@@ -374,7 +392,13 @@ try {
 
   # ---------- 7. 打开控制台 ----------
   if ($OpenConsole) {
-    $nativeConsole = Join-Path $InstallDir "win\ThinkingDesktopWallpaper\bin\Release\net8.0-windows\ThinkingDesktopWallpaper.exe"
+    $wallConsole = Join-Path $InstallDir "win\ThinkingDesktopWallpaper\bin\Release\net8.0-windows\ThinkingDesktopWallpaper.exe"
+    $trayConsole = Join-Path $InstallDir "win\ThinkingDesktopWallpaper\bin\tray\Release\net8.0-windows\ThinkingDesktopTray.exe"
+    $nativeConsole = if ($InstallMode -eq "ledger") {
+      if (Test-Path $trayConsole) { $trayConsole } else { $wallConsole }
+    } else {
+      if (Test-Path $wallConsole) { $wallConsole } else { $trayConsole }
+    }
     if (Test-Path $nativeConsole) {
       Start-Process $nativeConsole -ArgumentList "--console" -WorkingDirectory $InstallDir | Out-Null
     } else {
@@ -384,6 +408,7 @@ try {
 
   Write-Host ""
   Write-Host "Thinking Desktop 已安装并启动." -ForegroundColor White
+  Write-Host ("  模式       " + $InstallMode)
   Write-Host ("  安装目录   " + $InstallDir)
   Write-Host ("  服务       " + $script:Service)
   Write-Host ("  控制台     " + $script:Service + "/console")
