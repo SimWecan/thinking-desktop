@@ -703,17 +703,32 @@ function discoverGeminiChatStores(targetPath) {
   return files;
 }
 
+/**
+ * 统一 zstd 解压入口：优先使用 Node 22.15+/24 标准库 node:zlib 原生 zstdDecompressSync，
+ * 仅在旧版 Node（或显式关闭原生模式）时回退外部 zstd CLI，实现 Windows 免装 zstd.exe。
+ */
+export function decompressZstdFile(filePath, zstdBin = "zstd", { zlibMod = zlib, useNative = true } = {}) {
+  if (useNative && typeof zlibMod?.zstdDecompressSync === "function") {
+    if (statSync(filePath).size > MAX_JSONL_BYTES) {
+      throw new Error("zstd file exceeds size limit");
+    }
+    return zlibMod.zstdDecompressSync(readFileSync(filePath), { maxOutputLength: MAX_ZSTD_OUT_BYTES });
+  }
+  const cli = (zstdBin && zstdBin !== "node:zlib") ? zstdBin : "zstd";
+  return execFileSync(cli, ["-q", "-d", "-c", "--", filePath], {
+    maxBuffer: MAX_ZSTD_OUT_BYTES,
+    timeout: 15_000,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
 // ==================== 2. DeepSeek Harness ====================
-export function parseDshFile(filePath, range, zstdBin = "zstd") {
+export function parseDshFile(filePath, range, zstdBin = "zstd", opts = {}) {
   const b = emptyBucket();
   let raw = "";
   try {
-    if (filePath.endsWith(".zstd")) {
-      raw = execFileSync(zstdBin, ["-q", "-d", "-c", filePath], {
-        maxBuffer: MAX_ZSTD_OUT_BYTES,
-        encoding: "utf8",
-        timeout: 15_000,
-      });
+    if (/\.zstd?$/i.test(filePath)) {
+      raw = decompressZstdFile(filePath, zstdBin, opts).toString("utf8");
     } else {
       if (statSync(filePath).size > MAX_JSONL_BYTES) return b;
       raw = readFileSync(filePath, "utf8");
@@ -905,11 +920,7 @@ function codexModel(previous, next) {
 function* codexLines(filePath, size, zstdBin) {
   if (/\.zstd?$/.test(filePath)) {
     if (size > MAX_JSONL_BYTES) return;
-    const raw = typeof zlib.zstdDecompressSync === "function"
-      ? zlib.zstdDecompressSync(readFileSync(filePath), { maxOutputLength: MAX_ZSTD_OUT_BYTES })
-      : execFileSync(zstdBin, ["-q", "-d", "-c", "--", filePath], {
-          maxBuffer: MAX_ZSTD_OUT_BYTES, timeout: 15_000, stdio: ["ignore", "pipe", "ignore"],
-        });
+    const raw = decompressZstdFile(filePath, zstdBin);
     let start = 0;
     while (start < raw.length) {
       const end = raw.indexOf(10, start);
