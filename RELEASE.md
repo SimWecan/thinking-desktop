@@ -1,3 +1,18 @@
+# Unreleased · Windows 工业级安装接入与运维增强（TD-WIN1 ～ TD-WIN10）
+
+- **安装脚本编码、RunLevel 与免提权/免 SDK 交付**：
+  - 修复 `win/install.ps1` 的 `-RunLevel LeastPrivilege` → `Limited` 与 PowerShell 5.1 中文吞引号风险；`scripts/install-online.ps1` 去 BOM 消除 `irm | iex` 首行告警，无 `winget` 时自动回退微软官方 `dotnet-install.ps1 -Architecture x64` 用户级安装并补齐 `ProgramData`/`ALLUSERSPROFILE`/`ProgramFiles`；健康检查改读 `data/runtime.json` `activePort` 并禁用代理直连 `127.0.0.1`。
+  - 新增纯 ASCII 崩溃自愈守护脚本 `win/server-supervisor.ps1`（`Local\ThinkingDesktopServerSupervisor` 互斥体、`.NET ProcessStartInfo` 直持真实子进程 PID、彻底摒弃 `cmd /c` 与 `.vbs`、支持 `data/supervisor.stop` 优雅停机）与 `win/server-main.mjs`（10MB 日志轮转与未捕获异常落盘）。
+  - 计划任务注册返回 `Access is denied` 时自动平滑降级为 `HKCU\Run` 指向守护脚本；无计划任务时 `restartTarget()` 支持优雅自退出交由守护拉起；覆盖升级前可靠清理守护/壁纸/纯托盘与旧服务进程锁。
+  - Windows CI（`.github/workflows/windows-ci.yml` + `scripts/build-win.sh`）预编译 `ThinkingDesktopWallpaper.exe` 与 `ThinkingDesktopTray.exe` 随包入库 `win/prebuilt/`（保留完整 C# 源码审计），安装器命中有效预编译双宿主时免 `.NET 8 SDK` 跳过编译。
+- **纯托盘模式、壁纸自启联动与跨平台探测**：
+  - 合入 `--tray` 纯托盘模式与独立编译 `ThinkingDesktopTray.exe`（`win/start-tray-hidden.ps1`），避免被 `/wallpaper` 误判或 `taskkill` 误杀；`setWallpaperRunning(false)` 同步清理壁纸自启而保留 `ThinkingDesktopTray` 自启；安装脚本新增 `-Mode ledger|full`（`$env:TD_MODE=ledger`）一步装成纯托盘账本模式。
+  - 修复 `server/agents.mjs` 的 `APP_SUPPORT` 跨平台路径，支持 Windows 自定义盘符（如 `E:\kimi`、`E:\KimiData`）、进程路径辅助发现与有效 `bindings.path`，同步打通 Kimi 状态与会话目录。
+- **原生 zstd、账本竞态修复、分段单价 UI 与一键自检**：
+  - DeepSeek Harness 与 Codex 优先使用 Node 22.15+/24 标准库 `node:zlib` 原生 `zstdDecompressSync`（Windows 免装 `zstd.exe`，旧版 Node 回退 CLI）。
+  - 修复 `POST /stats/analyze(sync:true)` 与 `store.saveStats()` 的当日账本写盘竞态，并在控制台「系统 · 集成 → Token 单价」补齐 `rateSchedule` 分段单价查看、载入编辑、新增与删除 UI。
+  - 新增 `scripts/doctor.mjs`（`npm run doctor`）一键运维自检工具并更新 `AI_SETUP.md` / `README.md` 运维指引。
+
 # v261228 · 2026-12-28（双平台 UI 全面重构收口、分段调价与账单同步）
 
 - **双平台界面与原生壳体重构（TD-UI1 ～ TD-UI9）**：

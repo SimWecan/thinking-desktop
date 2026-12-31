@@ -11,6 +11,7 @@
     "start": "node server/index.mjs",
     "mcp": "node tools/thinking-desktop-tools/mcp-server.mjs",
     "test": "node --test test/*.test.mjs",
+    "doctor": "node scripts/doctor.mjs",
     "links": "node scripts/links.mjs",
     "simulate": "node scripts/simulate.mjs",
     "simulate:transition": "node scripts/simulate-transition.mjs",

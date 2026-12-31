@@ -21,10 +21,17 @@
   > 若已安装旧版需要强制覆盖升级（保留现有配置与历史）：
   > `curl -fsSL https://software.terrafin.top/downloads/install-online.sh | bash -s -- --force`
 
-- **Windows（PowerShell，安装到 `%LOCALAPPDATA%\Thinking Desktop`）**：
+- **Windows（PowerShell，用户级免管理员安装到 `%LOCALAPPDATA%\Thinking Desktop`）**：
   ```powershell
+  # 完整版（壁纸 + 纯托盘 + 后台服务守护）：
   irm https://software.terrafin.top/downloads/install-online.ps1 | iex
+
+  # 纯托盘账本模式（不编/不启桌面壁纸，仅保留后台服务 + 系统托盘 ThinkingDesktopTray.exe）：
+  $env:TD_MODE="ledger"; irm https://software.terrafin.top/downloads/install-online.ps1 | iex
   ```
+  > - **免提权与免 SDK**：若系统禁止非管理员注册计划任务（`Access is denied`），`win\install.ps1` 会自动平滑降级为 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 指向纯 ASCII 守护脚本 `win\server-supervisor.ps1`（支持崩溃退避自愈与 `data\supervisor.stop` 优雅停机）；若安装包内含 CI 预编译双宿主（`win\prebuilt\ThinkingDesktopWallpaper.exe` / `ThinkingDesktopTray.exe`），安装器自动免装 `.NET 8 SDK` 并跳过编译；源码包且缺少 `winget` 时自动回退微软官方 `dotnet-install.ps1 -Architecture x64`。
+  > - **免装 `zstd.exe`**：Node 22.15+/24 直接使用内置 `node:zlib` 原生 `zstdDecompressSync` 解码 DeepSeek Harness 会话。
+  > - **本地脚本参数**：本地执行可传 `-Mode full|ledger`，例如 `powershell -NoProfile -ExecutionPolicy Bypass -File win\install.ps1 -Mode ledger`。
 
 ### 发现本机端口
 
@@ -65,19 +72,40 @@ td_base() {
 TD_BASE=$(td_base) && curl --noproxy '*' -fsS "$TD_BASE/version"
 ```
 
-**Windows（PowerShell）**
+**Windows（PowerShell，显式禁用系统代理直连 `127.0.0.1`，兼容 PowerShell 5.1 与 7）**
 
 ```powershell
 $TdRoot = Join-Path $env:LOCALAPPDATA 'Thinking Desktop'
+function Invoke-TdLocal {
+    param([string]$Uri, [string]$Method = 'GET', [string]$Body = $null, [string]$Token = '')
+    $req = [System.Net.HttpWebRequest]::Create($Uri)
+    $req.Method = $Method
+    $req.Timeout = 3000
+    $req.AllowAutoRedirect = $false
+    # 显式使用空 WebProxy 绕过系统/Clash/环境变量代理直连 127.0.0.1（PS 5.1 无 -NoProxy）
+    $req.Proxy = New-Object System.Net.WebProxy
+    if ($Token) { $req.Headers.Add('x-td-token', $Token) }
+    if ($null -ne $Body) {
+        $req.ContentType = 'application/json'
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
+        $req.ContentLength = $bytes.Length
+        $s = $req.GetRequestStream(); try { $s.Write($bytes, 0, $bytes.Length) } finally { $s.Dispose() }
+    }
+    $resp = $req.GetResponse()
+    try {
+        $rd = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        try { return $rd.ReadToEnd() } finally { $rd.Dispose() }
+    } finally { $resp.Close() }
+}
 function Get-ThinkingDesktopBase {
     $file = Join-Path $TdRoot 'data\runtime.json'
-    $r = Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $r = Get-Content -LiteralPath $file -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     $p = $r.activePort
     if (($p -isnot [int] -and $p -isnot [long]) -or $p -lt 1 -or $p -gt 65535 -or
         $r.pid -lt 1 -or $null -eq $r.epoch -or $r.epoch -lt 0) { throw 'Invalid runtime.json' }
     $base = "http://127.0.0.1:$p"
-    $h = Invoke-RestMethod "$base/health" -TimeoutSec 3 -MaximumRedirection 0 -ErrorAction Stop
-    $now = Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $h = (Invoke-TdLocal "$base/health") | ConvertFrom-Json -ErrorAction Stop
+    $now = Get-Content -LiteralPath $file -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     if ($h.ok -ne $true -or $h.activePort -ne $p -or $h.migrationEpoch -ne $r.epoch -or
         $now.pid -ne $r.pid -or $now.activePort -ne $p -or $now.epoch -ne $r.epoch) {
         throw 'Endpoint changed or unavailable'
@@ -85,8 +113,18 @@ function Get-ThinkingDesktopBase {
     return $base
 }
 $TD_BASE = Get-ThinkingDesktopBase
-Invoke-RestMethod "$TD_BASE/version" -MaximumRedirection 0
+Invoke-TdLocal "$TD_BASE/version"
 ```
+
+### 一键运维自检（`npm run doctor`）
+
+在安装目录执行 `npm run doctor`（或 `node scripts/doctor.mjs --json`）即可一次性完成全链路排查，且严格脱敏、**绝不打印任何令牌**：
+
+- 核对 Node >= 22.5、`node:sqlite` 与原生 `node:zlib` zstd 能力；
+- 校验 `data/runtime.json` 动态端口并**禁代理直连** `http://127.0.0.1:<activePort>/health`；
+- 检查服务、守护（`win/server-supervisor.ps1` / `data/supervisor.stop`）、纯托盘（`ThinkingDesktopTray.exe`）与壁纸进程；
+- 核对已探测客户端（含 Windows 自定义盘符如 `E:\kimi` / `E:\KimiData`）与自定义路径有效性；
+- 扫描 `logs/server.log` 与 `logs/supervisor.log` 尾部异常。
 
 ### 迁移与排查
 
@@ -200,8 +238,9 @@ td_post /agents '{"source":"<SOURCE_ID>","enabled":true,"captureText":false}'
 
 ## Quick Reference (English Summary for AI Assistants)
 
-1. Run the official OS installer (`install-online.sh` on macOS / `install-online.ps1` on Windows) and read `data/runtime.json` in that installation. Build `$TD_BASE` from `http://127.0.0.1:` and the integer `activePort` (1–65535). Check `GET $TD_BASE/health` without credentials or redirects. Require `ok: true` and matching `activePort` and `migrationEpoch` (file field `epoch`). Reopen the file after a failure or `runtime.port_migrated` event. Never send tokens to an unverified fallback port.
-2. Read the local token from `data/.token` (never print it) and call `GET $TD_BASE/agents?refresh=1`.
-3. Built-in preset sources include verified channels (`deepseek-harness`, `kimi-desktop`, `gemini-desktop`, `antigravity`, `chatgpt-desktop`, `codex`) and spec-adapted channels (`anthropic`, `claude-desktop`, `mimo-desktop`, `glm-desktop`, `grok-desktop`, `doubao-desktop`, `cursor`, `cline`, `ollama`).
-4. For each detected client with `installed: true`, enable it via `POST $TD_BASE/agents` (`x-td-token` header) with `{"source":"<id>","enabled":true,"captureText":false}` (add `"path"` if sessions live in a non-default directory; set `captureText: true` only when the user explicitly requests thought text).
-5. Sync the 7-day Token Ledger via `POST $TD_BASE/stats/analyze` with `{"scope":"bound","days":7,"sync":true}`, optionally mention Browser Companion (supports ChatGPT, Gemini, Claude, DeepSeek, Kimi, MiMo, GLM/Z.ai, Grok, Doubao, Perplexity) for web-only clients, and share `$TD_BASE/console`.
+1. Run the official OS installer (`install-online.sh` on macOS / `install-online.ps1` on Windows; set `$env:TD_MODE="ledger"` on Windows for tray-only ledger mode without wallpaper). Windows supports non-admin `HKCU\Run` autostart fallback (`win/server-supervisor.ps1`), prebuilt dual hosts (`ThinkingDesktopWallpaper.exe` + `ThinkingDesktopTray.exe`, SDK-free), and native `node:zlib` zstd.
+2. Run `npm run doctor` (or `node scripts/doctor.mjs --json`) to verify `data/runtime.json`, proxy-bypassed `127.0.0.1:<activePort>/health`, supervisor/tray processes, client paths, native zstd/`node:sqlite`, and sanitized log tails (tokens are never printed). Always bypass system proxies for `127.0.0.1` loopback requests.
+3. Read the local token from `data/.token` (never print it) and call `GET $TD_BASE/agents?refresh=1`.
+4. Built-in preset sources include verified channels (`deepseek-harness`, `kimi-desktop`, `gemini-desktop`, `antigravity`, `chatgpt-desktop`, `codex`) and spec-adapted channels (`anthropic`, `claude-desktop`, `mimo-desktop`, `glm-desktop`, `grok-desktop`, `doubao-desktop`, `cursor`, `cline`, `ollama`).
+5. For each detected client with `installed: true`, enable it via `POST $TD_BASE/agents` (`x-td-token` header) with `{"source":"<id>","enabled":true,"captureText":false}` (add `"path"` if sessions live on a custom Windows drive such as `E:\KimiData`; set `captureText: true` only when the user explicitly requests thought text).
+6. Sync the 7-day Token Ledger via `POST $TD_BASE/stats/analyze` with `{"scope":"bound","days":7,"sync":true}`, optionally mention Browser Companion for web-only clients, and share `$TD_BASE/console`.

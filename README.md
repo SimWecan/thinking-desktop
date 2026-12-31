@@ -32,10 +32,10 @@
   - **调色盘**：配置页选中任一已绑定 agent，弹出 12 色色板 + 自定义取色器，设定该 agent 运行时粒子特效/光效的专属颜色（持久化到 `config/agents.json`）
   - **右上角托盘**：壁纸运行时桌面右上角出现可展开图标条（透明悬浮，仅图标、无底色）；默认为**综合形态**（多 agent 并行时多粒子特效同时展示，任一 agent 思考时综合环加速旋转），点击展开为已绑定 agent 的图标——图标直接从本机安装的 .app 提取**官方商标图**（提取不到的显示字母牌，不伪造 logo）：空闲时静止微淡，思考时按厂商专属内容动效（**商标本身绝不重绘**）：DeepSeek 鲸鱼从静止变为大幅上下腾跃、Kimi 黑色商标背景里闪过白色流星、Gemini 四芒星整体闪烁、ChatGPT 线条间光持续流动、Claude 周围光晕呼吸、Codex 终端光标闪烁
   - **单一/综合切换**：单击综合图标展开侧栏；点任意厂商图标即切换为该 agent 的单一粒子形态并**收回侧栏**；收回后综合按钮直接显示**当前选中的厂商图标**（全部形态时显示三环标记）；再点综合图标回到综合形态并收回（右键可只展开/收起）
-- **Windows 原生宿主**：`win/` 提供 .NET 8 + WebView2 原生壁纸宿主（置底、点击穿透、托盘浮窗）与 `install.ps1` 自启安装脚本。该宿主尚未通过 Windows 真机验证，应先使用浏览器/Lively 的隔离预览；Windows 路径探测与 macOS 分开处理，未验证前不承诺与 Wallpaper Engine 共存。
+- **Windows 原生双宿主与免提权守护**：`win/` 提供独立编译的 `ThinkingDesktopWallpaper.exe`（置底、点击穿透、托盘浮窗）与纯托盘宿主 `ThinkingDesktopTray.exe`（`--tray` 模式，关闭壁纸时独立驻留不误杀），搭配纯 ASCII 崩溃自愈守护脚本 `win/server-supervisor.ps1` 与 10MB 轮转日志入口 `win/server-main.mjs`。`win/install.ps1` 与 `scripts/install-online.ps1` 支持非管理员自动降级 `HKCU\Run` 自启、`-Mode ledger|full` 一键纯托盘账本安装、CI 预编译双宿主免 `.NET 8 SDK` 跳过编译、禁代理直连 `127.0.0.1` 与多盘符客户端发现。
 - **端口自适应与热迁移**：服务优先绑定 `127.0.0.1:7799`，被占用时自动改用空闲端口，并把实际地址与代数原子写入 `data/runtime.json`。后台持续巡检原监听，发现端口失效时先启动并自检新监听、再原子切换公告，已打开的壁纸、托盘、控制台和扩展会按迁移事件无感重连。MCP / Hook / IDE 扩展与浏览器扩展从同一份公告自动发现端口；原生 macOS / Windows 宿主同样按公告寻址并校验健康响应，端口变化后自动重载页面。详见 [AI_SETUP.md](./AI_SETUP.md) 的「发现本机端口」。
-- **零第三方依赖**：服务端仅使用 Node.js 标准库（DSH 会话解码复用系统 `zstd` 命令）
-- **可自检**：`npm run links` / `/health` 给出每个 AI 桌面端的连接通道、事件数、最后事件时间、是否仍在工作（`busy/turn/openTools`）与闭源端实时 CPU，能直接区分「connector 注册了」「connector 真的接到数据」「agent 还在跑只是暂时没有新事件」
+- **零第三方依赖**：服务端仅使用 Node.js 标准库（Node 22.15+/24 直接通过内置 `node:zlib` 原生 `zstdDecompressSync` 解码 DSH 会话，Windows 免装 `zstd.exe`；旧版 Node 自动回退外部 `zstd` CLI）
+- **可自检**：`npm run doctor`（一键诊断端口公告、禁代理 `/health`、守护/托盘进程、已装客户端、原生 `zstd`/`node:sqlite` 与脱敏日志尾部）与 `npm run links` / `/health` 给出每个 AI 桌面端的连接通道、事件数、最后事件时间、是否仍在工作（`busy/turn/openTools`）与闭源端实时 CPU
 - **壁纸化**：macOS 原生桌面级 WebView 宿主（见下）；Windows 可用 Lively Wallpaper 加载 `/wall`
 - **跨平台**：macOS / Windows / Linux 均可运行
 
@@ -155,6 +155,7 @@ npm run backfill                        # 用「今天」的真实会话（DSH �
 # 看板自检（无录屏权限也能看到真实渲染）：
 curl -s 'http://127.0.0.1:7799/snapshot?request=1' >/dev/null; sleep 2
 curl -s 'http://127.0.0.1:7799/snapshot?panel=1' -o /tmp/panel.png
+npm run doctor                          # 一键运维自检（runtime.json / 禁代理 /health / 进程 / 客户端 / 原生 zstd / 脱敏日志尾部）
 npm run links                           # 每个 AI 桌面端：数据通道 / 事件数 / 最后事件 / 实时 CPU
 curl -s http://127.0.0.1:7799/health    # 同上，原始 JSON（含 zstd 状态）
 npm test                                # connector + 事件映射 + 活动度解析的单元测试
@@ -188,10 +189,14 @@ macos/install.sh
 
 ### Windows
 
-数据服务跨平台可用。两种方式任选：
+数据服务跨平台可用（Node 22.15+/24 原生支持 `node:sqlite` 与 `node:zlib` zstd，无需安装 `zstd.exe`）。支持以下安装与运维方式：
 
-- **原生宿主（推荐）**：`win/install.ps1` 自动安装 .NET 8 + WebView2 原生壁纸宿主（置底、点击穿透、右上角托盘浮窗），并注册任务计划程序实现登录自启（⚠️ 尚未经 Windows 真机验证）
-- **Lively Wallpaper**：添加壁纸 → URL → `http://127.0.0.1:7799/wall`。
+- **在线一键安装（推荐，免管理员）**：
+  - 完整模式（壁纸 + 托盘 + 后台守护）：`irm https://software.terrafin.top/downloads/install-online.ps1 | iex`
+  - 纯托盘账本模式（不启壁纸，仅运行后台服务与 `ThinkingDesktopTray.exe --tray`）：`$env:TD_MODE="ledger"; irm https://software.terrafin.top/downloads/install-online.ps1 | iex`
+- **本地安装脚本**：`powershell -NoProfile -ExecutionPolicy Bypass -File win\install.ps1`（支持 `-Mode ledger|full`；遇计划任务 `Access is denied` 自动降级 `HKCU\Run` 指向 `win\server-supervisor.ps1`；命中包内 `win\prebuilt` 双宿主时自动跳过 `.NET 8 SDK` 与 `dotnet build`）。
+- **运维自检与禁代理直连**：安装目录运行 `npm run doctor` 检查动态端口、禁代理直连 `127.0.0.1/health`、进程、客户端与脱敏日志；详见 [AI_SETUP.md](./AI_SETUP.md)。
+- **Lively Wallpaper（可选）**：添加壁纸 → URL → `http://127.0.0.1:<activePort>/wall`。
 
 ## 目录
 
@@ -210,7 +215,8 @@ macos/install.sh
 | `server/agents.mjs` | 厂商预设注册表：7 个厂商的名称/简称/专属色/动态效果，macOS 安装路径探测，持久化到 `config/agents.json` |
 | `web/config.html` | 配置页：agent 绑定开关 + 调色盘（12 色 + 自定义取色器） |
 | `web/tray.html` | 右上角托盘页：综合形态环、厂商动态图标（透明悬浮）、单一形态切换 |
-| `win/` | Windows 原生壁纸宿主（.NET 8 + WebView2）：置底点击穿透壁纸窗口 + 托盘浮窗 + 任务计划自启 |
+| `win/` | Windows 原生双宿主（`ThinkingDesktopWallpaper.exe` + 纯托盘 `ThinkingDesktopTray.exe`）、纯 ASCII 守护 `server-supervisor.ps1`、10MB 轮转日志入口 `server-main.mjs` 与免提权 `install.ps1` |
+| `scripts/doctor.mjs` | 一键运维自检 CLI（`npm run doctor`）：动态端口、禁代理 `/health`、进程、客户端、原生 `zstd`/`node:sqlite` 与脱敏日志尾部 |
 | `scripts/links.mjs` | 连接自检 CLI（`npm run links`）：每个来源的通道 / 事件数 / 最后事件 / 实时 CPU |
 | `scripts/simulate.mjs` | 多 agent 并行模拟（`npm run simulate`）：往 `/ingest` 注入多厂商思考事件，逐阶段请求画布快照并校验实际点亮的来源 |
 | `docs/ARCHITECTURE.md` | 架构与事件协议详细说明 |
