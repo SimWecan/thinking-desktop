@@ -3,7 +3,7 @@
  */
 
 import { spawn, spawnSync, execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, win32 as pathWin32 } from "node:path";
 
@@ -140,10 +140,39 @@ export function openExternalUrl(raw) {
 }
 
 /**
- * Windows 重启步骤计划（纯函数，便于离线测试）：
- * 壁纸宿主直接结束并重启 exe；Node 服务通过安装时注册的计划任务在响应返回后延时重启。
+ * 判断当前 Windows 进程是否处于 win/server-supervisor.ps1 守护托管下：
+ * 优先认 TD_SUPERVISED=1，其次核对 data/supervisor.pid 中的 childPid 是否为当前进程。
  */
-export function buildWindowsRestartPlan(target = "both", { root = "" } = {}) {
+export function isWindowsSupervised({
+  root = "",
+  env = process.env,
+  pid = process.pid,
+  existsSyncFn = existsSync,
+  readFileSyncFn = readFileSync,
+} = {}) {
+  if (String(env?.TD_SUPERVISED || "") === "1") return true;
+  if (!root) return false;
+  const pidFile = join(root, "data", "supervisor.pid");
+  if (!existsSyncFn(pidFile)) return false;
+  try {
+    const data = JSON.parse(String(readFileSyncFn(pidFile, "utf8") || "{}"));
+    return Number(data?.childPid) === Number(pid) && Number(data?.supervisorPid) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Windows 重启步骤计划（纯函数，便于离线测试）：
+ * - 壁纸宿主直接结束并重启 exe；
+ * - Node 服务优先走计划任务；无计划任务时：
+ *   - 若由守护脚本托管（supervised=true），延时优雅自退出交由 server-supervisor.ps1 自动拉起；
+ *   - 若未受管但存在 win/server-supervisor.ps1，先拉起守护脚本再延时自退出闭环重启。
+ */
+export function buildWindowsRestartPlan(
+  target = "both",
+  { root = "", hasScheduledTask = true, supervised = false, supervisorScript = "" } = {},
+) {
   const steps = [];
   const exe = root
     ? pathWin32.join(root, "win", "ThinkingDesktopWallpaper", "bin", "Release", "net8.0-windows", "ThinkingDesktopWallpaper.exe")
@@ -153,12 +182,29 @@ export function buildWindowsRestartPlan(target = "both", { root = "" } = {}) {
     if (exe) steps.push({ kind: "wallpaper-start", file: exe, args: [], detached: true, cwd: root });
   };
   const addServer = () => {
-    steps.push({
-      kind: "server-restart-delayed",
-      file: "cmd.exe",
-      args: ["/d", "/c", 'timeout /t 1 /nobreak >nul & schtasks /End /TN "ThinkingDesktopServer" >nul 2>&1 & schtasks /Run /TN "ThinkingDesktopServer" >nul 2>&1'],
-      detached: true,
-    });
+    if (hasScheduledTask) {
+      steps.push({
+        kind: "server-restart-delayed",
+        file: "cmd.exe",
+        args: ["/d", "/c", 'timeout /t 1 /nobreak >nul & schtasks /End /TN "ThinkingDesktopServer" >nul 2>&1 & schtasks /Run /TN "ThinkingDesktopServer" >nul 2>&1'],
+        detached: true,
+      });
+      return;
+    }
+    if (supervised) {
+      steps.push({ kind: "server-self-exit-for-supervisor", delayMs: 800, exitCode: 0 });
+      return;
+    }
+    if (supervisorScript) {
+      steps.push({
+        kind: "supervisor-bootstrap",
+        file: "powershell.exe",
+        args: ["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", supervisorScript, "-Root", root],
+        detached: true,
+        cwd: root,
+      });
+      steps.push({ kind: "server-self-exit-for-supervisor", delayMs: 800, exitCode: 0 });
+    }
   };
   if (target === "wallpaper") addWallpaper();
   else if (target === "server") addServer();
@@ -166,31 +212,80 @@ export function buildWindowsRestartPlan(target = "both", { root = "" } = {}) {
   return steps;
 }
 
-/** 重启后台服务 / 壁纸宿主（macOS 用 launchctl，Windows 用 schtasks + 宿主进程重启） */
-export function restartTarget(target = "both", { root = "" } = {}) {
-  if (process.platform === "win32") {
-    const steps = buildWindowsRestartPlan(target, { root });
-    const needServer = steps.some((s) => s.kind === "server-restart-delayed");
+/** 重启后台服务 / 壁纸宿主（macOS 用 launchctl，Windows 支持计划任务与无计划任务守护自愈两种模式） */
+export function restartTarget(
+  target = "both",
+  {
+    root = "",
+    platform = process.platform,
+    env = process.env,
+    pid = process.pid,
+    spawnSyncFn = spawnSync,
+    spawnFn = spawn,
+    existsSyncFn = existsSync,
+    readFileSyncFn = readFileSync,
+    scheduleExit = (delayMs, exitCode) => {
+      const timer = setTimeout(() => process.exit(exitCode), delayMs);
+      timer.unref?.();
+    },
+  } = {},
+) {
+  if (platform === "win32") {
+    const needServer = target !== "wallpaper";
+    let hasScheduledTask = false;
+    let supervised = false;
+    let supervisorScript = "";
+    let mode = "wallpaper-only";
+
     if (needServer) {
-      const q = spawnSync("schtasks", ["/Query", "/TN", "ThinkingDesktopServer"], { timeout: 3000, stdio: "ignore", windowsHide: true });
-      if (q.status !== 0) {
-        return { ok: false, target, restarting: 0, platform: "win32", error: "计划任务 ThinkingDesktopServer 未注册，请先运行 win\\install.ps1" };
+      const q = spawnSyncFn("schtasks", ["/Query", "/TN", "ThinkingDesktopServer"], { timeout: 3000, stdio: "ignore", windowsHide: true });
+      hasScheduledTask = q && q.status === 0;
+      if (hasScheduledTask) {
+        mode = "scheduled-task";
+      } else {
+        supervised = isWindowsSupervised({ root, env, pid, existsSyncFn, readFileSyncFn });
+        if (supervised) {
+          mode = "supervisor-self-exit";
+        } else if (root) {
+          const candNative = join(root, "win", "server-supervisor.ps1");
+          if (existsSyncFn(candNative)) {
+            supervisorScript = pathWin32.join(root, "win", "server-supervisor.ps1");
+            mode = "supervisor-bootstrap-exit";
+          }
+        }
+        if (!supervised && !supervisorScript) {
+          return {
+            ok: false,
+            target,
+            restarting: 0,
+            platform: "win32",
+            error: "计划任务 ThinkingDesktopServer 未注册且未检测到守护脚本，请先运行 win\\install.ps1",
+          };
+        }
       }
     }
+
+    const steps = buildWindowsRestartPlan(target, { root, hasScheduledTask, supervised, supervisorScript });
     let restarting = 0;
     let missingWallExe = false;
     for (const s of steps) {
       try {
         if (s.kind === "wallpaper-stop") {
-          spawnSync(s.file, s.args, { timeout: 3000, stdio: "ignore", windowsHide: true });
+          spawnSyncFn(s.file, s.args, { timeout: 3000, stdio: "ignore", windowsHide: true });
         } else if (s.kind === "wallpaper-start") {
-          if (!existsSync(s.file)) { missingWallExe = true; continue; }
-          const p = spawn(s.file, s.args, { detached: true, stdio: "ignore", windowsHide: true, cwd: s.cwd || undefined });
-          p.unref();
+          if (!existsSyncFn(s.file)) { missingWallExe = true; continue; }
+          const p = spawnFn(s.file, s.args, { detached: true, stdio: "ignore", windowsHide: true, cwd: s.cwd || undefined });
+          p?.unref?.();
           restarting++;
         } else if (s.kind === "server-restart-delayed") {
-          const p = spawn(s.file, s.args, { detached: true, stdio: "ignore", windowsHide: true });
-          p.unref();
+          const p = spawnFn(s.file, s.args, { detached: true, stdio: "ignore", windowsHide: true });
+          p?.unref?.();
+          restarting++;
+        } else if (s.kind === "supervisor-bootstrap") {
+          const p = spawnFn(s.file, s.args, { detached: true, stdio: "ignore", windowsHide: true, cwd: s.cwd || undefined });
+          p?.unref?.();
+        } else if (s.kind === "server-self-exit-for-supervisor") {
+          scheduleExit(s.delayMs, s.exitCode);
           restarting++;
         }
       } catch { /* 单步失败继续处理其余步骤 */ }
@@ -198,9 +293,9 @@ export function restartTarget(target = "both", { root = "" } = {}) {
     if (target === "wallpaper" && missingWallExe) {
       return { ok: false, target, restarting: 0, platform: "win32", error: "壁纸宿主尚未编译，请先运行 win\\install.ps1" };
     }
-    return { ok: true, target, restarting, platform: "win32" };
+    return { ok: true, target, restarting, platform: "win32", mode };
   }
-  if (process.platform !== "darwin") {
+  if (platform !== "darwin") {
     return { ok: true, unsupported: true, target, restarting: 0 };
   }
   const uid = process.getuid();

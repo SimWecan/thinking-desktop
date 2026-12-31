@@ -1,5 +1,5 @@
 ﻿# Thinking Desktop - Windows 一键安装
-# 1) 安装数据服务登录自启 (Task Scheduler)
+# 1) 安装数据服务登录自启 (优先 Task Scheduler, 权限受限时自动降级为 HKCU\Run + 守护脚本)
 # 2) 编译并启动壁纸+托盘宿主 (需要 .NET 8 SDK 与 WebView2 Runtime)
 # 用法: powershell -NoProfile -ExecutionPolicy Bypass -File win\install.ps1
 $ErrorActionPreference = "Stop"
@@ -41,35 +41,96 @@ foreach ($cand in $nodeCands) {
 }
 if (-not $node) { throw "找不到 Node.js 22.5+ (node.exe): 请先安装 https://nodejs.org/ 后重试." }
 
-# 释放旧进程锁: 正在运行的壁纸 exe 会锁死 dotnet build 输出; 旧 node 会占用端口
-Write-Host "0/3 停止旧壁纸进程与本安装的服务进程以释放文件/端口占用..."
-$existingTask = Get-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue
-if ($existingTask) {
-  Stop-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue
+# 释放旧进程锁: 停守护进程、托盘/壁纸 exe 与旧 node 服务, 避免 dotnet build 或端口被锁死
+Write-Host "0/3 停止旧守护进程、壁纸进程与本安装的服务进程以释放文件/端口占用..."
+$dataDir = Join-Path $root "data"
+$stopSentinel = Join-Path $dataDir "supervisor.stop"
+$pidSentinel = Join-Path $dataDir "supervisor.pid"
+if (Test-Path $dataDir) {
+  try {
+    Set-Content -Path $stopSentinel -Value "stop" -Encoding ASCII -Force
+    for ($w = 0; $w -lt 10; $w++) {
+      if (-not (Test-Path $stopSentinel)) { break }
+      Start-Sleep -Milliseconds 200
+    }
+  } catch {}
 }
+try {
+  $existingTask = Get-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue
+  if ($existingTask) {
+    Stop-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue
+  }
+} catch {}
 Get-Process -Name "ThinkingDesktopWallpaper" -ErrorAction SilentlyContinue | ForEach-Object {
   try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch {}
 }
+$supervisorMarker = (Join-Path $root "win\server-supervisor.ps1").ToLower()
 $serverMarker = (Join-Path $root "server\index.mjs").ToLower()
+$serverMainMarker = (Join-Path $root "win\server-main.mjs").ToLower()
 try {
-  Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object {
-    $_.CommandLine -and $_.CommandLine.Replace('/', '\').ToLower().Contains($serverMarker)
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue | Where-Object {
+    $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Replace('/', '\').ToLower().Contains($supervisorMarker)
   } | ForEach-Object {
     try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
   }
 } catch {}
+try {
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object {
+    $_.CommandLine -and (
+      $_.CommandLine.Replace('/', '\').ToLower().Contains($serverMarker) -or
+      $_.CommandLine.Replace('/', '\').ToLower().Contains($serverMainMarker)
+    )
+  } | ForEach-Object {
+    try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+  }
+} catch {}
+Remove-Item -Path $stopSentinel -Force -ErrorAction SilentlyContinue
+Remove-Item -Path $pidSentinel -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 600
 
-Write-Host "1/3 注册数据服务自启 (登录时启动 127.0.0.1:7799)..."
-$action = New-ScheduledTaskAction -Execute $node -Argument "`"$root\server\index.mjs`"" -WorkingDirectory $root
-$trigger = New-ScheduledTaskTrigger -AtLogOn
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-# 崩溃自愈: 失败后每分钟重启, 最多 999 次
-$settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
-  -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-Register-ScheduledTask -TaskName "ThinkingDesktopServer" -Action $action -Trigger $trigger `
-  -Principal $principal -Settings $settings -Force | Out-Null
-Start-ScheduledTask -TaskName "ThinkingDesktopServer"
+Write-Host "1/3 注册数据服务自启 (优先计划任务, 权限受限时降级为 HKCU\Run 守护自启)..."
+$psCmd = Get-Command powershell.exe -ErrorAction SilentlyContinue
+$psExe = if ($psCmd -and $psCmd.Source) { $psCmd.Source } else { "powershell.exe" }
+$supervisorScript = Join-Path $root "win\server-supervisor.ps1"
+$useSupervisor = Test-Path $supervisorScript
+$launchExe = if ($useSupervisor) { $psExe } else { $node }
+$launchArgs = if ($useSupervisor) {
+  "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$supervisorScript`" -Root `"$root`" -NodePath `"$node`""
+} else {
+  "`"$root\server\index.mjs`""
+}
+
+$runKeyPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$runValueName = "ThinkingDesktopServer"
+$runCommand = "`"$launchExe`" $launchArgs"
+$autostartMode = "scheduled-task"
+
+try {
+  $action = New-ScheduledTaskAction -Execute $launchExe -Argument $launchArgs -WorkingDirectory $root
+  $trigger = New-ScheduledTaskTrigger -AtLogOn
+  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+  # 崩溃自愈: 失败后每分钟重启, 最多 999 次
+  $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+  Register-ScheduledTask -TaskName "ThinkingDesktopServer" -Action $action -Trigger $trigger `
+    -Principal $principal -Settings $settings -Force | Out-Null
+  Start-ScheduledTask -TaskName "ThinkingDesktopServer"
+  try { Remove-ItemProperty -Path $runKeyPath -Name $runValueName -ErrorAction SilentlyContinue } catch {}
+} catch {
+  $errMsg = if ($_.Exception) { $_.Exception.Message } else { $_.ToString() }
+  if ($errMsg -match "Access is denied|拒绝访问|0x80070005|UnauthorizedAccess") {
+    Write-Host "    计划任务权限受限 (Access is denied), 自动降级为 HKCU\Run 用户级自启..." -ForegroundColor Yellow
+  } else {
+    Write-Host ("    计划任务注册失败 (" + $errMsg + "), 自动降级为 HKCU\Run 用户级自启...") -ForegroundColor Yellow
+  }
+  $autostartMode = "hkcu-run"
+  if (-not (Test-Path $runKeyPath)) {
+    New-Item -Path $runKeyPath -Force | Out-Null
+  }
+  Set-ItemProperty -Path $runKeyPath -Name $runValueName -Value $runCommand
+  Start-Process -FilePath $launchExe -ArgumentList $launchArgs -WorkingDirectory $root -WindowStyle Hidden
+}
+Write-Host ("    自启模式: " + $autostartMode)
 
 Write-Host "2/3 编译壁纸宿主..."
 dotnet build "$PSScriptRoot\ThinkingDesktopWallpaper\ThinkingDesktopWallpaper.csproj" -c Release

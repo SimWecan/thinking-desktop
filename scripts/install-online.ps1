@@ -265,11 +265,47 @@ try {
     }
 
     Step ("3/5 安装到 " + $InstallDir + "...")
-    # 解压前先停壁纸宿主与计划任务, 释放 Windows 文件占用锁
+    # 解压前先停壁纸/托盘、守护进程与旧服务进程, 彻底释放 Windows 文件占用锁
     Get-Process -Name "ThinkingDesktopWallpaper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    if (Get-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue) {
-      Stop-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue
+    $installDataDir = Join-Path $InstallDir "data"
+    $installStopFile = Join-Path $installDataDir "supervisor.stop"
+    $installPidFile = Join-Path $installDataDir "supervisor.pid"
+    if (Test-Path $installDataDir) {
+      try {
+        Set-Content -Path $installStopFile -Value "stop" -Encoding ASCII -Force
+        for ($w = 0; $w -lt 10; $w++) {
+          if (-not (Test-Path $installStopFile)) { break }
+          Start-Sleep -Milliseconds 200
+        }
+      } catch {}
     }
+    try {
+      if (Get-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName "ThinkingDesktopServer" -ErrorAction SilentlyContinue
+      }
+    } catch {}
+    $supMarker = (Join-Path $InstallDir "win\server-supervisor.ps1").ToLower()
+    $srvMarker = (Join-Path $InstallDir "server\index.mjs").ToLower()
+    $srvMainMarker = (Join-Path $InstallDir "win\server-main.mjs").ToLower()
+    try {
+      Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue | Where-Object {
+        $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Replace('/', '\').ToLower().Contains($supMarker)
+      } | ForEach-Object {
+        try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+      }
+    } catch {}
+    try {
+      Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue | Where-Object {
+        $_.CommandLine -and (
+          $_.CommandLine.Replace('/', '\').ToLower().Contains($srvMarker) -or
+          $_.CommandLine.Replace('/', '\').ToLower().Contains($srvMainMarker)
+        )
+      } | ForEach-Object {
+        try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+      }
+    } catch {}
+    Remove-Item -Path $installStopFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $installPidFile -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     # 升级时保留用户配置与数据: 先备份, 解压后覆盖回去
@@ -282,6 +318,8 @@ try {
                     Copy-Item (Join-Path $Tmp "config") (Join-Path $InstallDir "config") -Recurse -Force }
     if ($hasData) { Remove-Item (Join-Path $InstallDir "data") -Recurse -Force -ErrorAction SilentlyContinue
                     Copy-Item (Join-Path $Tmp "data") (Join-Path $InstallDir "data") -Recurse -Force }
+    Remove-Item -Path $installStopFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $installPidFile -Force -ErrorAction SilentlyContinue
     @("logs", "data", "config") | ForEach-Object { New-Item -ItemType Directory -Path (Join-Path $InstallDir $_) -Force | Out-Null }
     if (-not (Test-Path (Join-Path $InstallDir "server\index.mjs"))) { Die "安装包结构异常: 缺少 server\index.mjs" }
 
@@ -300,7 +338,7 @@ try {
       if (ServiceUp) { $ok = $true; break }
       Start-Sleep -Milliseconds 500
     }
-    if (-not $ok) { Die ("服务启动超时. 查看日志: " + (Join-Path $InstallDir "logs\server.err.log")) }
+    if (-not $ok) { Die ("服务启动超时. 查看日志: " + (Join-Path $InstallDir "logs\server.log") + " / " + (Join-Path $InstallDir "logs\supervisor.log")) }
     Say ("    服务已就绪: " + $script:Service)
   }
 
