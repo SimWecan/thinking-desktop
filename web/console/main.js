@@ -1533,6 +1533,7 @@ function renderPricingPanel() {
   const clients = Array.isArray(pricingCache.clients) ? pricingCache.clients : [];
   if (!clients.length) {
     wrap.innerHTML = `<div class="note" style="padding:10px;margin:0">${escHtml(t("pEmptyClients"))}</div>`;
+    renderPricingSchedule();
     return;
   }
 
@@ -1602,6 +1603,88 @@ function renderPricingPanel() {
         if (focusSpec.start != null && target.setSelectionRange) target.setSelectionRange(focusSpec.start, focusSpec.end);
       } catch {}
     }
+  }
+  renderPricingSchedule();
+}
+
+function renderPricingSchedule() {
+  const listEl = $("pricingScheduleList");
+  const countEl = $("pricingScheduleCount");
+  if (!listEl || !pricingCache) return;
+  const schedule = Array.isArray(pricingCache.rateSchedule) ? pricingCache.rateSchedule : [];
+  if (countEl) {
+    countEl.textContent = schedule.length ? t("pricingScheduleCount", { n: schedule.length }) : "";
+  }
+  if (!schedule.length) {
+    listEl.innerHTML = `<div class="note" style="margin:0">${escHtml(t("pricingScheduleEmpty"))}</div>`;
+    return;
+  }
+  const todayKey = currentLocalDayKey();
+  let activeDate = "";
+  for (const snap of schedule) {
+    if (snap.effectiveFrom && snap.effectiveFrom <= todayKey) activeDate = snap.effectiveFrom;
+  }
+  const nameBySource = new Map((pricingCache.clients || []).map((c) => [c.source, c.name || c.source]));
+  listEl.innerHTML = "";
+  for (const snap of schedule) {
+    const eff = String(snap.effectiveFrom || "");
+    const isBaseline = eff === "1970-01-01";
+    const isActive = eff === activeDate;
+    const item = document.createElement("div");
+    item.className = "ps-item" + (isActive ? " active" : "");
+    item.dataset.effectiveFrom = eff;
+
+    const rateEntries = Object.entries(snap.rates || {});
+    const chipsHtml = rateEntries.length
+      ? rateEntries.map(([src, r]) => {
+          const sym = r.currency === "CNY" ? "¥" : "$";
+          const label = nameBySource.get(src) || src;
+          return `<span class="ps-chip">${escHtml(label)}: ${escHtml(sym)}${escHtml(r.input)} / ${escHtml(r.cacheRead)} / ${escHtml(r.output)}</span>`;
+        }).join("")
+      : `<span class="ps-chip">${escHtml(t("pricingScheduleDefaultRates"))}</span>`;
+
+    const dateLabel = isBaseline ? t("pricingScheduleBaseline") : t("pricingScheduleFrom", { date: eff });
+    const activeBadge = isActive ? `<span class="p-badge custom">${escHtml(t("pricingScheduleActive"))}</span>` : "";
+    const delBtn = isBaseline
+      ? ""
+      : `<button type="button" class="btn ghost ps-del" style="padding:2px 7px;font-size:10px">${escHtml(t("pricingScheduleDel"))}</button>`;
+
+    item.innerHTML = `
+      <div class="ps-meta">
+        <div class="ps-date-row"><b>${escHtml(dateLabel)}</b>${activeBadge}</div>
+        <div class="ps-rates">${chipsHtml}</div>
+      </div>
+      <div class="ps-actions">
+        <button type="button" class="btn ghost ps-edit" style="padding:2px 7px;font-size:10px">${escHtml(t("pricingScheduleEdit"))}</button>
+        ${delBtn}
+      </div>
+    `;
+    item.querySelector(".ps-edit")?.addEventListener("click", () => {
+      const effInput = $("pricingEffectiveFrom");
+      const effCheck = $("pricingEffectiveEnabled");
+      if (effCheck) effCheck.checked = true;
+      if (effInput) effInput.value = isBaseline ? todayKey : eff;
+      pricingEffectiveDirty = true;
+      pricingDraftRates = {};
+      for (const [src, r] of rateEntries) {
+        pricingDraftRates[src] = {
+          currency: r.currency === "CNY" ? "CNY" : "USD",
+          input: Number(r.input) || 0,
+          cacheRead: Number(r.cacheRead) || 0,
+          output: Number(r.output) || 0,
+        };
+      }
+      renderPricingPanel();
+      const msg = $("pricingMsg");
+      if (msg) {
+        msg.style.color = "";
+        msg.textContent = t("pricingScheduleLoaded", { date: isBaseline ? todayKey : eff });
+      }
+    });
+    item.querySelector(".ps-del")?.addEventListener("click", () => {
+      if (typeof deletePricingSchedule === "function") deletePricingSchedule(eff);
+    });
+    listEl.appendChild(item);
   }
 }
 
@@ -1790,6 +1873,57 @@ document.querySelectorAll("#pricingCurrencyGroup button").forEach((b) => {
 $("pricingFx")?.addEventListener("change", () => syncPricingCurrencyImmediate());
 $("pricingEffectiveFrom")?.addEventListener("input", () => { pricingEffectiveDirty = true; });
 $("pricingEffectiveFrom")?.addEventListener("change", () => { pricingEffectiveDirty = true; });
+async function deletePricingSchedule(effectiveFrom) {
+  const msg = $("pricingMsg");
+  try {
+    let r = await fetch("/stats/pricing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deleteEffectiveFrom: effectiveFrom }),
+    });
+    if (r.status === 403) {
+      await fetch("/console", { cache: "no-store" });
+      r = await fetch("/stats/pricing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleteEffectiveFrom: effectiveFrom }),
+      });
+    }
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+    pricingCache = d;
+    pricingDraftRates = {};
+    renderPricingPanel();
+    if (msg) {
+      msg.style.color = "var(--td-status-success)";
+      msg.textContent = t("pricingScheduleDeleted", { date: effectiveFrom });
+      setTimeout(() => { if (msg) { msg.style.color = ""; msg.textContent = t("pricingNote"); } }, 3200);
+    }
+    pollUsage(true);
+  } catch (e) {
+    if (msg) {
+      msg.style.color = "var(--td-status-danger)";
+      msg.textContent = t("pricingFailed", { e: e.message });
+    }
+  }
+}
+
+$("pricingScheduleAdd")?.addEventListener("click", () => {
+  const effInput = $("pricingEffectiveFrom");
+  const effCheck = $("pricingEffectiveEnabled");
+  if (effCheck) effCheck.checked = true;
+  if (effInput) {
+    if (!effInput.value) effInput.value = currentLocalDayKey();
+    pricingEffectiveDirty = true;
+    try { effInput.focus(); } catch {}
+  }
+  const msg = $("pricingMsg");
+  if (msg) {
+    msg.style.color = "";
+    msg.textContent = t("pricingScheduleAddHint");
+  }
+});
+
 $("pricingSave")?.addEventListener("click", () => savePricingConfig(false));
 $("pricingReset")?.addEventListener("click", () => savePricingConfig(true));
 loadPricingConfig();
