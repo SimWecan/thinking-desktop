@@ -4,11 +4,22 @@
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, win32 as pathWin32 } from "node:path";
 import { homedir, platform } from "node:os";
 
 const HOME = homedir();
-const APP_SUPPORT = join(HOME, "Library", "Application Support");
+
+/** 按平台解析应用数据目录（macOS: ~/Library/Application Support；Windows: %APPDATA% 或 ~/AppData/Roaming） */
+export function resolveAppSupportDir({ plat = platform(), home = HOME, env = process.env, pathApi } = {}) {
+  const joinPath = pathApi?.join || (plat === "win32" ? pathWin32.join : join);
+  if (plat === "win32") {
+    const appData = String(env?.APPDATA || "").trim();
+    return appData || joinPath(home, "AppData", "Roaming");
+  }
+  return joinPath(home, "Library", "Application Support");
+}
+
+const APP_SUPPORT = resolveAppSupportDir();
 
 /** 厂商预设：默认色 + 托盘图标动画类型 */
 export const VENDOR_PRESETS = {
@@ -104,69 +115,245 @@ const MAC_DETECT = {
   ],
 };
 
-const WINDOWS_DETECT = {
-  "chatgpt-desktop": [() => join(process.env.LOCALAPPDATA || "", "ChatGPT", "ChatGPT.exe")],
-  "gemini-desktop": [
-    () => join(process.env.LOCALAPPDATA || "", "Programs", "Gemini", "Gemini.exe"),
-  ],
-  "antigravity": [
-    () => join(HOME, ".gemini", "antigravity", "brain"),
-    () => join(process.env.LOCALAPPDATA || "", "Programs", "Antigravity", "Antigravity.exe"),
-  ],
-  "kimi-desktop": [() => join(process.env.LOCALAPPDATA || "", "Kimi", "Kimi.exe")],
-  "deepseek-harness": [() => join(HOME, ".dsh")],
-  "claude-desktop": [
-    () => join(process.env.LOCALAPPDATA || "", "Claude", "Claude.exe"),
-    () => join(process.env.LOCALAPPDATA || "", "AnthropicClaude", "claude.exe"),
-    () => join(process.env.APPDATA || "", "Claude"),
-  ],
-  "codex": [() => join(HOME, ".codex")],
-  "anthropic": [
-    () => join(HOME, ".claude", "projects"),
-    () => join(HOME, ".config", "claude", "projects"),
-  ],
-  "mimo-desktop": [
-    () => join(process.env.LOCALAPPDATA || "", "Programs", "MiMo Desktop", "MiMo Desktop.exe"),
-    () => join(process.env.LOCALAPPDATA || "", "MiMo Desktop", "MiMo Desktop.exe"),
-    () => join(process.env.APPDATA || "", "mimocode"),
-    () => join(HOME, ".mimocode"),
-  ],
-  "glm-desktop": [
-    () => join(process.env.LOCALAPPDATA || "", "Programs", "ChatGLM", "ChatGLM.exe"),
-    () => join(process.env.LOCALAPPDATA || "", "ChatGLM", "ChatGLM.exe"),
-    () => join(process.env.LOCALAPPDATA || "", "Programs", "智谱清言", "智谱清言.exe"),
-    () => join(process.env.APPDATA || "", "ChatGLM"),
-  ],
-  "grok-desktop": [
-    () => join(process.env.LOCALAPPDATA || "", "Programs", "Grok", "Grok.exe"),
-    () => join(process.env.LOCALAPPDATA || "", "Grok", "Grok.exe"),
-    () => join(process.env.LOCALAPPDATA || "", "Programs", "Grok Build", "Grok Build.exe"),
-    () => join(HOME, ".grok", "sessions"),
-  ],
-  "doubao-desktop": [
-    () => join(process.env.LOCALAPPDATA || "", "Doubao", "Doubao.exe"),
-    () => join(process.env.LOCALAPPDATA || "", "Programs", "Doubao", "Doubao.exe"),
-    () => join(process.env.LOCALAPPDATA || "", "DoubaoWork", "DoubaoWork.exe"),
-    () => join(process.env.APPDATA || "", "Doubao"),
-  ],
-  "cursor": [() => join(process.env.LOCALAPPDATA || "", "Programs", "cursor", "Cursor.exe")],
-  "cline": [() => join(process.env.APPDATA || "", "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks")],
-  "ollama": [() => join(HOME, ".ollama")],
+/** 探测 Windows 可用盘符（C:..Z:），优先包含系统盘与环境变量指向盘符，供自定义盘符软件发现 */
+export function resolveWindowsDrives({ existsSyncFn = existsSync, env = process.env } = {}) {
+  const found = new Set();
+  for (const key of ["SystemDrive", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)"]) {
+    const raw = String(env?.[key] || "").trim();
+    const m = raw.match(/^([A-Za-z]):/);
+    if (m) found.add(`${m[1].toUpperCase()}:\\`);
+  }
+  for (let code = 67; code <= 90; code++) { // C..Z
+    const root = `${String.fromCharCode(code)}:\\`;
+    try {
+      if (existsSyncFn(root)) found.add(root);
+    } catch { /* ignore unreadable drive */ }
+  }
+  return [...found];
+}
+
+/** 依据运行中进程路径/进程名辅助发现已安装客户端（适配任意自定义安装路径） */
+const PROCESS_DETECT_RULES = {
+  "deepseek-harness": [/(?:^|[/\\])(?:deepseek.*harness|dsh)(?:\.exe)?$/i],
+  "kimi-desktop": [/(?:^|[/\\])kimi(?:\s*desktop|-desktop)?(?:\.exe)?$/i, /[/\\]kimi(?:-desktop)?[/\\]/i],
+  "gemini-desktop": [/(?:^|[/\\])gemini(?:\.exe)?$/i],
+  "antigravity": [/(?:^|[/\\])(?:antigravity|agy)(?:\.exe)?$/i],
+  "chatgpt-desktop": [/(?:^|[/\\])chatgpt(?:\.exe)?$/i],
+  "claude-desktop": [/(?:^|[/\\])claude(?:\s*desktop)?(?:\.exe)?$/i],
+  "codex": [/(?:^|[/\\])codex(?:\.exe)?$/i],
+  "mimo-desktop": [/(?:^|[/\\])(?:mimo.*desktop|mimocode)(?:\.exe)?$/i],
+  "glm-desktop": [/(?:^|[/\\])(?:chatglm|智谱清言)(?:\.exe)?$/i],
+  "grok-desktop": [/(?:^|[/\\])grok(?:\s*bot|\s*build|build)?(?:\.exe)?$/i],
+  "doubao-desktop": [/(?:^|[/\\])(?:doubao(?:work)?|豆包)(?:\.exe)?$/i],
+  "cursor": [/(?:^|[/\\])cursor(?:\.exe)?$/i],
+  "ollama": [/(?:^|[/\\])ollama(?:\.exe)?$/i],
 };
+
+/** 从进程列表（[{pid, cpu, comm}]）中匹配已安装客户端，返回 { installed, hints } */
+export function detectInstalledFromProcesses(processList) {
+  const installed = {};
+  const hints = {};
+  if (!Array.isArray(processList) || processList.length === 0) return { installed, hints };
+  for (const row of processList) {
+    const comm = String(row?.comm || "").trim();
+    if (!comm) continue;
+    for (const [source, patterns] of Object.entries(PROCESS_DETECT_RULES)) {
+      if (installed[source]) continue;
+      if (patterns.some((re) => re.test(comm))) {
+        installed[source] = true;
+        hints[source] = comm;
+      }
+    }
+  }
+  return { installed, hints };
+}
+
+/** 生成某厂商在 Windows 下的候选安装/数据路径（含标准目录、Program Files 与多盘符自定义安装目录） */
+export function buildWindowsCandidatePaths(
+  source,
+  { home = HOME, env = process.env, drives = null, existsSyncFn = existsSync, pathApi } = {},
+) {
+  const joinPath = pathApi?.join || pathWin32.join;
+  const localAppData = String(env?.LOCALAPPDATA || "").trim() || joinPath(home, "AppData", "Local");
+  const appData = resolveAppSupportDir({ plat: "win32", home, env, pathApi: { join: joinPath } });
+  const programFiles = String(env?.ProgramFiles || "").trim() || "C:\\Program Files";
+  const programFilesX86 = String(env?.["ProgramFiles(x86)"] || "").trim() || "C:\\Program Files (x86)";
+  const driveList = Array.isArray(drives) ? drives : resolveWindowsDrives({ existsSyncFn, env });
+
+  const cands = [];
+  const add = (...parts) => {
+    if (parts.some((p) => !p)) return;
+    cands.push(joinPath(...parts));
+  };
+  const addAcrossDrives = (relSegmentsList) => {
+    for (const drive of driveList) {
+      for (const segs of relSegmentsList) {
+        cands.push(joinPath(drive, ...segs));
+      }
+    }
+  };
+
+  switch (source) {
+    case "chatgpt-desktop":
+      add(localAppData, "ChatGPT", "ChatGPT.exe");
+      add(localAppData, "Programs", "ChatGPT", "ChatGPT.exe");
+      add(programFiles, "ChatGPT", "ChatGPT.exe");
+      addAcrossDrives([["ChatGPT", "ChatGPT.exe"], ["Program Files", "ChatGPT", "ChatGPT.exe"]]);
+      break;
+    case "gemini-desktop":
+      add(localAppData, "Programs", "Gemini", "Gemini.exe");
+      add(localAppData, "Google", "Gemini");
+      add(programFiles, "Google", "Gemini", "Gemini.exe");
+      addAcrossDrives([["Gemini", "Gemini.exe"], ["Program Files", "Gemini", "Gemini.exe"]]);
+      break;
+    case "antigravity":
+      add(home, ".gemini", "antigravity", "brain");
+      add(localAppData, "Programs", "Antigravity", "Antigravity.exe");
+      addAcrossDrives([["Antigravity", "Antigravity.exe"]]);
+      break;
+    case "kimi-desktop":
+      add(localAppData, "Kimi", "Kimi.exe");
+      add(localAppData, "Programs", "Kimi", "Kimi.exe");
+      add(localAppData, "Programs", "kimi-desktop", "Kimi.exe");
+      add(appData, "kimi-desktop", "kimi-agent");
+      add(appData, "kimi-desktop");
+      add(programFiles, "Kimi", "Kimi.exe");
+      add(programFilesX86, "Kimi", "Kimi.exe");
+      add(home, ".kimi", "sessions");
+      addAcrossDrives([
+        ["kimi", "Kimi.exe"],
+        ["kimi"],
+        ["Kimi", "Kimi.exe"],
+        ["KimiData"],
+        ["KimiData", "kimi-agent"],
+        ["KimiData", "daimon-share"],
+        ["Program Files", "Kimi", "Kimi.exe"],
+        ["Apps", "Kimi", "Kimi.exe"],
+        ["Software", "Kimi", "Kimi.exe"],
+      ]);
+      break;
+    case "deepseek-harness":
+      add(home, ".dsh");
+      add(appData, "@deepseek-ai", "dsh-desktop");
+      add(localAppData, "Programs", "DeepSeek Harness", "DeepSeek Harness.exe");
+      addAcrossDrives([["DeepSeek Harness", "DeepSeek Harness.exe"], ["dsh", "dsh.exe"]]);
+      break;
+    case "claude-desktop":
+      add(localAppData, "Claude", "Claude.exe");
+      add(localAppData, "AnthropicClaude", "claude.exe");
+      add(appData, "Claude");
+      add(programFiles, "Claude", "Claude.exe");
+      addAcrossDrives([["Claude", "Claude.exe"]]);
+      break;
+    case "codex":
+      add(home, ".codex");
+      break;
+    case "anthropic":
+      add(home, ".claude", "projects");
+      add(home, ".config", "claude", "projects");
+      break;
+    case "mimo-desktop":
+      add(localAppData, "Programs", "MiMo Desktop", "MiMo Desktop.exe");
+      add(localAppData, "MiMo Desktop", "MiMo Desktop.exe");
+      add(appData, "mimocode");
+      add(home, ".mimocode");
+      addAcrossDrives([["MiMo Desktop", "MiMo Desktop.exe"], ["mimocode"]]);
+      break;
+    case "glm-desktop":
+      add(localAppData, "Programs", "ChatGLM", "ChatGLM.exe");
+      add(localAppData, "ChatGLM", "ChatGLM.exe");
+      add(localAppData, "Programs", "智谱清言", "智谱清言.exe");
+      add(appData, "ChatGLM");
+      addAcrossDrives([["ChatGLM", "ChatGLM.exe"], ["智谱清言", "智谱清言.exe"]]);
+      break;
+    case "grok-desktop":
+      add(localAppData, "Programs", "Grok", "Grok.exe");
+      add(localAppData, "Grok", "Grok.exe");
+      add(localAppData, "Programs", "Grok Build", "Grok Build.exe");
+      add(home, ".grok", "sessions");
+      addAcrossDrives([["Grok", "Grok.exe"]]);
+      break;
+    case "doubao-desktop":
+      add(localAppData, "Doubao", "Doubao.exe");
+      add(localAppData, "Programs", "Doubao", "Doubao.exe");
+      add(localAppData, "DoubaoWork", "DoubaoWork.exe");
+      add(appData, "Doubao");
+      addAcrossDrives([["Doubao", "Doubao.exe"], ["DoubaoWork", "DoubaoWork.exe"]]);
+      break;
+    case "cursor":
+      add(localAppData, "Programs", "cursor", "Cursor.exe");
+      add(programFiles, "Cursor", "Cursor.exe");
+      add(appData, "Cursor");
+      addAcrossDrives([["Cursor", "Cursor.exe"], ["Program Files", "Cursor", "Cursor.exe"]]);
+      break;
+    case "cline":
+      add(appData, "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks");
+      add(appData, "Cursor", "User", "globalStorage", "saoudrizwan.claude-dev", "tasks");
+      add(appData, "Code", "User", "globalStorage", "rooveterinaryinc.roo-cline", "tasks");
+      break;
+    case "ollama":
+      add(home, ".ollama");
+      add(localAppData, "Programs", "Ollama", "ollama.exe");
+      addAcrossDrives([["Ollama", "ollama.exe"]]);
+      break;
+    default:
+      break;
+  }
+  return [...new Set(cands)];
+}
 
 const DETECT_TTL_MS = 30_000;
 let detectCache = { at: 0, value: null };
 
-export function detectInstalled() {
+export function detectInstalled({
+  plat = platform(),
+  home = HOME,
+  env = process.env,
+  drives = null,
+  existsSyncFn = existsSync,
+  processList = null,
+  bindings = null,
+  pathApi,
+} = {}) {
   const out = {};
-  const detect = platform() === "win32" ? WINDOWS_DETECT : MAC_DETECT;
-  for (const [source, paths] of Object.entries(detect)) {
-    out[source] = paths.some((p) => { try { return existsSync(p()); } catch { return false; } });
+  if (plat === "win32") {
+    const resolvedDrives = Array.isArray(drives) ? drives : resolveWindowsDrives({ existsSyncFn, env });
+    for (const source of Object.keys(VENDOR_PRESETS)) {
+      const cands = buildWindowsCandidatePaths(source, {
+        home,
+        env,
+        drives: resolvedDrives,
+        existsSyncFn,
+        pathApi,
+      });
+      out[source] = cands.some((p) => { try { return existsSyncFn(p); } catch { return false; } });
+    }
+  } else {
+    for (const [source, paths] of Object.entries(MAC_DETECT)) {
+      out[source] = paths.some((p) => { try { return existsSyncFn(p()); } catch { return false; } });
+    }
+  }
+
+  // 辅助发现 1：运行中进程路径命中即视为已安装
+  const fromProc = detectInstalledFromProcesses(processList);
+  for (const source of Object.keys(fromProc.installed)) {
+    if (source in out) out[source] = true;
+  }
+
+  // 辅助发现 2：用户显式配置了有效的 bindings[src].path 时视为已安装
+  if (bindings && typeof bindings === "object") {
+    for (const source of Object.keys(out)) {
+      if (out[source]) continue;
+      const customPath = String(bindings[source]?.path || "").trim();
+      if (customPath) {
+        try { if (existsSyncFn(customPath)) out[source] = true; } catch { /* ignore */ }
+      }
+    }
   }
   return out;
 }
 
-/** 带 30s TTL 的安装探测缓存：/state 每秒轮询不再反复执行 ~18 次同步 existsSync */
+/** 带 30s TTL 的安装探测缓存：/state 每秒轮询不再反复执行同步 existsSync */
 export function detectInstalledCached(force = false) {
   const now = Date.now();
   if (!force && detectCache.value && now - detectCache.at < DETECT_TTL_MS) {
@@ -324,6 +511,12 @@ export class AgentRegistry {
       const st = sourceStats?.get(source);
       const lastReal = st?.lastWorkAt || 0;   // 只看真实工作事件，避免 turn/start 这类 status 把状态打回空闲
       const busy = busyOf(source);
+      const customPath = typeof b.path === "string" ? b.path.trim() : "";
+      let hasValidCustomPath = false;
+      if (customPath) {
+        try { hasValidCustomPath = existsSync(customPath); } catch { hasValidCustomPath = false; }
+      }
+      const runningNow = presence?.[source] === true;
       return {
         source,
         name: b.name ?? p.name,
@@ -331,7 +524,7 @@ export class AgentRegistry {
         icon: b.icon ?? p.icon ?? source,   // 同商标的厂商（ChatGPT/Codex）合并显示为一个图标
         color: b.color ?? p.color,
         anim: p.anim,
-        installed: !!installed[source],
+        installed: !!installed[source] || hasValidCustomPath || runningNow,
         // 未接线时（单元测试等）视为已接入，避免误标
         connected: this.connectedSources ? this.connectedSources.has(source) : true,
         running: presence?.[source] ?? null,   // null=无进程探测器或尚未探测

@@ -5,10 +5,11 @@
  * 每个厂商一个装配函数，新增 AI 桌面端 = 新增一个函数 + 登记进 ASSEMBLERS。
  */
 
-import { join } from "node:path";
+import { join, win32 as pathWin32 } from "node:path";
 import { existsSync, statSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir, platform } from "node:os";
+import { resolveAppSupportDir, resolveWindowsDrives } from "./agents.mjs";
 
 import { SqlitePollConnector } from "../connectors/sqlite-poll.mjs";
 import { JsonStorePollConnector } from "../connectors/json-store-poll.mjs";
@@ -29,10 +30,89 @@ import { mapCodexLogRow } from "../connectors/codex-filter.mjs";
 
 const HOME = homedir();
 const IS_WIN = platform() === "win32";
-const APP_SUPPORT = IS_WIN
-  ? (process.env.APPDATA || join(HOME, "AppData", "Roaming"))
-  : join(HOME, "Library", "Application Support");
+const APP_SUPPORT = resolveAppSupportDir({ plat: platform(), home: HOME, env: process.env });
 const has = (p) => existsSync(p);
+
+/**
+ * 解析 Kimi 的状态目录（kimi-agent）与会话目录（wire sessions）：
+ * - 优先识别用户配置的 bindings["kimi-desktop"].path（兼容指向根目录如 E:\KimiData、kimi-agent 目录或 sessions 目录）
+ * - 其次匹配平台默认 APP_SUPPORT 路径
+ * - Windows 下兜底扫描各可用盘符的 <Drive>:\KimiData 与 <Drive>:\kimi 目录
+ */
+export function resolveKimiPaths({
+  custom = "",
+  appSupport = APP_SUPPORT,
+  home = HOME,
+  plat = platform(),
+  env = process.env,
+  drives = null,
+  existsSyncFn = existsSync,
+  pathApi,
+} = {}) {
+  const joinPath = pathApi?.join || (plat === "win32" ? pathWin32.join : join);
+  const exists = (p) => { try { return !!p && existsSyncFn(p); } catch { return false; } };
+  const cleanCustom = String(custom || "").trim();
+
+  const agentCands = [];
+  const wireCands = [];
+  const pushAgent = (p) => { if (p && !agentCands.includes(p)) agentCands.push(p); };
+  const pushWire = (p) => { if (p && !wireCands.includes(p)) wireCands.push(p); };
+
+  if (cleanCustom) {
+    // 1) custom 直接指向 kimi-agent 目录
+    if (
+      exists(joinPath(cleanCustom, "conversation-statuses.json")) ||
+      exists(joinPath(cleanCustom, "conversation-context-usage.json")) ||
+      exists(joinPath(cleanCustom, "file-edit-journal.json"))
+    ) {
+      pushAgent(cleanCustom);
+    }
+    // 2) custom 指向 Kimi 数据根（如 E:\KimiData 或 %APPDATA%\kimi-desktop）
+    pushAgent(joinPath(cleanCustom, "kimi-agent"));
+    pushAgent(joinPath(cleanCustom, "kimi-desktop", "kimi-agent"));
+
+    // wire sessions 目录
+    pushWire(joinPath(cleanCustom, "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions"));
+    pushWire(joinPath(cleanCustom, "kimi-desktop", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions"));
+    pushWire(joinPath(cleanCustom, "sessions"));
+    pushWire(cleanCustom);
+  }
+
+  pushAgent(joinPath(appSupport, "kimi-desktop", "kimi-agent"));
+  pushWire(joinPath(appSupport, "kimi-desktop", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions"));
+  pushWire(joinPath(home, ".kimi", "sessions"));
+
+  if (plat === "win32") {
+    const driveList = Array.isArray(drives) ? drives : resolveWindowsDrives({ existsSyncFn, env });
+    for (const d of driveList) {
+      pushAgent(joinPath(d, "KimiData", "kimi-agent"));
+      pushAgent(joinPath(d, "KimiData", "kimi-desktop", "kimi-agent"));
+      pushAgent(joinPath(d, "kimi", "kimi-agent"));
+      pushAgent(joinPath(d, "Kimi", "kimi-agent"));
+
+      pushWire(joinPath(d, "KimiData", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions"));
+      pushWire(joinPath(d, "KimiData", "kimi-desktop", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions"));
+      pushWire(joinPath(d, "KimiData", "sessions"));
+      pushWire(joinPath(d, "kimi", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions"));
+    }
+  }
+
+  const hasAgentFiles = (dir) =>
+    exists(joinPath(dir, "conversation-statuses.json")) ||
+    exists(joinPath(dir, "conversation-context-usage.json")) ||
+    exists(joinPath(dir, "file-edit-journal.json"));
+
+  const agentDir =
+    agentCands.find((d) => hasAgentFiles(d)) ||
+    agentCands.find((d) => exists(d)) ||
+    joinPath(appSupport, "kimi-desktop", "kimi-agent");
+
+  const wireDir =
+    wireCands.find((d) => exists(d)) ||
+    joinPath(appSupport, "kimi-desktop", "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions");
+
+  return { agentDir, wireDir };
+}
 
 // zstd 只在 DSH 会话截流用得到；依次探测 Homebrew 绝对路径与 PATH，避免受限终端误报缺失
 export function resolveZstdBin() {
@@ -90,7 +170,7 @@ function assembleCodex(out, { bindings } = {}) {
 
 function assembleKimi(out, { bindings } = {}) {
   const custom = String(bindings?.["kimi-desktop"]?.path || "").trim();
-  const dir = join(APP_SUPPORT, "kimi-desktop", "kimi-agent");
+  const { agentDir: dir, wireDir } = resolveKimiPaths({ custom });
   const usage = join(dir, "conversation-context-usage.json");
   if (has(usage)) {
     out.push(new JsonStorePollConnector({
@@ -138,11 +218,16 @@ function assembleKimi(out, { bindings } = {}) {
     }));
   }
   // 会话正文只在用户显式设置 captureText:true 时才读取；普通绑定只收集状态/计量。
-  const wireDir = custom || join(
-    APP_SUPPORT, "kimi-desktop", "daimon-share", "daimon",
-    "runtime", "kimi-code", "home", "sessions",
-  );
-  if (bindings?.["kimi-desktop"]?.captureText === true && has(wireDir)) out.push(new KimiWireConnector({ dir: wireDir }));
+  if (bindings?.["kimi-desktop"]?.captureText === true && has(wireDir)) {
+    out.push(new KimiWireConnector({ dir: wireDir }));
+  }
+  // 进程守护 + CPU 活动兜底：Windows 自定义盘符安装（如 E:\kimi\Kimi.exe）也能即时感知运行与工作状态
+  out.push(new ProcessWatchConnector({ source: "kimi-desktop", processName: ["Kimi", "Kimi Desktop", "kimi-desktop"] }));
+  out.push(new ProcessActivityConnector({
+    source: "kimi-desktop",
+    match: IS_WIN ? /Kimi(?:\s*Desktop)?\.exe/i : /\/Kimi\.app\//i,
+    cpuThreshold: 8,
+  }));
 }
 
 function assembleDeepSeek(out, { zstdAvailable, bindings } = {}) {
