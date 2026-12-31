@@ -35,30 +35,69 @@ function assertBalancedBraces(src, label) {
   assert.equal(open, 0, `${label}: 大括号 {} 未配平（差额 ${open}）`);
 }
 
-test("PowerShell 脚本编码：UTF-8 BOM + CRLF + 显式 UTF-8 输出编码，中文 PowerShell 5.1 按 -File 读取不乱码", () => {
-  for (const rel of ["win/install.ps1", "scripts/install-online.ps1"]) {
-    const buf = readFileSync(join(ROOT, rel));
-    assert.ok(buf.length > 3, `${rel} 非空`);
-    assert.deepEqual(Array.from(buf.subarray(0, 3)), [0xef, 0xbb, 0xbf], `${rel} 必须带 UTF-8 BOM，防 PS 5.1 按 ANSI/GBK 解码`);
+function assertPs51GbkQuoteSafe(buf, label) {
+  // 模拟中文 Windows PowerShell 5.1 无 BOM 按 CP936/GBK 解码时的双字节吞字符风险：
+  // 任何高位字节 (0x81..0xFE) 若紧邻 PowerShell 语法定界符 (" ' $ ` { } \) 均会被吞掉导致语法错。
+  const data = (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) ? buf.subarray(3) : buf;
+  const syntaxBytes = new Set([0x22, 0x27, 0x24, 0x60, 0x7b, 0x7d, 0x5c]);
+  let line = 1;
+  for (let i = 0; i < data.length; i++) {
+    const b = data[i];
+    if (b === 0x0a) { line++; continue; }
+    if (b >= 0x81 && b <= 0xfe) {
+      const next = data[i + 1];
+      assert.ok(
+        next === undefined || !syntaxBytes.has(next),
+        `${label} 第 ${line} 行：多字节中文后紧邻敏感符号 ${next ? JSON.stringify(String.fromCharCode(next)) : ""}，PS 5.1 CP936 下存在吞引号/语法符风险`,
+      );
+      i++;
+    }
+  }
+}
+
+test("PowerShell 脚本编码：win/install.ps1 带 BOM、install-online.ps1 去 BOM 防 irm|iex 首行报错，均 CRLF 且防 PS 5.1 吞引号", () => {
+  const localBuf = readFileSync(join(ROOT, "win/install.ps1"));
+  assert.ok(localBuf.length > 3, "win/install.ps1 非空");
+  assert.deepEqual(Array.from(localBuf.subarray(0, 3)), [0xef, 0xbb, 0xbf], "win/install.ps1 为本地 -File 执行，必须带 UTF-8 BOM 防 PS 5.1 按 GBK 解码");
+
+  const onlineBuf = readFileSync(join(ROOT, "scripts/install-online.ps1"));
+  assert.ok(onlineBuf.length > 3, "scripts/install-online.ps1 非空");
+  assert.notDeepEqual(Array.from(onlineBuf.subarray(0, 3)), [0xef, 0xbb, 0xbf], "scripts/install-online.ps1 为远端 irm|iex 执行，必须去 BOM 防首行 ?# 告警");
+  assert.equal(onlineBuf[0], 0x23, "scripts/install-online.ps1 首字节应直接以 # 注释开头");
+
+  for (const [rel, buf] of [["win/install.ps1", localBuf], ["scripts/install-online.ps1", onlineBuf]]) {
     for (let i = 0; i < buf.length; i++) {
       if (buf[i] === 0x0a) assert.equal(buf[i - 1], 0x0d, `${rel} 不得含裸 LF（必须 CRLF）`);
     }
     const text = buf.toString("utf8");
     assert.ok(text.includes("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8"), `${rel} 必须设置控制台 UTF-8 输出编码`);
     assert.ok(!text.includes("\uFFFD"), `${rel} 解码后不得含替换字符`);
+    assertBalancedBraces(text, rel);
+    assertPs51GbkQuoteSafe(buf, rel);
   }
   assert.ok(readUtf8("win/install.ps1").includes("注册数据服务自启"), "中文 Write-Host 文案完整保留");
 });
 
-test("win/install.ps1：使用真实 node.exe 22.5+、编译前释放壁纸/服务进程文件锁并检查编译退出码", () => {
+test("win/install.ps1：RunLevel Limited、补齐系统目录变量与用户级 dotnet、真实 node.exe 22.5+、释放进程锁并校验编译退出码", () => {
   const s = readUtf8("win/install.ps1");
+  assert.ok(s.includes("-RunLevel Limited"), "New-ScheduledTaskPrincipal 必须使用合法枚举 -RunLevel Limited");
+  assert.ok(!s.includes("LeastPrivilege"), "不得再使用无效枚举值 LeastPrivilege");
   assert.ok(s.includes("Get-Command node.exe"), "优先解析 node.exe 而非 .cmd 包装器");
   assert.ok(s.includes("$major -gt 22 -or ($major -eq 22 -and $minor -ge 5)"), "Node >= 22.5 版本门控");
   assert.ok(s.includes("Get-CimInstance Win32_Process"), "按命令行精确识别本安装 node 进程，避免误杀无关 node");
   assert.ok(s.includes("$serverMarker"), "只结束 CommandLine 含本安装 server\\index.mjs 的进程");
 
-  const idxWallStop = s.indexOf('Get-Process -Name "ThinkingDesktopWallpaper"');
   const idxBuild = s.indexOf('dotnet build "$PSScriptRoot');
+  assert.ok(s.indexOf('$env:ProgramData = "C:\\ProgramData"') > 0 && s.indexOf('$env:ProgramData = "C:\\ProgramData"') < idxBuild,
+    "dotnet build 前必须补齐 ProgramData 环境变量防 NuGet 空路径异常");
+  assert.ok(s.indexOf('$env:ALLUSERSPROFILE = "C:\\ProgramData"') > 0 && s.indexOf('$env:ALLUSERSPROFILE = "C:\\ProgramData"') < idxBuild,
+    "dotnet build 前必须补齐 ALLUSERSPROFILE 环境变量");
+  assert.ok(s.indexOf('$env:ProgramFiles = "C:\\Program Files"') > 0 && s.indexOf('$env:ProgramFiles = "C:\\Program Files"') < idxBuild,
+    "dotnet build 前必须补齐 ProgramFiles 环境变量");
+  assert.ok(s.indexOf('Join-Path $env:LOCALAPPDATA "Microsoft\\dotnet"') > 0 && s.indexOf('Join-Path $env:LOCALAPPDATA "Microsoft\\dotnet"') < idxBuild,
+    "dotnet build 前应识别用户级 Microsoft\\dotnet 目录");
+
+  const idxWallStop = s.indexOf('Get-Process -Name "ThinkingDesktopWallpaper"');
   const idxWallStart = s.indexOf("Start-Process $wallExe");
   assert.ok(idxWallStop > 0 && idxWallStop < idxBuild, "必须在 dotnet build 之前停止占用 exe 的壁纸宿主");
   assert.ok(idxBuild < idxWallStart, "编译成功后再启动壁纸宿主");
@@ -66,11 +105,35 @@ test("win/install.ps1：使用真实 node.exe 22.5+、编译前释放壁纸/服�
     "dotnet build 非零退出码必须在启动壁纸前拦截");
 });
 
-test("install-online.ps1：默认执行覆盖升级（保留数据），升级不改壁纸形态，完成打开原生控制台", () => {
+test("install-online.ps1：覆盖升级保留数据、无 winget 回退 dotnet-install.ps1、补齐环境变量、读 runtime.json activePort 且禁代理直连 127.0.0.1", () => {
   const s = readUtf8("scripts/install-online.ps1");
   assert.ok(s.includes('$SkipInstall = ($env:TD_SKIP_INSTALL -eq "1")'), "支持 TD_SKIP_INSTALL 显式跳过安装");
   assert.ok(s.includes('$Force = ($env:TD_FORCE -eq "1")'), "兼容 TD_FORCE=1");
   assert.ok(s.includes("if ($already -and $SkipInstall -and -not $Force)"), "不能仅因服务已在运行就默认跳过升级");
+
+  // 无 winget 自动回退微软官方 dotnet-install.ps1 -Architecture x64 用户级安装
+  assert.ok(s.includes("https://dot.net/v1/dotnet-install.ps1"), "必须支持回退到微软官方 dotnet-install.ps1");
+  assert.ok(s.includes("-Channel 8.0 -Architecture x64"), "dotnet-install.ps1 必须显式指定 -Channel 8.0 -Architecture x64");
+  assert.ok(s.includes("-ExecutionPolicy Bypass -File $dotnetScript"), "须经 powershell -ExecutionPolicy Bypass -File 执行，兼容 Restricted 策略并重置退出码");
+  assert.ok(s.includes('Join-Path $env:LOCALAPPDATA "Microsoft\\dotnet"'), "用户级安装到 %LOCALAPPDATA%\\Microsoft\\dotnet");
+  assert.ok(s.includes('[Environment]::SetEnvironmentVariable("DOTNET_ROOT"'), "持久化用户级 DOTNET_ROOT");
+  assert.ok(!s.includes('Die "没有 winget；请先安装 .NET 8 SDK'), "无 winget 时不得直接中止 .NET 8 SDK 安装");
+
+  // 补齐 ProgramData / ALLUSERSPROFILE / ProgramFiles 环境变量
+  assert.ok(s.includes('$env:ProgramData = "C:\\ProgramData"'), "缺省补齐 ProgramData");
+  assert.ok(s.includes('$env:ALLUSERSPROFILE = "C:\\ProgramData"'), "缺省补齐 ALLUSERSPROFILE");
+  assert.ok(s.includes('$env:ProgramFiles = "C:\\Program Files"'), "缺省补齐 ProgramFiles");
+
+  // 健康检查与本机接口改读 data/runtime.json activePort 且禁用代理直连 127.0.0.1（兼容 PS 5.1）
+  assert.ok(s.includes('Join-Path $InstallDir "data\\runtime.json"'), "必须从 data\\runtime.json 读取动态端口");
+  assert.ok(s.includes("$rt.activePort"), "必须解析 runtime.json 的 activePort 字段");
+  assert.ok(s.includes("[System.Net.HttpWebRequest]::Create($Uri)"), "通过 .NET HttpWebRequest 发起本机回环请求以兼容 PS 5.1 禁用代理");
+  assert.ok(s.includes("$req.Proxy = New-Object System.Net.WebProxy"), "显式使用空 WebProxy 禁用系统与环境变量代理直连 127.0.0.1");
+  assert.ok(!s.includes("-NoProxy"), "不得使用 Windows PowerShell 5.1 不支持的 -NoProxy 参数");
+  assert.ok(s.includes('Invoke-LocalHttp -Uri ($baseUrl + "/health")'), "ServiceUp 健康检查必须走禁代理回环请求");
+  assert.ok(s.includes('Invoke-LocalHttp -Uri ($script:Service + "/console")'), "/console 必须走动态端口禁代理回环请求");
+  assert.ok(s.includes('Invoke-LocalHttp -Uri ($script:Service + "/agents")'), "/agents 必须走动态端口禁代理回环请求");
+  assert.ok(s.includes('Invoke-LocalHttp -Uri ($script:Service + "/view")'), "/view 必须走动态端口禁代理回环请求");
 
   const idxStopWall = s.indexOf('Get-Process -Name "ThinkingDesktopWallpaper" -ErrorAction SilentlyContinue | Stop-Process');
   const idxExpand = s.indexOf("Expand-Archive");
