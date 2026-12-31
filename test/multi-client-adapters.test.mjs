@@ -19,7 +19,7 @@ import { register as registerAgents } from "../server/routes/agents.mjs";
 import { register as registerStats } from "../server/routes/stats.mjs";
 
 import { VENDOR_PRESETS, detectInstalled, AgentRegistry } from "../server/agents.mjs";
-import { assembleConnectors } from "../server/connectors.mjs";
+import { assembleConnectors, resolveKimiPaths } from "../server/connectors.mjs";
 import { rateFor } from "../server/pricing.mjs";
 import { mapGrokBuildLine, GrokBuildConnector } from "../connectors/grok-build.mjs";
 import { mapClaudeCodeLine } from "../connectors/claude-code.mjs";
@@ -438,4 +438,62 @@ test("Token 账本四维度（当日/本周/近7日/本月）与热力图弹窗�
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("resolveKimiPaths & assembleConnectors：打通 Windows 自定义盘符（E:\\KimiData）与自定义 path 的 Kimi 状态与会话路径", (t) => {
+  // 1) Windows 自定义盘符自动发现（E:\KimiData）
+  const winExisting = new Set([
+    "E:\\",
+    "E:\\KimiData\\kimi-agent",
+    "E:\\KimiData\\kimi-agent\\conversation-statuses.json",
+    "E:\\KimiData\\daimon-share\\daimon\\runtime\\kimi-code\\home\\sessions",
+  ]);
+  const winAuto = resolveKimiPaths({
+    plat: "win32",
+    home: "C:\\Users\\Alice",
+    appSupport: "C:\\Users\\Alice\\AppData\\Roaming",
+    drives: ["C:\\", "E:\\"],
+    existsSyncFn: (p) => winExisting.has(p),
+  });
+  assert.equal(winAuto.agentDir, "E:\\KimiData\\kimi-agent");
+  assert.equal(winAuto.wireDir, "E:\\KimiData\\daimon-share\\daimon\\runtime\\kimi-code\\home\\sessions");
+
+  // 2) bindings["kimi-desktop"].path 指向自定义数据根目录时，同时打通状态 JSON 与 wire sessions
+  const root = mkdtempSync(join(tmpdir(), "td-kimi-custom-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kimiData = join(root, "E_KimiData");
+  const agentDir = join(kimiData, "kimi-agent");
+  const wireDir = join(kimiData, "daimon-share", "daimon", "runtime", "kimi-code", "home", "sessions");
+  mkdirSync(agentDir, { recursive: true });
+  mkdirSync(wireDir, { recursive: true });
+  writeFileSync(join(agentDir, "conversation-statuses.json"), "{}");
+  writeFileSync(join(agentDir, "conversation-context-usage.json"), "{}");
+  writeFileSync(join(agentDir, "file-edit-journal.json"), "{}");
+
+  const resolved = resolveKimiPaths({ custom: kimiData });
+  assert.equal(resolved.agentDir, agentDir);
+  assert.equal(resolved.wireDir, wireDir);
+
+  const listNoText = assembleConnectors({
+    root,
+    zstdAvailable: true,
+    connectorsOff: false,
+    bindings: { "kimi-desktop": { enabled: true, captureText: false, path: kimiData } },
+  });
+  const kimiNoText = listNoText.filter((c) => c.source === "kimi-desktop");
+  assert.ok(kimiNoText.some((c) => c.path === join(agentDir, "conversation-statuses.json")), "应挂载自定义目录下的 conversation-statuses.json");
+  assert.ok(kimiNoText.some((c) => c.path === join(agentDir, "conversation-context-usage.json")), "应挂载自定义目录下的 conversation-context-usage.json");
+  assert.ok(kimiNoText.some((c) => c.path === join(agentDir, "file-edit-journal.json")), "应挂载自定义目录下的 file-edit-journal.json");
+  assert.ok(kimiNoText.some((c) => c.kind === "process"), "应挂载 Kimi 进程运行态守护");
+  assert.ok(kimiNoText.some((c) => c.kind === "activity"), "应挂载 Kimi CPU 活动兜底");
+  assert.equal(kimiNoText.some((c) => c.dir === wireDir), false, "captureText=false 不得挂载 KimiWireConnector 读取正文");
+
+  const listWithText = assembleConnectors({
+    root,
+    zstdAvailable: true,
+    connectorsOff: false,
+    bindings: { "kimi-desktop": { enabled: true, captureText: true, path: kimiData } },
+  });
+  const kimiWithText = listWithText.filter((c) => c.source === "kimi-desktop");
+  assert.ok(kimiWithText.some((c) => c.dir === wireDir), "captureText=true 应挂载 KimiWireConnector 指向自定义 sessions 目录");
 });
