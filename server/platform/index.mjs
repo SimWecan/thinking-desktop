@@ -322,15 +322,89 @@ export function isWallpaperRunningInList(list, plat = process.platform) {
   return list.some((p) => re.test(String(p?.comm || "").split(/[/\\]/).pop() || ""));
 }
 
+export const WIN_HKCU_RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+export const WIN_WALLPAPER_RUN_NAME = "ThinkingDesktopWallpaper";
+export const WIN_TRAY_RUN_NAME = "ThinkingDesktopTray";
+
+/**
+ * Windows 壁纸开关执行计划（纯函数，便于离线测试）：
+ * - enabled=false：终止 ThinkingDesktopWallpaper.exe、删除 HKCU\Run 下的 ThinkingDesktopWallpaper 自启项；
+ *   保留 ThinkingDesktopTray 自启（若存在纯托盘宿主则同步确保其自启并拉起，防失去托盘入口）。
+ * - enabled=true：若壁纸宿主已编译，恢复 HKCU\Run 下的 ThinkingDesktopWallpaper 自启项并启动壁纸宿主。
+ */
+export function buildWindowsWallpaperTogglePlan(
+  enabled,
+  { root = "", hasWallExe = true, hasTrayExe = false, hasTrayLauncher = false } = {},
+) {
+  const on = !!enabled;
+  const steps = [];
+  const wallExe = root
+    ? pathWin32.join(root, "win", "ThinkingDesktopWallpaper", "bin", "Release", "net8.0-windows", "ThinkingDesktopWallpaper.exe")
+    : "";
+  const trayExe = root
+    ? pathWin32.join(root, "win", "ThinkingDesktopWallpaper", "bin", "tray", "Release", "net8.0-windows", "ThinkingDesktopTray.exe")
+    : "";
+  const trayLauncher = root
+    ? pathWin32.join(root, "win", "start-tray-hidden.ps1")
+    : "";
+
+  if (!on) {
+    steps.push({ kind: "wallpaper-stop", file: "taskkill", args: ["/IM", "ThinkingDesktopWallpaper.exe", "/F"] });
+    steps.push({
+      kind: "wallpaper-autostart-remove",
+      file: "reg",
+      args: ["delete", WIN_HKCU_RUN_KEY, "/v", WIN_WALLPAPER_RUN_NAME, "/f"],
+    });
+    if (hasTrayLauncher && trayLauncher) {
+      const trayCmd = `powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${trayLauncher}" -Root "${root}"`;
+      steps.push({
+        kind: "tray-autostart-ensure",
+        file: "reg",
+        args: ["add", WIN_HKCU_RUN_KEY, "/v", WIN_TRAY_RUN_NAME, "/t", "REG_SZ", "/d", trayCmd, "/f"],
+      });
+    } else if (hasTrayExe && trayExe) {
+      steps.push({
+        kind: "tray-autostart-ensure",
+        file: "reg",
+        args: ["add", WIN_HKCU_RUN_KEY, "/v", WIN_TRAY_RUN_NAME, "/t", "REG_SZ", "/d", `"${trayExe}" --tray`, "/f"],
+      });
+    }
+    if (hasTrayExe && trayExe) {
+      steps.push({ kind: "tray-start", file: trayExe, args: ["--tray"], detached: true, cwd: root });
+    }
+    return steps;
+  }
+
+  if (hasWallExe && wallExe) {
+    steps.push({
+      kind: "wallpaper-autostart-restore",
+      file: "reg",
+      args: ["add", WIN_HKCU_RUN_KEY, "/v", WIN_WALLPAPER_RUN_NAME, "/t", "REG_SZ", "/d", `"${wallExe}"`, "/f"],
+    });
+    steps.push({ kind: "wallpaper-start", file: wallExe, args: [], detached: true, cwd: root });
+  }
+  return steps;
+}
+
 /**
  * 真正启动 / 停止原生壁纸宿主进程（释放 WKWebView/WebView2 GPU 与常驻内存）：
  * - macOS：通过 launchctl disable + bootout 停掉 KeepAlive 守护并退出 App，防止 10s 自动拉起及重启恢复；
  *          开启时 enable + bootstrap/kickstart（或回退 open -a）。
- * - Windows：关闭时 taskkill 结束 ThinkingDesktopWallpaper.exe；开启时尝试启动已编译宿主。
+ * - Windows：关闭时 taskkill 结束 ThinkingDesktopWallpaper.exe 并清理壁纸自启项，保留 ThinkingDesktopTray 自启；
+ *            开启时恢复壁纸自启项并启动已编译宿主。
  */
-export function setWallpaperRunning(enabled, { root = "" } = {}) {
+export function setWallpaperRunning(
+  enabled,
+  {
+    root = "",
+    platform = process.platform,
+    spawnSyncFn = spawnSync,
+    spawnFn = spawn,
+    existsSyncFn = existsSync,
+  } = {},
+) {
   const on = !!enabled;
-  if (process.platform === "darwin") {
+  if (platform === "darwin") {
     const uid = process.getuid();
     const domain = `gui/${uid}`;
     const label = "com.simwecan.thinking-desktop-wallpaper";
@@ -339,46 +413,85 @@ export function setWallpaperRunning(enabled, { root = "" } = {}) {
     const appPath = root ? join(root, "Thinking Desktop Wallpaper.app") : "";
 
     if (!on) {
-      try { spawnSync("/bin/launchctl", ["disable", service], { timeout: 3000, stdio: "ignore" }); } catch {}
-      try { spawnSync("/bin/launchctl", ["bootout", service], { timeout: 3000, stdio: "ignore" }); } catch {}
+      try { spawnSyncFn("/bin/launchctl", ["disable", service], { timeout: 3000, stdio: "ignore" }); } catch {}
+      try { spawnSyncFn("/bin/launchctl", ["bootout", service], { timeout: 3000, stdio: "ignore" }); } catch {}
       // 兜底：若用户曾手动双击 .app 启动（不在 launchd 托管内），一并优雅退出释放 GPU 与内存
-      try { spawnSync("/usr/bin/pkill", ["-TERM", "-f", "thinking-desktop-wallpaper"], { timeout: 2000, stdio: "ignore" }); } catch {}
+      try { spawnSyncFn("/usr/bin/pkill", ["-TERM", "-f", "thinking-desktop-wallpaper"], { timeout: 2000, stdio: "ignore" }); } catch {}
       return { ok: true, enabled: false, action: "stopped", platform: "darwin" };
     }
 
-    try { spawnSync("/bin/launchctl", ["enable", service], { timeout: 3000, stdio: "ignore" }); } catch {}
-    if (existsSync(plist)) {
-      const boot = spawnSync("/bin/launchctl", ["bootstrap", domain, plist], { timeout: 3000, stdio: "ignore" });
+    try { spawnSyncFn("/bin/launchctl", ["enable", service], { timeout: 3000, stdio: "ignore" }); } catch {}
+    if (existsSyncFn(plist)) {
+      const boot = spawnSyncFn("/bin/launchctl", ["bootstrap", domain, plist], { timeout: 3000, stdio: "ignore" });
       if (boot.status !== 0) {
-        try { spawnSync("/bin/launchctl", ["kickstart", "-k", service], { timeout: 3000, stdio: "ignore" }); } catch {}
+        try { spawnSyncFn("/bin/launchctl", ["kickstart", "-k", service], { timeout: 3000, stdio: "ignore" }); } catch {}
       }
       return { ok: true, enabled: true, action: "started-launchd", platform: "darwin" };
     }
-    if (appPath && existsSync(appPath)) {
+    if (appPath && existsSyncFn(appPath)) {
       try {
-        const p = spawn("/usr/bin/open", ["-a", appPath], { detached: true, stdio: "ignore" });
-        p.unref();
+        const p = spawnFn("/usr/bin/open", ["-a", appPath], { detached: true, stdio: "ignore" });
+        p?.unref?.();
       } catch {}
       return { ok: true, enabled: true, action: "started-app", platform: "darwin" };
     }
     return { ok: true, enabled: true, action: "enabled-no-host", platform: "darwin" };
   }
 
-  if (process.platform === "win32") {
-    if (!on) {
-      try { spawnSync("taskkill", ["/IM", "ThinkingDesktopWallpaper.exe", "/F"], { timeout: 3000, stdio: "ignore", windowsHide: true }); } catch {}
-      return { ok: true, enabled: false, action: "stopped", platform: "win32" };
-    }
-    const exe = root ? join(root, "win", "ThinkingDesktopWallpaper", "bin", "Release", "net8.0-windows", "ThinkingDesktopWallpaper.exe") : "";
-    if (exe && existsSync(exe)) {
+  if (platform === "win32") {
+    const wallNative = root ? join(root, "win", "ThinkingDesktopWallpaper", "bin", "Release", "net8.0-windows", "ThinkingDesktopWallpaper.exe") : "";
+    const trayNative = root ? join(root, "win", "ThinkingDesktopWallpaper", "bin", "tray", "Release", "net8.0-windows", "ThinkingDesktopTray.exe") : "";
+    const trayLauncherNative = root ? join(root, "win", "start-tray-hidden.ps1") : "";
+
+    const hasWallExe = !!(wallNative && existsSyncFn(wallNative));
+    const hasTrayExe = !!(trayNative && existsSyncFn(trayNative));
+    const hasTrayLauncher = !!(trayLauncherNative && existsSyncFn(trayLauncherNative));
+
+    const steps = buildWindowsWallpaperTogglePlan(on, { root, hasWallExe, hasTrayExe, hasTrayLauncher });
+    let startedWall = false;
+    for (const s of steps) {
       try {
-        const p = spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true });
-        p.unref();
-      } catch {}
-      return { ok: true, enabled: true, action: "started-exe", platform: "win32" };
+        if (
+          s.kind === "wallpaper-stop" ||
+          s.kind === "wallpaper-autostart-remove" ||
+          s.kind === "wallpaper-autostart-restore" ||
+          s.kind === "tray-autostart-ensure"
+        ) {
+          spawnSyncFn(s.file, s.args, { timeout: 3000, stdio: "ignore", windowsHide: true });
+        } else if (s.kind === "wallpaper-start" || s.kind === "tray-start") {
+          const p = spawnFn(s.file, s.args, { detached: true, stdio: "ignore", windowsHide: true, cwd: s.cwd || undefined });
+          p?.unref?.();
+          if (s.kind === "wallpaper-start") startedWall = true;
+        }
+      } catch { /* 单步失败继续处理其余步骤 */ }
     }
-    return { ok: true, enabled: true, action: "enabled-no-host", platform: "win32" };
+
+    if (!on) {
+      return {
+        ok: true,
+        enabled: false,
+        action: "stopped",
+        platform: "win32",
+        autostart: "wallpaper-removed-tray-kept",
+      };
+    }
+    if (startedWall) {
+      return {
+        ok: true,
+        enabled: true,
+        action: "started-exe",
+        platform: "win32",
+        autostart: "wallpaper-restored",
+      };
+    }
+    return {
+      ok: true,
+      enabled: true,
+      action: "enabled-no-host",
+      platform: "win32",
+      autostart: "skipped-no-host",
+    };
   }
 
-  return { ok: true, enabled: on, action: "config-only", platform: process.platform };
+  return { ok: true, enabled: on, action: "config-only", platform };
 }
