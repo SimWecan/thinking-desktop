@@ -181,3 +181,79 @@ test("多币种定价（$ / ¥）：支持混合币种单价、汇率折算与�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("rateSchedule 管理路由（新增/删除分段）与控制台分段单价 UI 接线", async () => {
+  const root = mkdtempSync(join(tmpdir(), "td-pricing-sched-ui-"));
+  const store = createStore({ root, fs });
+  const agents = new AgentRegistry(root);
+  agents.update("kimi-desktop", { enabled: true });
+  const router = createRouter({ maxBody: 1024 * 1024 });
+  registerStats(router, { store, root, agents });
+
+  const callRoute = async (method, urlStr, bodyObj = null) => {
+    let status = 200, out = "";
+    const req = Readable.from(bodyObj != null ? [Buffer.from(JSON.stringify(bodyObj))] : []);
+    req.method = method;
+    req.url = urlStr;
+    req.headers = {};
+    const res = {
+      writeHead(s) { status = s; return res; },
+      end(chunk) { if (chunk) out += String(chunk); },
+    };
+    await router.dispatch(req, res);
+    return { status, data: JSON.parse(out) };
+  };
+
+  try {
+    // 1) 创建基础单价 + 两个分段单价
+    await callRoute("POST", "/stats/pricing", {
+      currency: "CNY", usdToCny: 7.2,
+      rates: { "kimi-desktop": { input: 10, cacheRead: 1, output: 30, currency: "CNY" } },
+    });
+    const add1 = await callRoute("POST", "/stats/pricing", {
+      currency: "CNY", usdToCny: 7.2, effectiveFrom: "2026-12-20",
+      rates: { "kimi-desktop": { input: 5, cacheRead: 0.5, output: 15, currency: "CNY" } },
+    });
+    assert.equal(add1.status, 200);
+    assert.equal(add1.data.rateSchedule.length, 2);
+
+    const add2 = await callRoute("POST", "/stats/pricing", {
+      currency: "CNY", usdToCny: 7.2, effectiveFrom: "2026-12-28",
+      rates: { "kimi-desktop": { input: 2, cacheRead: 0.2, output: 8, currency: "CNY" } },
+    });
+    assert.equal(add2.status, 200);
+    assert.equal(add2.data.rateSchedule.length, 3);
+
+    // 2) 不允许删除 1970-01-01 历史基线
+    const badDel = await callRoute("POST", "/stats/pricing", { deleteEffectiveFrom: "1970-01-01" });
+    assert.equal(badDel.status, 400);
+
+    // 3) 删除 2026-12-28 后剩 2 段，删除 2026-12-20 后仅余基线则自动还原为统一单价
+    const del1 = await callRoute("POST", "/stats/pricing", { deleteEffectiveFrom: "2026-12-28" });
+    assert.equal(del1.status, 200);
+    assert.equal(del1.data.rateSchedule.length, 2);
+    assert.equal(del1.data.rates["kimi-desktop"].input, 5);
+
+    const del2 = await callRoute("POST", "/stats/pricing", { deleteEffectiveFrom: "2026-12-20" });
+    assert.equal(del2.status, 200);
+    assert.deepEqual(del2.data.rateSchedule, []);
+    assert.equal(del2.data.rates["kimi-desktop"].input, 10);
+
+    // 4) 校验控制台 HTML / main.js / i18n.js 分段单价可视化管理面板接线
+    const html = fs.readFileSync(new URL("../web/console.html", import.meta.url), "utf8");
+    const mainJs = fs.readFileSync(new URL("../web/console/main.js", import.meta.url), "utf8");
+    const i18nJs = fs.readFileSync(new URL("../web/console/i18n.js", import.meta.url), "utf8");
+    assert.ok(html.includes('id="pricingScheduleBox"') && html.includes('id="pricingScheduleList"') && html.includes('id="pricingScheduleAdd"'),
+      "console.html 须提供 rateSchedule 可视化管理区与新增分段按钮");
+    assert.ok(mainJs.includes("function renderPricingSchedule()") && mainJs.includes("deletePricingSchedule"),
+      "main.js 须实现分段单价渲染、载入编辑与删除");
+    assert.ok(mainJs.includes("deleteEffectiveFrom"), "main.js 须调用 deleteEffectiveFrom 接口删除分段");
+    for (const key of ["pricingScheduleTitle", "pricingScheduleAdd", "pricingScheduleEmpty", "pricingScheduleFrom", "pricingScheduleEdit", "pricingScheduleDel"]) {
+      const hits = i18nJs.match(new RegExp(`\\b${key}:`, "g")) || [];
+      assert.ok(hits.length >= 2, `i18n.js 须具备中英文双语词条: ${key}`);
+    }
+    store.flushOnExit();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

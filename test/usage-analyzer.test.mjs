@@ -810,3 +810,82 @@ test("Kimi 仅完整匹配旧版首块之后的跨日重放时排除实时累计
     assert.equal(analyze(stale).totalTokens, 28);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("当日账本写盘竞态回归：POST /stats/analyze(sync:true) 同步回填 store 内存，后续 saveStats/flushOnExit 绝不冲空当日 stats 文件", async () => {
+  const root = mkdtempSync(join(tmpdir(), "td-ledger-race-"));
+  const today = localDayKey();
+  const tsToday = dayRange(today).startMs + 3600_000;
+  try {
+    const kimiWireDir = join(root, "mock-kimi", "ws1", "conv-1");
+    mkdirSync(kimiWireDir, { recursive: true });
+    writeFileSync(join(kimiWireDir, "wire.jsonl"), JSON.stringify({
+      type: "usage.record",
+      time: tsToday,
+      model: "kimi-k2",
+      usage: { inputOther: 8000, inputCacheRead: 12000, output: 1500 },
+    }) + "\n");
+
+    const agents = { bindings: { "kimi-desktop": { enabled: true } } };
+    const store = createStore({ root, fs });
+    const analyzer = createUsageAnalyzer({
+      root,
+      agents,
+      paths: {
+        "kimi-wire": join(root, "mock-kimi"),
+        "kimi-agent": join(root, "none"),
+        "deepseek-harness": join(root, "none"),
+        "gemini-desktop": join(root, "none"),
+        antigravity: join(root, "none"),
+        "codex-sessions": join(root, "none"),
+        anthropic: join(root, "none"),
+        cline: [],
+      },
+      connectorsOff: false,
+    });
+    const router = createRouter({ maxBody: 1024 * 1024 });
+    registerStats(router, { store, root, usageAnalyzer: analyzer, agents });
+
+    const callRoute = async (method, urlStr, bodyObj = null) => {
+      let status = 200, out = "";
+      const req = Readable.from(bodyObj != null ? [Buffer.from(JSON.stringify(bodyObj))] : []);
+      req.method = method;
+      req.url = urlStr;
+      req.headers = {};
+      const res = {
+        writeHead(s) { status = s; return res; },
+        end(chunk) { if (chunk) out += String(chunk); },
+      };
+      await router.dispatch(req, res);
+      return { status, data: JSON.parse(out) };
+    };
+
+    // 1) 初始内存 usage 为空；执行 POST /stats/analyze (sync: true)
+    assert.deepEqual(store.statsSnapshot().usage, {});
+    const res = await callRoute("POST", "/stats/analyze", { scope: "bound", days: 7, sync: true });
+    assert.equal(res.status, 200);
+    assert.ok(res.data.syncedDates.includes(today));
+
+    // 2) 必须已同步回填进 store 内存
+    const memSnap = store.statsSnapshot();
+    assert.equal(memSnap.usage["kimi-desktop"]?.input, 8000, "analyze sync 必须回填 store 内存 usageBySource");
+    assert.equal(memSnap.usage["kimi-desktop"]?.cacheRead, 12000);
+    assert.equal(memSnap.usage["kimi-desktop"]?.output, 1500);
+
+    // 3) 触发非 token 事件并立刻写盘（模拟 saveStats 4s 定时器或退出落盘），磁盘当日账本不得被冲空
+    store.pushEvent({ source: "kimi-desktop", type: "status", ts: Date.now(), payload: { running: 0 } });
+    store.flushOnExit();
+    const diskAfterFlush = JSON.parse(fs.readFileSync(join(root, "data", `stats-${today}.json`), "utf8"));
+    assert.equal(diskAfterFlush.usage["kimi-desktop"]?.input, 8000, "flushOnExit/writeStats 不得冲空当日已同步用量");
+    assert.equal(diskAfterFlush.usage["kimi-desktop"]?.output, 1500);
+
+    // 4) 即使另一份空内存 store 直接 flushOnExit，writeStats 非破坏性合并也必须保留磁盘上更丰富的当日 usage
+    const emptyStore = createStore({ root, fs });
+    assert.deepEqual(emptyStore.statsSnapshot().usage, {});
+    emptyStore.flushOnExit();
+    const diskAfterEmptyFlush = JSON.parse(fs.readFileSync(join(root, "data", `stats-${today}.json`), "utf8"));
+    assert.equal(diskAfterEmptyFlush.usage["kimi-desktop"]?.input, 8000, "空内存 store 写盘时须非破坏性保留磁盘 usage");
+    assert.equal(emptyStore.statsSnapshot().usage["kimi-desktop"]?.input, 8000, "非破坏性写盘同步补回内存");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

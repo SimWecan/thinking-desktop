@@ -26,11 +26,12 @@ function loadDayStatsFile(root, date) {
 }
 
 /**
- * 将逆向分析出的每日用量非破坏性同步回 data/stats-YYYY-MM-DD.json：
- * 保留 totalEvents/tools/sources/tokens，仅当分析总量大于已存用量时更新对应 source。
+ * 将逆向分析出的每日用量非破坏性同步回 data/stats-YYYY-MM-DD.json，
+ * 若为当日统计则同步合并回填 store 内存，避免后续 store.saveStats() 空内存覆盖冲空当日账本。
  */
-function syncStatsLedger(root, dayResults = []) {
+function syncStatsLedger(root, dayResults = [], store = null) {
   const syncedDates = [];
+  const todayKey = store?.statsSnapshot?.()?.date || localDayKey();
   for (const day of dayResults) {
     if (!day || !day.date || !(day.totalTokens > 0)) continue;
     const existing = loadDayStatsFile(root, day.date) || {
@@ -75,10 +76,17 @@ function syncStatsLedger(root, dayResults = []) {
         }
       }
     }
+    if (day.date === todayKey) {
+      store?.mergeUsage?.(day.date, nextUsage);
+    }
     if (changed) {
       try {
-        mkdirSync(join(root, "data"), { recursive: true });
-        writeFileSync(join(root, "data", `stats-${day.date}.json`), JSON.stringify({ ...existing, usage: nextUsage }));
+        const dataDir = join(root, "data");
+        mkdirSync(dataDir, { recursive: true });
+        const target = join(dataDir, `stats-${day.date}.json`);
+        const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+        writeFileSync(tmp, JSON.stringify({ ...existing, usage: nextUsage }));
+        renameSync(tmp, target);
         syncedDates.push(day.date);
       } catch { /* 写盘失败不影响响应 */ }
     }
@@ -272,7 +280,7 @@ export function register(router, ctx) {
     const enrichedMonthDays = Array.isArray(result.monthDays)
       ? result.monthDays.map((d) => ({ ...d, totalEvents: Number(map.get(d.date)?.totalEvents) || 0 }))
       : undefined;
-    const syncedDates = (sync && !usageAnalyzer?.connectorsOff) ? syncStatsLedger(root, enrichedDays) : [];
+    const syncedDates = (sync && !usageAnalyzer?.connectorsOff) ? syncStatsLedger(root, enrichedDays, store) : [];
     let codexHeatmap = {};
     if (enrichedMonthDays) {
       try {
@@ -335,11 +343,32 @@ export function register(router, ctx) {
       res.end(JSON.stringify({ ok: false, error: "effectiveFrom must be a valid YYYY-MM-DD date" }));
       return;
     }
+    const rawDeleteEffective = String(body.deleteEffectiveFrom ?? "").trim();
+    const deleteEffectiveFrom = normalizeEffectiveDate(rawDeleteEffective);
+    if (rawDeleteEffective && !deleteEffectiveFrom) {
+      res.writeHead(400, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: false, error: "deleteEffectiveFrom must be a valid YYYY-MM-DD date" }));
+      return;
+    }
 
     let nextInput;
     let appliedEffectiveFrom = "";
     if (body.reset === true) {
       nextInput = { currency, usdToCny, rates: {}, rateSchedule: [] };
+    } else if (deleteEffectiveFrom) {
+      if (deleteEffectiveFrom === BASELINE_EFFECTIVE_DATE) {
+        res.writeHead(400, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: false, error: "cannot delete baseline pricing schedule entry" }));
+        return;
+      }
+      const remaining = (current.rateSchedule || []).filter((s) => s.effectiveFrom !== deleteEffectiveFrom);
+      const onlyBaseline = remaining.length === 1 && remaining[0].effectiveFrom === BASELINE_EFFECTIVE_DATE;
+      if (onlyBaseline) {
+        nextInput = { currency, usdToCny, rates: remaining[0].rates, rateSchedule: [] };
+      } else {
+        const draft = normalizePricingConfig({ currency, usdToCny, rates: current.rates, rateSchedule: remaining });
+        nextInput = { ...draft, rates: pricingForDate(draft, localDayKey()).rates };
+      }
     } else if (hasRates && effectiveFrom) {
       // 分段调价：保留 effectiveFrom 之前的旧单价快照与之后的既有未来快照，仅自 effectiveFrom 起应用新价
       const kept = (current.rateSchedule || []).filter((s) => s.effectiveFrom < effectiveFrom);

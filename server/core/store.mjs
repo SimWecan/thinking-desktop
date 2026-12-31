@@ -62,7 +62,7 @@ function seriesFrom(buckets, now, seconds = 60) {
 }
 
 export function createStore({ root, fs: fsp }) {
-  const { readFileSync, writeFileSync, mkdirSync, appendFileSync, readdirSync, unlinkSync } = fsp;
+  const { readFileSync, writeFileSync, mkdirSync, appendFileSync, readdirSync, unlinkSync, renameSync } = fsp;
   const fsPromises = fsp.promises || null;
   let dataDirReady = false;
   const ensureDataDir = () => {
@@ -337,10 +337,79 @@ export function createStore({ root, fs: fsp }) {
     return false;
   }
 
+  function usageTotalOf(u) {
+    if (!u || typeof u !== "object") return 0;
+    return (Math.max(0, Number(u.input) || 0))
+      + (Math.max(0, Number(u.cacheRead) || 0))
+      + (Math.max(0, Number(u.output) || 0));
+  }
+
+  function normalizeUsageRecord(u, prev = null) {
+    return {
+      input: Math.max(0, Number(u.input) || 0),
+      cacheRead: Math.max(0, Number(u.cacheRead) || 0),
+      output: Math.max(0, Number(u.output) || 0),
+      turns: Math.max(0, Number(u.turns) || 0),
+      model: u.model || prev?.model || null,
+      ...(u.method ? { method: u.method } : (prev?.method ? { method: prev.method } : {})),
+      ...(u.exactTurns != null ? { exactTurns: Math.max(0, Number(u.exactTurns) || 0) } : {}),
+      ...(u.estimatedTurns != null ? { estimatedTurns: Math.max(0, Number(u.estimatedTurns) || 0) } : {}),
+      ...(u.filesScanned != null ? { filesScanned: Math.max(0, Number(u.filesScanned) || 0) } : {}),
+    };
+  }
+
+  /**
+   * 非破坏性回填当日用量到内存 usageBySource：
+   * 供 POST /stats/analyze (sync:true) 写盘后同步回填内存，防止后续 saveStats() 空内存覆盖冲空当日账本。
+   */
+  function mergeUsage(date, incomingUsage) {
+    rolloverDay();
+    if (!incomingUsage || typeof incomingUsage !== "object") return false;
+    if (date && date !== statsDay) return false;
+    let changed = false;
+    // 清理独立 antigravity 通道下遗留的 gemini-desktop/gemini-antigravity 重复项
+    if (incomingUsage.antigravity && !incomingUsage["gemini-desktop"] && usageBySource.get("gemini-desktop")?.model === "gemini-antigravity") {
+      usageBySource.delete("gemini-desktop");
+      changed = true;
+    }
+    for (const [src, u] of Object.entries(incomingUsage)) {
+      if (!u || typeof u !== "object") continue;
+      const prev = usageBySource.get(src);
+      const prevTot = usageTotalOf(prev);
+      const newTot = usageTotalOf(u);
+      const shouldTake = newTot > prevTot
+        || (newTot > 0 && newTot === prevTot && !prev?.method && !!u.method);
+      if (shouldTake) {
+        usageBySource.set(src, normalizeUsageRecord(u, prev));
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function writeStats() {
     try {
       ensureDataDir();
-      writeFileSync(`${root}/data/stats-${statsDay}.json`, JSON.stringify(statsSnapshotForDay()));
+      const target = `${root}/data/stats-${statsDay}.json`;
+      // 非破坏性写盘：若磁盘上已存在同日且更大口径的 usage（如 /stats/analyze 刚回写），先合并保留再落盘
+      try {
+        const disk = JSON.parse(readFileSync(target, "utf8"));
+        if (disk && disk.date === statsDay && disk.usage && typeof disk.usage === "object") {
+          mergeUsage(statsDay, disk.usage);
+        }
+      } catch { /* 首次写盘或坏文件忽略 */ }
+      const payload = JSON.stringify(statsSnapshotForDay());
+      if (typeof renameSync === "function") {
+        const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+        try {
+          writeFileSync(tmp, payload);
+          renameSync(tmp, target);
+          return;
+        } catch {
+          try { unlinkSync?.(tmp); } catch {}
+        }
+      }
+      writeFileSync(target, payload);
     } catch { /* 落盘失败不影响运行 */ }
   }
 
@@ -695,6 +764,7 @@ export function createStore({ root, fs: fsp }) {
     statsSnapshot,
     loadStats,
     saveStats,
+    mergeUsage,
     rolloverDay,
     reloadPricing,
     /** 恢复真实事件流：回放暂停期间缓冲的事件（须先清 testPausedAt 再调用） */

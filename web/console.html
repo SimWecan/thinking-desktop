@@ -241,6 +241,29 @@
   }
   .p-row input[type=number] { text-align: right; }
   .p-row select { cursor: pointer; color: var(--dim); text-align: center; }
+  .pricing-schedule-box {
+    border: 1px solid var(--line); background: rgba(255,255,255,.015);
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .pricing-schedule-head {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .pricing-schedule-title { font-size: 10px; color: var(--dim); letter-spacing: .8px; font-weight: 500; }
+  .pricing-schedule-count { font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .pricing-schedule-list { display: flex; flex-direction: column; gap: 6px; }
+  .ps-item {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 6px 8px; border: 1px solid var(--line); background: rgba(12,13,17,.65);
+  }
+  .ps-item.active { border-color: rgba(125,211,252,.45); background: rgba(56,189,248,.05); }
+  .ps-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+  .ps-date-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--paper); font-variant-numeric: tabular-nums; }
+  .ps-rates { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ps-chip {
+    font-size: 10px; color: var(--dim); background: rgba(255,255,255,.04);
+    border: 1px solid var(--line); padding: 1px 6px; border-radius: 3px; font-variant-numeric: tabular-nums;
+  }
+  .ps-actions { display: flex; gap: 5px; align-items: center; flex: none; }
 
   /* ---------- 通道与绑定 ---------- */
   table.ch { width: 100%; border-collapse: collapse; font-size: 11px; }
@@ -793,6 +816,14 @@
               <span style="text-align:right" data-i18n="pColOut">输出 / 1M</span>
             </div>
             <div id="pricingRows"><div class="note" style="padding:10px" data-i18n="loading">加载中…</div></div>
+          </div>
+          <div class="pricing-schedule-box" id="pricingScheduleBox">
+            <div class="pricing-schedule-head">
+              <span class="pricing-schedule-title" data-i18n="pricingScheduleTitle">分段生效单价计划（rateSchedule）</span>
+              <span class="pricing-schedule-count" id="pricingScheduleCount"></span>
+              <button type="button" class="btn ghost" id="pricingScheduleAdd" style="margin-left:auto;padding:2px 8px;font-size:10px" data-i18n="pricingScheduleAdd">+ 新增分段</button>
+            </div>
+            <div class="pricing-schedule-list" id="pricingScheduleList"></div>
           </div>
           <div class="note" id="pricingMsg" style="margin:0" data-i18n="pricingNote">单价单位为每百万（1M）Tokens；可为不同 AI 分别设置 $ 或 ¥ 单价，软件在逆向解析 Tokens 消耗后按所选结算币种统一换算汇总。</div>
         </div>
