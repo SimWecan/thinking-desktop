@@ -199,6 +199,60 @@ function Install-Dotnet8UserLevel {
   Ensure-WindowsEnv
 }
 
+function Test-ValidPrebuiltExe {
+  param([string]$ExePath)
+  if ([string]::IsNullOrWhiteSpace($ExePath) -or -not (Test-Path $ExePath)) { return $false }
+  try {
+    $fi = Get-Item $ExePath -ErrorAction Stop
+    if ($fi.Length -lt 4096) { return $false }
+    $fs = [System.IO.File]::OpenRead($ExePath)
+    try {
+      $hdr = New-Object byte[] 2
+      if ($fs.Read($hdr, 0, 2) -ne 2) { return $false }
+      return ($hdr[0] -eq 0x4D -and $hdr[1] -eq 0x5A)
+    } finally {
+      $fs.Dispose()
+    }
+  } catch {
+    return $false
+  }
+}
+
+function Test-PrebuiltHostsReady {
+  param([string]$TargetDir, [string]$ModeName)
+  if ($env:TD_FORCE_BUILD -eq "1") { return $false }
+  $prebuiltDir = Join-Path $TargetDir "win\prebuilt"
+  $trayReady = Test-ValidPrebuiltExe -ExePath (Join-Path $prebuiltDir "ThinkingDesktopTray.exe")
+  if ($ModeName -eq "ledger") { return $trayReady }
+  $wallReady = Test-ValidPrebuiltExe -ExePath (Join-Path $prebuiltDir "ThinkingDesktopWallpaper.exe")
+  return ($wallReady -and $trayReady)
+}
+
+function Ensure-Dotnet8Sdk {
+  $sdkOk = Test-Dotnet8Sdk
+  if ($sdkOk) { return }
+  if ($SkipPrereq) { Die "壁纸宿主需要 .NET 8 SDK: https://dotnet.microsoft.com/download" }
+  if (Get-Command winget -ErrorAction SilentlyContinue) {
+    Warn "未找到 .NET 8 SDK, 尝试用 winget 安装 (壁纸宿主编译需要)..."
+    try {
+      winget install --id Microsoft.DotNet.SDK.8 -e --silent --accept-package-agreements --accept-source-agreements
+    } catch {
+      Warn "winget 安装 .NET 8 SDK 失败, 将自动回退到微软官方 dotnet-install.ps1 用户级安装..."
+    }
+    RefreshPath
+    $sdkOk = Test-Dotnet8Sdk
+  } else {
+    Warn "未检测到 winget, 自动回退到微软官方 dotnet-install.ps1 用户级安装 .NET 8 SDK..."
+  }
+  if (-not $sdkOk) {
+    Install-Dotnet8UserLevel
+    $sdkOk = Test-Dotnet8Sdk
+  }
+  if (-not $sdkOk) {
+    Die "安装后仍未检测到 .NET 8 SDK, 请手动安装: https://dotnet.microsoft.com/download"
+  }
+}
+
 Ensure-WindowsEnv
 New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
 try {
@@ -208,8 +262,8 @@ try {
     Say "检测到 Thinking Desktop 服务已在运行且 TD_SKIP_INSTALL=1, 跳过下载与安装, 直接进入配置."
   } else {
     if ($already) { Say "检测到已有安装, 执行覆盖升级 (保留配置与历史数据)..." }
-    # ---------- 2. 前置: Node.js 22.5+ / .NET 8 SDK ----------
-    Step "1/5 检查 Node.js 与 .NET SDK..."
+    # ---------- 2. 前置: Node.js 22.5+ (若安装包不含预编译宿主, 会在解压后按需安装 .NET 8 SDK) ----------
+    Step "1/5 检查 Node.js 运行环境..."
     $node = Get-Command node.exe -ErrorAction SilentlyContinue
     if (-not $node) { $node = Get-Command node -ErrorAction SilentlyContinue }
     $nodeOk = $false
@@ -232,30 +286,6 @@ try {
       if (-not $node) { Die "Node.js 安装后仍找不到 node, 请重开一个终端再运行本脚本." }
     }
     Say ("    node " + (& $node.Source -v))
-
-    $sdkOk = Test-Dotnet8Sdk
-    if (-not $sdkOk) {
-      if ($SkipPrereq) { Die "壁纸宿主需要 .NET 8 SDK: https://dotnet.microsoft.com/download" }
-      if (Get-Command winget -ErrorAction SilentlyContinue) {
-        Warn "未找到 .NET 8 SDK, 尝试用 winget 安装 (壁纸宿主编译需要)..."
-        try {
-          winget install --id Microsoft.DotNet.SDK.8 -e --silent --accept-package-agreements --accept-source-agreements
-        } catch {
-          Warn "winget 安装 .NET 8 SDK 失败, 将自动回退到微软官方 dotnet-install.ps1 用户级安装..."
-        }
-        RefreshPath
-        $sdkOk = Test-Dotnet8Sdk
-      } else {
-        Warn "未检测到 winget, 自动回退到微软官方 dotnet-install.ps1 用户级安装 .NET 8 SDK..."
-      }
-      if (-not $sdkOk) {
-        Install-Dotnet8UserLevel
-        $sdkOk = Test-Dotnet8Sdk
-      }
-      if (-not $sdkOk) {
-        Die "安装后仍未检测到 .NET 8 SDK, 请手动安装: https://dotnet.microsoft.com/download"
-      }
-    }
 
     # ---------- 3. 下载 + 校验 + 解压 ----------
     Step "2/5 下载安装包..."
@@ -341,9 +371,14 @@ try {
     @("logs", "data", "config") | ForEach-Object { New-Item -ItemType Directory -Path (Join-Path $InstallDir $_) -Force | Out-Null }
     if (-not (Test-Path (Join-Path $InstallDir "server\index.mjs"))) { Die "安装包结构异常: 缺少 server\index.mjs" }
 
-    # ---------- 4. 注册自启 + 编译启动壁纸/纯托盘宿主 ----------
-    Step ("4/5 注册登录自启并编译宿主 (mode=" + $InstallMode + ")...")
+    # ---------- 4. 注册自启 + 按需免 SDK 部署预编译宿主或源码编译 ----------
+    Step ("4/5 注册登录自启并部署宿主 (mode=" + $InstallMode + ")...")
     Ensure-WindowsEnv
+    if (Test-PrebuiltHostsReady -TargetDir $InstallDir -ModeName $InstallMode) {
+      Say "    检测到有效预编译宿主 (win\prebuilt), 跳过 .NET 8 SDK 安装与 dotnet build."
+    } else {
+      Ensure-Dotnet8Sdk
+    }
     $installer = Join-Path $InstallDir "win\install.ps1"
     if (-not (Test-Path $installer)) { Die "安装包缺少 win\install.ps1" }
     & powershell -NoProfile -ExecutionPolicy Bypass -File $installer -Mode $InstallMode

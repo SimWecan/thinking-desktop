@@ -1,12 +1,12 @@
 # Windows 云端构建与测试流水线
 # 触发时机：main 分支推送、针对 main 的 PR、v* 标签推送，以及手动 workflow_dispatch。
 # 在微软托管的真实 Windows（windows-latest）机器上完成：
-#   1) .NET 8 编译与自包含发布 Windows 原生宿主（壁纸 / 托盘 / 控制台）
-#   2) 用 Windows PowerShell 5.1 与 PowerShell 7 双引擎解析校验安装脚本语法（防中文/编码解析错误）
+#   1) .NET 8 编译与自包含发布双宿主（ThinkingDesktopWallpaper.exe 与 ThinkingDesktopTray.exe）
+#   2) 用 Windows PowerShell 5.1 与 PowerShell 7 双引擎解析校验全部安装/守护/托盘脚本语法
 #   3) 在 Windows 上运行全量 npm test 单元与契约测试
-#   4) 构建可复现 Thinking-Desktop-<ver>-win.zip / Thinking-Desktop-win.zip（含 .sha256）
-#   5) 解压 win.zip 到临时目录真实启动 Node 服务做 /health、/console、/stats/pricing 冒烟
-#   6) 上传 CI 构建产物；打 v* 标签时仅额外上传「预编译原生宿主包」到 Release（不覆盖 release.yml 的源码包，避免哈希漂移）
+#   4) 构建含预编译双宿主（保留 C# 源码审计）的 Thinking-Desktop-<ver>-win.zip / Thinking-Desktop-win.zip（含 .sha256）
+#   5) 解压 win.zip 到临时目录校验双宿主与源码并真实启动 Node 服务做 /health、/console、/stats/pricing 冒烟
+#   6) 上传 CI 构建产物；打 v* 标签时将预编译双宿主 win.zip、.sha256 与独立预编译宿主包发布到 Release
 name: windows-ci
 
 on:
@@ -55,26 +55,31 @@ jobs:
           npm -v
           dotnet --version
 
-      - name: Build Windows native host (Release)
+      - name: Build Windows native hosts (Wallpaper + Tray, Release)
         shell: pwsh
         run: |
           dotnet build win/ThinkingDesktopWallpaper/ThinkingDesktopWallpaper.csproj -c Release
-          if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) { throw "Wallpaper dotnet build failed with exit code $LASTEXITCODE" }
+          dotnet build win/ThinkingDesktopWallpaper/ThinkingDesktopTray.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw "Tray dotnet build failed with exit code $LASTEXITCODE" }
 
-      - name: Publish self-contained native host (win-x64)
+      - name: Publish self-contained native hosts (win-x64, Wallpaper + Tray)
         shell: pwsh
         run: |
           dotnet publish win/ThinkingDesktopWallpaper/ThinkingDesktopWallpaper.csproj -c Release -r win-x64 --self-contained true -o dist/native-host
-          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
-          $exe = "dist/native-host/ThinkingDesktopWallpaper.exe"
-          if (-not (Test-Path $exe)) { throw "Published executable not found: $exe" }
-          Write-Host "Native host executable ready: $((Get-Item $exe).Length) bytes"
+          if ($LASTEXITCODE -ne 0) { throw "Wallpaper dotnet publish failed with exit code $LASTEXITCODE" }
+          dotnet publish win/ThinkingDesktopWallpaper/ThinkingDesktopTray.csproj -c Release -r win-x64 --self-contained true -o dist/native-host
+          if ($LASTEXITCODE -ne 0) { throw "Tray dotnet publish failed with exit code $LASTEXITCODE" }
+          foreach ($exe in @("dist/native-host/ThinkingDesktopWallpaper.exe", "dist/native-host/ThinkingDesktopTray.exe")) {
+            if (-not (Test-Path $exe)) { throw "Published executable not found: $exe" }
+            Write-Host "Native host executable ready: $exe ($((Get-Item $exe).Length) bytes)"
+          }
 
       - name: Parse PowerShell scripts with Windows PowerShell 5.1
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          foreach ($f in @("win/install.ps1", "scripts/install-online.ps1")) {
+          foreach ($f in @("win/install.ps1", "scripts/install-online.ps1", "win/server-supervisor.ps1", "win/start-tray-hidden.ps1")) {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) $f), [ref]$tokens, [ref]$errors)
             if ($errors.Count -gt 0) {
@@ -88,7 +93,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          foreach ($f in @("win/install.ps1", "scripts/install-online.ps1")) {
+          foreach ($f in @("win/install.ps1", "scripts/install-online.ps1", "win/server-supervisor.ps1", "win/start-tray-hidden.ps1")) {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) $f), [ref]$tokens, [ref]$errors)
             if ($errors.Count -gt 0) {
@@ -103,13 +108,14 @@ jobs:
         run: npm test
         timeout-minutes: 10
 
-      - name: Build deterministic Windows source package (win.zip)
-        shell: pwsh
+      - name: Verify deterministic source package and bundle prebuilt dual hosts into win.zip
+        shell: bash
         run: |
+          set -euo pipefail
           npm run build:win
-          if ($LASTEXITCODE -ne 0) { throw "build:win failed" }
+          bash scripts/build-win.sh --prebuilt-dir dist/native-host
 
-      - name: Package prebuilt self-contained native host zip
+      - name: Package standalone prebuilt self-contained native hosts zip
         shell: pwsh
         run: |
           $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
@@ -118,13 +124,24 @@ jobs:
           if (-not (Test-Path $dest)) { throw "Prebuilt zip missing: $dest" }
           Write-Host "Prebuilt host zip created: $dest ($((Get-Item $dest).Length) bytes)"
 
-      - name: Smoke-test packaged win.zip (extract, boot isolated server, probe endpoints)
+      - name: Smoke-test packaged win.zip (verify prebuilt dual hosts + source audit + boot server)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $smokeDir = Join-Path $env:RUNNER_TEMP ("td-win-smoke-" + [guid]::NewGuid().ToString("N"))
           Expand-Archive -Path "dist/Thinking-Desktop-win.zip" -DestinationPath $smokeDir -Force
-          if (-not (Test-Path (Join-Path $smokeDir "server\index.mjs"))) { throw "win.zip root layout invalid: missing server/index.mjs" }
+          foreach ($rel in @(
+            "server\index.mjs",
+            "win\prebuilt\ThinkingDesktopWallpaper.exe",
+            "win\prebuilt\ThinkingDesktopTray.exe",
+            "win\prebuilt\prebuilt-manifest.json",
+            "win\ThinkingDesktopWallpaper\Program.cs",
+            "win\ThinkingDesktopWallpaper\ThinkingDesktopTray.csproj"
+          )) {
+            if (-not (Test-Path (Join-Path $smokeDir $rel))) {
+              throw "win.zip layout invalid: missing $rel"
+            }
+          }
           node scripts/smoke-server.mjs $smokeDir
           if ($LASTEXITCODE -ne 0) { throw "Packaged win.zip smoke test failed" }
           Remove-Item $smokeDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -141,9 +158,12 @@ jobs:
             dist/Thinking-Desktop-win.zip.sha256
             dist/ThinkingDesktopWallpaper-prebuilt-win-x64-*.zip
 
-      - name: Attach prebuilt native host to GitHub Release on tags
+      - name: Attach Windows packages with prebuilt dual hosts to GitHub Release on tags
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
+            dist/Thinking-Desktop-*-win.zip
+            dist/Thinking-Desktop-win.zip
+            dist/Thinking-Desktop-win.zip.sha256
             dist/ThinkingDesktopWallpaper-prebuilt-win-x64-*.zip
