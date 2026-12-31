@@ -35,12 +35,14 @@ internal sealed class EndpointMonitor : IDisposable
 
     private static string FindRuntimeFile()
     {
-        // 安装脚本从 bin/Release/net8.0-windows 启动，工作目录不一定是服务目录。
+        // 兼容 bin/Release 与 bin/tray/Release 等多级输出目录，优先向上定位包含 server/index.mjs 的安装根。
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
         {
             if (File.Exists(Path.Combine(dir.FullName, "server", "index.mjs")))
                 return Path.Combine(dir.FullName, "data", "runtime.json");
         }
+        if (File.Exists(Path.Combine(Environment.CurrentDirectory, "server", "index.mjs")))
+            return Path.Combine(Environment.CurrentDirectory, "data", "runtime.json");
         return Path.Combine(AppContext.BaseDirectory, "data", "runtime.json");
     }
 
