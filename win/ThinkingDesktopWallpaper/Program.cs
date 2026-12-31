@@ -15,11 +15,19 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        var exeName = Path.GetFileNameWithoutExtension(Application.ExecutablePath);
         var consoleOnly = args.Contains("--console", StringComparer.OrdinalIgnoreCase);
-        // 控制台与壁纸可以独立运行；同类进程仍保持单实例，避免叠出双层渲染。
-        using var singleInstance = new Mutex(true,
-            consoleOnly ? @"Local\ThinkingDesktopConsole" : @"Local\ThinkingDesktopWallpaper",
-            out var createdNew);
+        var trayOnly = !consoleOnly && (
+            args.Contains("--tray", StringComparer.OrdinalIgnoreCase) ||
+            string.Equals(exeName, "ThinkingDesktopTray", StringComparison.OrdinalIgnoreCase));
+
+        // 控制台、纯托盘与壁纸三种宿主各自维护独立单实例互斥体，避免互相阻塞或重复渲染。
+        var mutexName = consoleOnly
+            ? @"Local\ThinkingDesktopConsole"
+            : trayOnly
+                ? @"Local\ThinkingDesktopTray"
+                : @"Local\ThinkingDesktopWallpaper";
+        using var singleInstance = new Mutex(true, mutexName, out var createdNew);
         if (!createdNew) return;
 
         ApplicationConfiguration.Initialize();
@@ -30,6 +38,12 @@ internal static class Program
             using var consoleApp = new ConsoleForm(endpoints);
             endpoints.Start();
             Application.Run(consoleApp);
+            return;
+        }
+
+        if (trayOnly)
+        {
+            RunTrayOnly(endpoints);
             return;
         }
 
@@ -246,6 +260,68 @@ internal static class Program
         keep.Start();
 
         tray.Show();
+        endpoints.Start();
+        Application.Run();
+    }
+
+    /// 纯托盘模式（--tray 或独立编译的 ThinkingDesktopTray.exe）：
+    /// 不建 WallForm 壁纸窗与 TrayForm 桌面悬浮窗，仅驻留系统通知区图标；
+    /// 双击/右键打开控制台，点 × 隐藏回托盘，复用 EndpointMonitor 自动重连。
+    private static void RunTrayOnly(EndpointMonitor endpoints)
+    {
+        ConsoleForm console = null;
+        var exiting = false;
+
+        void ShowConsole()
+        {
+            if (console == null || console.IsDisposed)
+            {
+                console = new ConsoleForm(endpoints);
+                console.FormClosing += (_, e) =>
+                {
+                    if (!exiting && e.CloseReason == CloseReason.UserClosing)
+                    {
+                        e.Cancel = true;
+                        console.Hide();
+                    }
+                };
+                console.Show();
+            }
+            else
+            {
+                console.Show();
+                if (console.WindowState == FormWindowState.Minimized) console.WindowState = FormWindowState.Normal;
+                console.Activate();
+                console.BringToFront();
+            }
+        }
+
+        using var trayMenu = new ContextMenuStrip();
+        using var notifyIcon = new NotifyIcon
+        {
+            Text = "Thinking Desktop",
+            Icon = Win32.LoadBrandIcon(),
+            ContextMenuStrip = trayMenu,
+            Visible = true,
+        };
+
+        void ExitTray()
+        {
+            exiting = true;
+            notifyIcon.Visible = false;
+            if (console != null && !console.IsDisposed)
+            {
+                try { console.Close(); console.Dispose(); } catch { }
+                console = null;
+            }
+            Application.Exit();
+        }
+
+        trayMenu.Items.Add("打开控制台", null, (_, _) => ShowConsole());
+        trayMenu.Items.Add(new ToolStripSeparator());
+        trayMenu.Items.Add("退出", null, (_, _) => ExitTray());
+        notifyIcon.DoubleClick += (_, _) => ShowConsole();
+
         endpoints.Start();
         Application.Run();
     }

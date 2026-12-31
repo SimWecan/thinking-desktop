@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>ThinkingDesktopTray</AssemblyName>
+    <RootNamespace>ThinkingDesktopWallpaper</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <BaseIntermediateOutputPath>obj\tray\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\tray\</BaseOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+</Project>
