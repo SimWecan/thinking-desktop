@@ -14,7 +14,7 @@
     h1 { margin:0 0 6px; font-size:20px; }
     .sub { color:var(--muted); font-size:13px; margin:0 0 12px; }
     .bar { height:8px; border-radius:999px; background:rgba(255,255,255,.07); overflow:hidden; }
-    .bar > i { display:block; height:100%; width:93%; background:linear-gradient(90deg,var(--mint),var(--blue)); }
+    .bar > i { display:block; height:100%; width:96%; background:linear-gradient(90deg,var(--mint),var(--blue)); }
     ul { list-style:none; padding-left:22px; margin:10px 0; border-left:1px dashed var(--line); }
     .wrap > ul { padding-left:0; border-left:0; }
     .node { border:1px solid var(--line); background:var(--panel); border-radius:12px; padding:11px 14px; margin:8px 0; }
@@ -42,7 +42,7 @@
   <div class="wrap">
     <header>
       <h1>Thinking Desktop · 工程进度树</h1>
-      <p class="sub">任务「TD-UI8 · 执行 Break-UI 极限压测（多客户端/高频刷新/窄窗/高缩放）」已合并完成 · 来源：ProjectShow 审批中心 · 真实叶进度：14/15 (93%)</p>
+      <p class="sub">任务「TD-WIN10 · 新增 scripts/doctor.mjs 运维自检工具并更新 AI_SETUP.md」已合并完成 · 来源：ProjectShow 审批中心 · 真实叶进度：25/26 (96%)</p>
       <div class="bar"><i></i></div>
       <div class="tree-actions"><button type="button" data-tree-bulk="expand">全部展开</button><button type="button" data-tree-bulk="collapse">全部收起</button></div>
     </header>
@@ -228,15 +228,15 @@
 </ul>
   </li>
   <li data-task-id="phase_td_ui_polish_ship" data-parent-id="" data-status="draft" data-difficulty="" data-direction="">
-    <div class="node">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><button type="button" class="tree-toggle" data-tree-toggle="phase_td_ui_polish_ship" aria-expanded="true" aria-label="收起子任务：阶段五 · 手势微交互打磨、极限压测与发布验收" title="收起子任务"></button><span class="task-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span><span>阶段五 · 手势微交互打磨、极限压测与发布验收</span></strong>
-        <span class="pill" style="color:#93a7b8;border-color:#93a7b855;">draft</span>
+        <strong class="node-title"><button type="button" class="tree-toggle is-closed" data-tree-toggle="phase_td_ui_polish_ship" aria-expanded="false" aria-label="展开子任务：阶段五 · 手势微交互打磨、极限压测与发布验收" title="展开子任务"></button><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段五 · 手势微交互打磨、极限压测与发布验收</span></strong>
+        <span class="pill" title="全部 3/3 个有效子任务已完成" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">按 Emil 动效工程与 Break-UI 压测标准完成三端微交互打磨、极端边界加固、全量回归验证与设计规范沉淀。</p>
       <div class="foot"> <span class="meta">依赖：phase_td_ui_ia_redesign</span></div>
     </div>
-<ul class="subtree">
+<ul class="subtree is-collapsed">
   <li data-task-id="td_ui_07_gestures_and_layout_shift" data-parent-id="phase_td_ui_polish_ship" data-status="done" data-difficulty="0.65" data-direction="coding">
     <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
@@ -259,14 +259,183 @@
     </div>
 
   </li>
-  <li data-task-id="td_ui_09_ship_readiness_and_learn_taste" data-parent-id="phase_td_ui_polish_ship" data-status="draft" data-difficulty="0.45" data-direction="review">
-    <div class="node">
+  <li data-task-id="td_ui_09_ship_readiness_and_learn_taste" data-parent-id="phase_td_ui_polish_ship" data-status="done" data-difficulty="0.45" data-direction="review">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
       <div class="node-head">
-        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span><span>TD-UI9 · 发布前全量 UI 走查、端到端验证与设计品味沉淀</span></strong>
-        <span class="pill" style="color:#93a7b8;border-color:#93a7b855;">draft</span>
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-UI9 · 发布前全量 UI 走查、端到端验证与设计品味沉淀</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
       </div>
       <p class="goal">执行发布前全量 UI 与无障碍走查，通过单元与发布检查脚本，并将沉淀的组件约束与视觉决策回写 .impeccable.md 与验收记录。</p>
       <div class="foot"><code>.impeccable.md</code> <code>docs/ui-refactor/**</code> <code>test/**</code> <span class="meta">依赖：td_ui_08_break_ui_stress_test</span></div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+  <li data-task-id="phase_td_win_install_ops" data-parent-id="" data-status="ready" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><button type="button" class="tree-toggle is-closed" data-tree-toggle="phase_td_win_install_ops" aria-expanded="false" aria-label="展开子任务：阶段六 · Windows 免提权安装与崩溃自愈底座" title="展开子任务"></button><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段六 · Windows 免提权安装与崩溃自愈底座</span></strong>
+        <span class="pill" title="全部 3/3 个有效子任务已完成" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">消除 Windows 11 非管理员、中文用户名、PowerShell 5.1、无 winget 及禁用 VBScript 环境的安装阻断，补齐常驻崩溃自愈守护与结构化日志落盘。</p>
+
+    </div>
+<ul class="subtree is-collapsed">
+  <li data-task-id="td_win_01_ps1_encoding_and_prereq" data-parent-id="phase_td_win_install_ops" data-status="done" data-difficulty="0.55" data-direction="coding">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN1 · 修复安装脚本编码、RunLevel 参数与无 winget 依赖降级</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">修复 win/install.ps1 的 -RunLevel LeastPrivilege→Limited 与 PowerShell 5.1 中文编码吞引号问题；scripts/install-online.ps1 远端脚本去 BOM 防首行告警、无 winget 时自动回退微软官方 dotnet-install.ps1 -Architecture x64 用户级安装并补齐 ProgramData/ALLUSERSPROFILE/ProgramFiles 环境变量；健康检查改读 data/runtime.json activePort 且禁用代理直连 127.0.0.1。</p>
+      <div class="foot"><code>scripts/install-online.ps1</code> <code>win/install.ps1</code> <code>test/**</code> </div>
+    </div>
+
+  </li>
+  <li data-task-id="td_win_02_supervisor_and_logging" data-parent-id="phase_td_win_install_ops" data-status="done" data-difficulty="0.72" data-direction="coding">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN2 · 新增纯 ASCII 崩溃自愈守护脚本与日志/异常轮转落盘</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">新增纯 ASCII 的 win/server-supervisor.ps1（Local\ThinkingDesktopServerSupervisor 互斥体防多实例、.NET ProcessStartInfo 直接持有真实子进程 PID、不经 cmd /c 包装且彻底摒弃 .vbs、崩溃退避自愈重启、支持 data/supervisor.stop 优雅停机）与 win/server-main.mjs（包装日志与 uncaughtException/unhandledRejection 写入 logs/server.log 并按 10MB 轮转，记录端口迁移原因）。</p>
+      <div class="foot"><code>win/server-supervisor.ps1</code> <code>win/server-main.mjs</code> <code>server/index.mjs</code> <code>server/core/port-guard.mjs</code> <code>test/**</code> </div>
+    </div>
+
+  </li>
+  <li data-task-id="td_win_03_nonadmin_autostart_and_restart" data-parent-id="phase_td_win_install_ops" data-status="done" data-difficulty="0.68" data-direction="refactor">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN3 · 非提权 HKCU 自启降级与无计划任务重启链路闭环</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">win/install.ps1 在 Register-ScheduledTask 返回 Access is denied 时自动平滑降级为 HKCU\Software\Microsoft\Windows\CurrentVersion\Run 指向守护脚本；server/platform/index.mjs 的 restartTarget() 在 Windows 无计划任务时支持优雅自退出交由守护自动拉起；覆盖升级前可靠停止守护、托盘与旧服务进程释放文件锁。</p>
+      <div class="foot"><code>win/install.ps1</code> <code>scripts/install-online.ps1</code> <code>server/platform/index.mjs</code> <code>test/**</code> <span class="meta">依赖：td_win_01_ps1_encoding_and_prereq, td_win_02_supervisor_and_logging</span></div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+  <li data-task-id="phase_td_win_tray_decouple" data-parent-id="" data-status="draft" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><button type="button" class="tree-toggle is-closed" data-tree-toggle="phase_td_win_tray_decouple" aria-expanded="false" aria-label="展开子任务：阶段七 · Windows 纯托盘账本模式与壁纸进程解耦" title="展开子任务"></button><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段七 · Windows 纯托盘账本模式与壁纸进程解耦</span></strong>
+        <span class="pill" title="全部 2/2 个有效子任务已完成" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">将系统托盘与动态壁纸拆分为独立进程名与自启项，支持轻量化「纯托盘 Token 账本模式」，关闭壁纸后零壁纸进程与自启残留。</p>
+      <div class="foot"> <span class="meta">依赖：phase_td_win_install_ops</span></div>
+    </div>
+<ul class="subtree is-collapsed">
+  <li data-task-id="td_win_04_tray_exe_and_flag" data-parent-id="phase_td_win_tray_decouple" data-status="done" data-difficulty="0.7" data-direction="coding">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN4 · 合入 --tray 纯托盘模式并独立编译 ThinkingDesktopTray.exe</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">在 win/ThinkingDesktopWallpaper/Program.cs 合入 --tray 纯托盘模式（不建 WallForm 壁纸窗与桌面悬浮窗、双击/右键打开控制台、点 × 隐藏回托盘、复用 EndpointMonitor 自动重连），新增 win/start-tray-hidden.ps1 并独立构建产出 ThinkingDesktopTray.exe，避免与 ThinkingDesktopWallpaper.exe 同名被 /wallpaper 误判或 taskkill 误杀。</p>
+      <div class="foot"><code>win/ThinkingDesktopWallpaper/**</code> <code>win/start-tray-hidden.ps1</code> <code>scripts/build-win.sh</code> <code>test/**</code> </div>
+    </div>
+
+  </li>
+  <li data-task-id="td_win_05_wallpaper_toggle_and_ledger_mode" data-parent-id="phase_td_win_tray_decouple" data-status="done" data-difficulty="0.65" data-direction="refactor">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN5 · 壁纸开关联动 Windows 自启项与 -Mode ledger 安装选项</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">server/platform/index.mjs 的 setWallpaperRunning(false) 在 Windows 上除终止 ThinkingDesktopWallpaper.exe 外同步清理壁纸自启项而保留 ThinkingDesktopTray 自启，重新开启时恢复；install-online.ps1 与 win/install.ps1 支持 -Mode ledger|full（或 $env:TD_MODE=ledger）一步装成纯托盘账本模式。</p>
+      <div class="foot"><code>server/platform/index.mjs</code> <code>server/routes/system.mjs</code> <code>win/install.ps1</code> <code>scripts/install-online.ps1</code> <code>test/**</code> <span class="meta">依赖：td_win_03_nonadmin_autostart_and_restart, td_win_04_tray_exe_and_flag</span></div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+  <li data-task-id="phase_td_win_ledger_reliability" data-parent-id="" data-status="ready" data-difficulty="" data-direction="">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><button type="button" class="tree-toggle is-closed" data-tree-toggle="phase_td_win_ledger_reliability" aria-expanded="false" aria-label="展开子任务：阶段八 · 跨平台客户端探测、账本写盘一致性与原生 zstd" title="展开子任务"></button><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>阶段八 · 跨平台客户端探测、账本写盘一致性与原生 zstd</span></strong>
+        <span class="pill" title="全部 3/3 个有效子任务已完成" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">修复 Windows 客户端路径探测与当日账本写盘被内存冲空的竞态，补齐分段定价 UI，并用 Node 原生 zstd 零依赖打通 Windows DeepSeek Harness。</p>
+
+    </div>
+<ul class="subtree is-collapsed">
+  <li data-task-id="td_win_06_win_client_detect" data-parent-id="phase_td_win_ledger_reliability" data-status="done" data-difficulty="0.58" data-direction="debugging">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN6 · 修复 agents.mjs 跨平台路径硬编码与 Windows 自定义盘符探测</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">修复 server/agents.mjs 的 APP_SUPPORT 硬编码为 macOS 路径的问题（Windows 改用 process.env.APPDATA）；扩展 Windows 客户端安装探测，支持自定义盘符安装（如 E:\kimi、E:\KimiData）、有效 bindings[src].path 视为已安装及进程路径辅助发现，打通 Kimi 状态与会话路径。</p>
+      <div class="foot"><code>server/agents.mjs</code> <code>server/connectors.mjs</code> <code>test/agents.test.mjs</code> <code>test/multi-client-adapters.test.mjs</code> </div>
+    </div>
+
+  </li>
+  <li data-task-id="td_win_07_ledger_sync_and_schedule_ui" data-parent-id="phase_td_win_ledger_reliability" data-status="done" data-difficulty="0.68" data-direction="coding">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN7 · 修复当日账本写盘竞态与控制台分段单价（rateSchedule）UI</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">修复 POST /stats/analyze（sync: true）回写当日 data/stats-YYYY-MM-DD.json 后被 store.saveStats() 空内存覆盖冲空的竞态（同步合并回填 store 内存并做非破坏性写盘）；在控制台「系统 · 集成 → Token 单价」补齐 rateSchedule 按 effectiveFrom 查看与新增分段生效单价的可视化管理 UI。</p>
+      <div class="foot"><code>server/routes/stats.mjs</code> <code>server/core/store.mjs</code> <code>web/console.html</code> <code>web/console/main.js</code> <code>web/console/i18n.js</code> <code>test/pricing.test.mjs</code> <code>test/usage-analyzer.test.mjs</code> </div>
+    </div>
+
+  </li>
+  <li data-task-id="td_win_08_native_zstd_dsh" data-parent-id="phase_td_win_ledger_reliability" data-status="done" data-difficulty="0.62" data-direction="refactor">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN8 · 采用 node:zlib 原生 zstd 解压打通 Windows DSH 通道</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">升级 connectors/zstd-jsonl-poll.mjs、server/connectors.mjs 与 server/usage-analyzer.mjs，优先使用 Node 22.15+/24 标准库 node:zlib 原生 zstdDecompressSync，仅在旧版 Node 回退外部 zstd CLI，实现 Windows 免装 zstd.exe 零依赖支持 DeepSeek Harness 精确账本与实时思考流。</p>
+      <div class="foot"><code>connectors/zstd-jsonl-poll.mjs</code> <code>server/connectors.mjs</code> <code>server/usage-analyzer.mjs</code> <code>test/zstd-connector.test.mjs</code> <code>test/usage-analyzer.test.mjs</code> </div>
+    </div>
+
+  </li>
+</ul>
+  </li>
+  <li data-task-id="phase_td_win_ci_ship" data-parent-id="" data-status="draft" data-difficulty="" data-direction="">
+    <div class="node">
+      <div class="node-head">
+        <strong class="node-title"><button type="button" class="tree-toggle" data-tree-toggle="phase_td_win_ci_ship" aria-expanded="true" aria-label="收起子任务：阶段九 · CI 预编译免 SDK 分发、一键自检与发布验收" title="收起子任务"></button><span class="task-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span><span>阶段九 · CI 预编译免 SDK 分发、一键自检与发布验收</span></strong>
+        <span class="pill" style="color:#93a7b8;border-color:#93a7b855;">draft</span>
+      </div>
+      <p class="goal">通过 CI 预编译 Windows 双宿主彻底免除用户安装 .NET 8 SDK，提供跨平台一键诊断命令并同步文档，完成全量回归与发布门禁验收。</p>
+      <div class="foot"> <span class="meta">依赖：phase_td_win_tray_decouple, phase_td_win_ledger_reliability</span></div>
+    </div>
+<ul class="subtree">
+  <li data-task-id="td_win_09_ci_prebuilt_win_hosts" data-parent-id="phase_td_win_ci_ship" data-status="done" data-difficulty="0.74" data-direction="coding">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN9 · Windows CI 预编译双宿主入包并支持安装器免 SDK 跳过编译</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">升级 GitHub Actions Windows 构建流水线与 scripts/build-win.sh，将预编译的 ThinkingDesktopWallpaper.exe 与 ThinkingDesktopTray.exe 随包打入 Thinking-Desktop-win.zip（保留源码审计）；win/install.ps1 与 scripts/install-online.ps1 检测到有效预编译宿主时直接跳过 .NET 8 SDK 安装与 dotnet build。</p>
+      <div class="foot"><code>.github/workflows/**</code> <code>scripts/build-win.sh</code> <code>win/install.ps1</code> <code>scripts/install-online.ps1</code> <code>test/**</code> <span class="meta">依赖：td_win_04_tray_exe_and_flag, td_win_05_wallpaper_toggle_and_ledger_mode</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_win_10_doctor_cli_and_ai_setup" data-parent-id="phase_td_win_ci_ship" data-status="done" data-difficulty="0.45" data-direction="writing">
+    <div class="node" style="border-color:rgba(130,184,154,.42);">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check done" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="rgba(130,184,154,.2)" stroke="#82B89A" stroke-width="1.5"/><path d="M5.1 8.15L7.1 10.15L11.05 5.95" fill="none" stroke="#82B89A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>TD-WIN10 · 新增 scripts/doctor.mjs 运维自检工具并更新 AI_SETUP.md</span></strong>
+        <span class="pill" style="color:#6ee7c0;border-color:#6ee7c055;">已完成</span>
+      </div>
+      <p class="goal">新增 scripts/doctor.mjs（注册 npm run doctor）一键检查 runtime.json 动态端口、禁代理直连 /health、守护与托盘进程、已装客户端路径、原生 zstd / node:sqlite 能力与日志尾部异常（绝不打印令牌）；同步更新 AI_SETUP.md、README.md 与 RELEASE.md 中的 Windows 免提权安装、纯托盘模式与禁代理运维指引。</p>
+      <div class="foot"><code>scripts/doctor.mjs</code> <code>package.json</code> <code>AI_SETUP.md</code> <code>README.md</code> <code>RELEASE.md</code> <code>test/**</code> <span class="meta">依赖：td_win_03_nonadmin_autostart_and_restart, td_win_06_win_client_detect, td_win_08_native_zstd_dsh</span></div>
+    </div>
+
+  </li>
+  <li data-task-id="td_win_11_full_regression_and_release_gate" data-parent-id="phase_td_win_ci_ship" data-status="ready" data-difficulty="0.5" data-direction="review">
+    <div class="node">
+      <div class="node-head">
+        <strong class="node-title"><span class="tree-toggle-space" aria-hidden="true"></span><span class="task-check" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span><span>TD-WIN11 · 全量回归测试、跨平台打包校验与发布准入验收</span></strong>
+        <span class="pill" style="color:#72b7ff;border-color:#72b7ff55;">ready</span>
+      </div>
+      <p class="goal">阶段收口与发布准入验收：执行全量 npm test、node scripts/release-check.mjs 与 Windows CI 构建验证，复核全部 14 项运维报告痛点闭环与校验清单一致性，形成发布说明。</p>
+      <div class="foot"><code>test/**</code> <code>scripts/release-check.mjs</code> <code>RELEASE.md</code> <span class="meta">依赖：td_win_05_wallpaper_toggle_and_ledger_mode, td_win_07_ledger_sync_and_schedule_ui, td_win_09_ci_prebuilt_win_hosts, td_win_10_doctor_cli_and_ai_setup</span></div>
     </div>
 
   </li>
@@ -279,9 +448,9 @@
   "mode": "replace",
   "projectId": "prj_b8681bb3",
   "projectName": "Thinking Desktop",
-  "summary": "任务「TD-UI8 · 执行 Break-UI 极限压测（多客户端/高频刷新/窄窗/高缩放）」已合并完成",
+  "summary": "任务「TD-WIN10 · 新增 scripts/doctor.mjs 运维自检工具并更新 AI_SETUP.md」已合并完成",
   "generatedBy": "ProjectShow 审批中心",
-  "updatedAt": "2026-12-28T05:36:34.524Z",
+  "updatedAt": "2026-12-31T16:25:03.995Z",
   "tasks": [
     {
       "id": "phase_td_port_core",
@@ -806,7 +975,7 @@
       "id": "td_ui_09_ship_readiness_and_learn_taste",
       "parentId": "phase_td_ui_polish_ship",
       "title": "TD-UI9 · 发布前全量 UI 走查、端到端验证与设计品味沉淀",
-      "status": "draft",
+      "status": "done",
       "difficulty": 0.45,
       "direction": "review",
       "dependsOn": [
@@ -824,6 +993,512 @@
       "verifyCommands": [
         "npm test",
         "npm run release:check"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "phase_td_win_install_ops",
+      "parentId": null,
+      "title": "阶段六 · Windows 免提权安装与崩溃自愈底座",
+      "status": "ready",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [],
+      "goal": "消除 Windows 11 非管理员、中文用户名、PowerShell 5.1、无 winget 及禁用 VBScript 环境的安装阻断，补齐常驻崩溃自愈守护与结构化日志落盘。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md"
+      ],
+      "allowedPaths": [],
+      "verifyCommands": [],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_01_ps1_encoding_and_prereq",
+      "parentId": "phase_td_win_install_ops",
+      "title": "TD-WIN1 · 修复安装脚本编码、RunLevel 参数与无 winget 依赖降级",
+      "status": "done",
+      "difficulty": 0.55,
+      "direction": "coding",
+      "dependsOn": [],
+      "goal": "修复 win/install.ps1 的 -RunLevel LeastPrivilege→Limited 与 PowerShell 5.1 中文编码吞引号问题；scripts/install-online.ps1 远端脚本去 BOM 防首行告警、无 winget 时自动回退微软官方 dotnet-install.ps1 -Architecture x64 用户级安装并补齐 ProgramData/ALLUSERSPROFILE/ProgramFiles 环境变量；健康检查改读 data/runtime.json activePort 且禁用代理直连 127.0.0.1。",
+      "nonGoals": [
+        "不修改自启降级策略与守护进程循环（由 TD-WIN2/TD-WIN3 负责）",
+        "不修改 macOS 安装脚本"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "scripts/install-online.ps1",
+        "win/install.ps1"
+      ],
+      "allowedPaths": [
+        "scripts/install-online.ps1",
+        "win/install.ps1",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_02_supervisor_and_logging",
+      "parentId": "phase_td_win_install_ops",
+      "title": "TD-WIN2 · 新增纯 ASCII 崩溃自愈守护脚本与日志/异常轮转落盘",
+      "status": "done",
+      "difficulty": 0.72,
+      "direction": "coding",
+      "dependsOn": [],
+      "goal": "新增纯 ASCII 的 win/server-supervisor.ps1（Local\\ThinkingDesktopServerSupervisor 互斥体防多实例、.NET ProcessStartInfo 直接持有真实子进程 PID、不经 cmd /c 包装且彻底摒弃 .vbs、崩溃退避自愈重启、支持 data/supervisor.stop 优雅停机）与 win/server-main.mjs（包装日志与 uncaughtException/unhandledRejection 写入 logs/server.log 并按 10MB 轮转，记录端口迁移原因）。",
+      "nonGoals": [
+        "不改动前端控制台界面与壁纸宿主",
+        "不修改 macOS launchd 配置"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "server/index.mjs"
+      ],
+      "allowedPaths": [
+        "win/server-supervisor.ps1",
+        "win/server-main.mjs",
+        "server/index.mjs",
+        "server/core/port-guard.mjs",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_03_nonadmin_autostart_and_restart",
+      "parentId": "phase_td_win_install_ops",
+      "title": "TD-WIN3 · 非提权 HKCU 自启降级与无计划任务重启链路闭环",
+      "status": "done",
+      "difficulty": 0.68,
+      "direction": "refactor",
+      "dependsOn": [
+        "td_win_01_ps1_encoding_and_prereq",
+        "td_win_02_supervisor_and_logging"
+      ],
+      "goal": "win/install.ps1 在 Register-ScheduledTask 返回 Access is denied 时自动平滑降级为 HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run 指向守护脚本；server/platform/index.mjs 的 restartTarget() 在 Windows 无计划任务时支持优雅自退出交由守护自动拉起；覆盖升级前可靠停止守护、托盘与旧服务进程释放文件锁。",
+      "nonGoals": [
+        "不改动 macOS launchctl 重启逻辑",
+        "不改动壁纸/托盘 exe 拆分（由阶段七负责）"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "win/install.ps1",
+        "server/platform/index.mjs"
+      ],
+      "allowedPaths": [
+        "win/install.ps1",
+        "scripts/install-online.ps1",
+        "server/platform/index.mjs",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "phase_td_win_tray_decouple",
+      "parentId": null,
+      "title": "阶段七 · Windows 纯托盘账本模式与壁纸进程解耦",
+      "status": "draft",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "phase_td_win_install_ops"
+      ],
+      "goal": "将系统托盘与动态壁纸拆分为独立进程名与自启项，支持轻量化「纯托盘 Token 账本模式」，关闭壁纸后零壁纸进程与自启残留。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md"
+      ],
+      "allowedPaths": [],
+      "verifyCommands": [],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_04_tray_exe_and_flag",
+      "parentId": "phase_td_win_tray_decouple",
+      "title": "TD-WIN4 · 合入 --tray 纯托盘模式并独立编译 ThinkingDesktopTray.exe",
+      "status": "done",
+      "difficulty": 0.7,
+      "direction": "coding",
+      "dependsOn": [],
+      "goal": "在 win/ThinkingDesktopWallpaper/Program.cs 合入 --tray 纯托盘模式（不建 WallForm 壁纸窗与桌面悬浮窗、双击/右键打开控制台、点 × 隐藏回托盘、复用 EndpointMonitor 自动重连），新增 win/start-tray-hidden.ps1 并独立构建产出 ThinkingDesktopTray.exe，避免与 ThinkingDesktopWallpaper.exe 同名被 /wallpaper 误判或 taskkill 误杀。",
+      "nonGoals": [
+        "不改动 macOS 壁纸与控制台宿主",
+        "不改动服务端 /wallpaper 路由行为（由 TD-WIN5 负责）"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "win/ThinkingDesktopWallpaper/Program.cs"
+      ],
+      "allowedPaths": [
+        "win/ThinkingDesktopWallpaper/**",
+        "win/start-tray-hidden.ps1",
+        "scripts/build-win.sh",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_05_wallpaper_toggle_and_ledger_mode",
+      "parentId": "phase_td_win_tray_decouple",
+      "title": "TD-WIN5 · 壁纸开关联动 Windows 自启项与 -Mode ledger 安装选项",
+      "status": "done",
+      "difficulty": 0.65,
+      "direction": "refactor",
+      "dependsOn": [
+        "td_win_03_nonadmin_autostart_and_restart",
+        "td_win_04_tray_exe_and_flag"
+      ],
+      "goal": "server/platform/index.mjs 的 setWallpaperRunning(false) 在 Windows 上除终止 ThinkingDesktopWallpaper.exe 外同步清理壁纸自启项而保留 ThinkingDesktopTray 自启，重新开启时恢复；install-online.ps1 与 win/install.ps1 支持 -Mode ledger|full（或 $env:TD_MODE=ledger）一步装成纯托盘账本模式。",
+      "nonGoals": [
+        "不重构控制台前端页面样式",
+        "不修改 Token 计费算法"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "server/platform/index.mjs",
+        "win/install.ps1"
+      ],
+      "allowedPaths": [
+        "server/platform/index.mjs",
+        "server/routes/system.mjs",
+        "win/install.ps1",
+        "scripts/install-online.ps1",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "phase_td_win_ledger_reliability",
+      "parentId": null,
+      "title": "阶段八 · 跨平台客户端探测、账本写盘一致性与原生 zstd",
+      "status": "ready",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [],
+      "goal": "修复 Windows 客户端路径探测与当日账本写盘被内存冲空的竞态，补齐分段定价 UI，并用 Node 原生 zstd 零依赖打通 Windows DeepSeek Harness。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md"
+      ],
+      "allowedPaths": [],
+      "verifyCommands": [],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_06_win_client_detect",
+      "parentId": "phase_td_win_ledger_reliability",
+      "title": "TD-WIN6 · 修复 agents.mjs 跨平台路径硬编码与 Windows 自定义盘符探测",
+      "status": "done",
+      "difficulty": 0.58,
+      "direction": "debugging",
+      "dependsOn": [],
+      "goal": "修复 server/agents.mjs 的 APP_SUPPORT 硬编码为 macOS 路径的问题（Windows 改用 process.env.APPDATA）；扩展 Windows 客户端安装探测，支持自定义盘符安装（如 E:\\kimi、E:\\KimiData）、有效 bindings[src].path 视为已安装及进程路径辅助发现，打通 Kimi 状态与会话路径。",
+      "nonGoals": [
+        "不默认开启 captureText 正文采集",
+        "不修改 zstd 解压实现（由 TD-WIN8 负责）"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "server/agents.mjs",
+        "server/connectors.mjs"
+      ],
+      "allowedPaths": [
+        "server/agents.mjs",
+        "server/connectors.mjs",
+        "test/agents.test.mjs",
+        "test/multi-client-adapters.test.mjs"
+      ],
+      "verifyCommands": [
+        "node --test test/agents.test.mjs test/multi-client-adapters.test.mjs"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_07_ledger_sync_and_schedule_ui",
+      "parentId": "phase_td_win_ledger_reliability",
+      "title": "TD-WIN7 · 修复当日账本写盘竞态与控制台分段单价（rateSchedule）UI",
+      "status": "done",
+      "difficulty": 0.68,
+      "direction": "coding",
+      "dependsOn": [],
+      "goal": "修复 POST /stats/analyze（sync: true）回写当日 data/stats-YYYY-MM-DD.json 后被 store.saveStats() 空内存覆盖冲空的竞态（同步合并回填 store 内存并做非破坏性写盘）；在控制台「系统 · 集成 → Token 单价」补齐 rateSchedule 按 effectiveFrom 查看与新增分段生效单价的可视化管理 UI。",
+      "nonGoals": [
+        "不改变历史账单文件只读统计口径",
+        "不改动外部客户端连接器"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "server/routes/stats.mjs",
+        "server/core/store.mjs",
+        "web/console.html"
+      ],
+      "allowedPaths": [
+        "server/routes/stats.mjs",
+        "server/core/store.mjs",
+        "web/console.html",
+        "web/console/main.js",
+        "web/console/i18n.js",
+        "test/pricing.test.mjs",
+        "test/usage-analyzer.test.mjs"
+      ],
+      "verifyCommands": [
+        "node --test test/pricing.test.mjs test/usage-analyzer.test.mjs"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_08_native_zstd_dsh",
+      "parentId": "phase_td_win_ledger_reliability",
+      "title": "TD-WIN8 · 采用 node:zlib 原生 zstd 解压打通 Windows DSH 通道",
+      "status": "done",
+      "difficulty": 0.62,
+      "direction": "refactor",
+      "dependsOn": [],
+      "goal": "升级 connectors/zstd-jsonl-poll.mjs、server/connectors.mjs 与 server/usage-analyzer.mjs，优先使用 Node 22.15+/24 标准库 node:zlib 原生 zstdDecompressSync，仅在旧版 Node 回退外部 zstd CLI，实现 Windows 免装 zstd.exe 零依赖支持 DeepSeek Harness 精确账本与实时思考流。",
+      "nonGoals": [
+        "不引入任何第三方 npm 依赖",
+        "不改变 DSH 隐私过滤规则（captureText: false 不透出正文）"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "connectors/zstd-jsonl-poll.mjs",
+        "server/usage-analyzer.mjs"
+      ],
+      "allowedPaths": [
+        "connectors/zstd-jsonl-poll.mjs",
+        "server/connectors.mjs",
+        "server/usage-analyzer.mjs",
+        "test/zstd-connector.test.mjs",
+        "test/usage-analyzer.test.mjs"
+      ],
+      "verifyCommands": [
+        "node --test test/zstd-connector.test.mjs test/usage-analyzer.test.mjs"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "phase_td_win_ci_ship",
+      "parentId": null,
+      "title": "阶段九 · CI 预编译免 SDK 分发、一键自检与发布验收",
+      "status": "draft",
+      "difficulty": null,
+      "direction": null,
+      "dependsOn": [
+        "phase_td_win_tray_decouple",
+        "phase_td_win_ledger_reliability"
+      ],
+      "goal": "通过 CI 预编译 Windows 双宿主彻底免除用户安装 .NET 8 SDK，提供跨平台一键诊断命令并同步文档，完成全量回归与发布门禁验收。",
+      "nonGoals": [],
+      "forbiddenPaths": [],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md"
+      ],
+      "allowedPaths": [],
+      "verifyCommands": [],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_09_ci_prebuilt_win_hosts",
+      "parentId": "phase_td_win_ci_ship",
+      "title": "TD-WIN9 · Windows CI 预编译双宿主入包并支持安装器免 SDK 跳过编译",
+      "status": "done",
+      "difficulty": 0.74,
+      "direction": "coding",
+      "dependsOn": [
+        "td_win_04_tray_exe_and_flag",
+        "td_win_05_wallpaper_toggle_and_ledger_mode"
+      ],
+      "goal": "升级 GitHub Actions Windows 构建流水线与 scripts/build-win.sh，将预编译的 ThinkingDesktopWallpaper.exe 与 ThinkingDesktopTray.exe 随包打入 Thinking-Desktop-win.zip（保留源码审计）；win/install.ps1 与 scripts/install-online.ps1 检测到有效预编译宿主时直接跳过 .NET 8 SDK 安装与 dotnet build。",
+      "nonGoals": [
+        "不移除源码或本地手动编译入口（保留 -Rebuild 参数兜底）",
+        "不改动 macOS 打包脚本"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "scripts/build-win.sh",
+        "win/install.ps1"
+      ],
+      "allowedPaths": [
+        ".github/workflows/**",
+        "scripts/build-win.sh",
+        "win/install.ps1",
+        "scripts/install-online.ps1",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_10_doctor_cli_and_ai_setup",
+      "parentId": "phase_td_win_ci_ship",
+      "title": "TD-WIN10 · 新增 scripts/doctor.mjs 运维自检工具并更新 AI_SETUP.md",
+      "status": "done",
+      "difficulty": 0.45,
+      "direction": "writing",
+      "dependsOn": [
+        "td_win_03_nonadmin_autostart_and_restart",
+        "td_win_06_win_client_detect",
+        "td_win_08_native_zstd_dsh"
+      ],
+      "goal": "新增 scripts/doctor.mjs（注册 npm run doctor）一键检查 runtime.json 动态端口、禁代理直连 /health、守护与托盘进程、已装客户端路径、原生 zstd / node:sqlite 能力与日志尾部异常（绝不打印令牌）；同步更新 AI_SETUP.md、README.md 与 RELEASE.md 中的 Windows 免提权安装、纯托盘模式与禁代理运维指引。",
+      "nonGoals": [
+        "不在自检命令中修改用户配置或打印 data/.token"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "AI_SETUP.md",
+        "README.md"
+      ],
+      "allowedPaths": [
+        "scripts/doctor.mjs",
+        "package.json",
+        "AI_SETUP.md",
+        "README.md",
+        "RELEASE.md",
+        "test/**"
+      ],
+      "verifyCommands": [
+        "npm test"
+      ],
+      "verificationPolicy": "layered"
+    },
+    {
+      "id": "td_win_11_full_regression_and_release_gate",
+      "parentId": "phase_td_win_ci_ship",
+      "title": "TD-WIN11 · 全量回归测试、跨平台打包校验与发布准入验收",
+      "status": "ready",
+      "difficulty": 0.5,
+      "direction": "review",
+      "dependsOn": [
+        "td_win_05_wallpaper_toggle_and_ledger_mode",
+        "td_win_07_ledger_sync_and_schedule_ui",
+        "td_win_09_ci_prebuilt_win_hosts",
+        "td_win_10_doctor_cli_and_ai_setup"
+      ],
+      "goal": "阶段收口与发布准入验收：执行全量 npm test、node scripts/release-check.mjs 与 Windows CI 构建验证，复核全部 14 项运维报告痛点闭环与校验清单一致性，形成发布说明。",
+      "nonGoals": [
+        "不在验收阶段引入新业务功能"
+      ],
+      "forbiddenPaths": [
+        "data/**",
+        "config/agents.json",
+        "config/pricing.json",
+        "config/ui.json",
+        ".superpowers/**",
+        "docs/superpowers/**"
+      ],
+      "contextFiles": [
+        "ThinkingDesktop-安装接入与运维总结报告.md",
+        "RELEASE.md"
+      ],
+      "allowedPaths": [
+        "test/**",
+        "scripts/release-check.mjs",
+        "RELEASE.md"
+      ],
+      "verifyCommands": [
+        "npm test",
+        "node scripts/release-check.mjs"
       ],
       "verificationPolicy": "layered"
     }
