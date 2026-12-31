@@ -7,15 +7,48 @@
  *   递归扫描而不是只看一层；
  * - 同时跟踪窗口期内**所有**活跃会话，不止最新一个（多个工作区可并行思考）；
  * - 按文件维护已消费行数，只用 size/mtime 变化触发解码，避免空转与重复上报；
- * - 服务启动时不回放历史内容，只消费之后新追加的行。
- *
- * 依赖系统 zstd 命令（macOS: brew install zstd）。
+ * - 服务启动时不回放历史内容，只消费之后新追加的行；
+ * - 优先使用 Node 22.15+/24 标准库 `node:zlib` 原生 `zstdDecompressSync`（Windows 免装 zstd.exe），
+ *   仅在旧版 Node 回退外部 `zstd` CLI。
  */
 
-import { readdirSync, statSync, existsSync } from "node:fs";
+import { readdirSync, statSync, existsSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import zlib from "node:zlib";
 import { Connector } from "./base.mjs";
+
+export const DEFAULT_MAX_ZSTD_OUT_BYTES = 64 * 1024 * 1024;
+
+/** 当前 Node 运行时是否内置原生 node:zlib zstdDecompressSync（Node 22.15+ / 24+） */
+export function hasNativeZstd(zlibMod = zlib) {
+  return typeof zlibMod?.zstdDecompressSync === "function";
+}
+
+function scanDecodedBufferTail(raw, keepLines, markerRe = null) {
+  const tail = [];
+  let total = 0;
+  let lastMarker = null;
+  const take = (line) => {
+    total++;
+    if (markerRe && markerRe.test(line)) lastMarker = line;
+    tail.push(line);
+    if (tail.length > keepLines) tail.shift();
+  };
+  let start = 0;
+  while (start < raw.length) {
+    const end = raw.indexOf(10, start);
+    if (end < 0) {
+      const rest = raw.toString("utf8", start, raw.length).replace(/\r$/, "");
+      if (rest.trim()) take(rest);
+      break;
+    }
+    const lineEnd = end > start && raw[end - 1] === 13 ? end - 1 : end;
+    take(raw.toString("utf8", start, lineEnd));
+    start = end + 1;
+  }
+  return { lines: tail, total, lastMarker };
+}
 
 export class ZstdJsonlPollConnector extends Connector {
   /**
@@ -40,15 +73,24 @@ export class ZstdJsonlPollConnector extends Connector {
     maxBurst = 40,
     minDecodeIntervalMs = intervalMs < 500 ? 0 : 2500,
     maxFilesPerPoll = 4,
+    maxOutputBytes = DEFAULT_MAX_ZSTD_OUT_BYTES,
     summarize,
     onFirstSight = null,
     firstSightMarker = null,
     onEvict = null,
     zstdBin = null,
+    useNativeZstd = true,
+    zlibMod = zlib,
   }) {
     super(source, "session");
     this.dir = dir;
-    this.zstdBin = zstdBin || (existsSync("/opt/homebrew/bin/zstd") ? "/opt/homebrew/bin/zstd" : existsSync("/usr/local/bin/zstd") ? "/usr/local/bin/zstd" : "zstd");
+    this._zlib = zlibMod;
+    this.useNativeZstd = useNativeZstd !== false && hasNativeZstd(zlibMod);
+    const fallbackBin = existsSync("/opt/homebrew/bin/zstd")
+      ? "/opt/homebrew/bin/zstd"
+      : existsSync("/usr/local/bin/zstd") ? "/usr/local/bin/zstd" : "zstd";
+    this.zstdBin = (zstdBin && zstdBin !== "node:zlib") ? zstdBin : fallbackBin;
+    this.maxOutputBytes = maxOutputBytes;
     this.intervalMs = intervalMs;
     this.maxDepth = maxDepth;
     this.activeWindowMs = activeWindowMs;
@@ -74,7 +116,7 @@ export class ZstdJsonlPollConnector extends Connector {
     if (!existsSync(this.dir)) {
       console.warn(`[${this.source}] dir not found yet, waiting: ${this.dir}`);
     }
-    this._poll(); // 首次轮询只登记偏移量，不回放历史（解码是流式的，见 _decodeTail）
+    this._poll(); // 首次轮询只登记偏移量，不回放历史（见 _decodeTail）
     this._timer = setInterval(() => this._poll(), this.intervalMs);
     this._timer.unref?.();
     console.log(`[${this.source}] watching ${this.dir} (depth≤${this.maxDepth})`);
@@ -108,11 +150,23 @@ export class ZstdJsonlPollConnector extends Connector {
   }
 
   /**
-   * 流式解码，只保留最后 keepLines 行 + 总行数。
-   * 会话文件会持续增长（DSH 单会话已到 10MB+），整段 spawnSync 每次轮询都要分配
-   * 十几 MB 字符串，常驻内存会冲到 300MB；这里改成边读边丢，内存只跟 keepLines 有关。
+   * 仅保留最后 keepLines 行 + 总行数：
+   * - Node 22.15+/24 优先走标准库 `node:zlib` 原生 `zstdDecompressSync`（零子进程，Windows 免装 zstd.exe），
+   *   并按换行字节偏移顺序扫描，不构造整文件字符串数组；
+   * - 旧版 Node 自动回退外部 `zstd` CLI 流式解码。
    */
   _decodeTail(path, keepLines, markerRe = null) {
+    if (this.useNativeZstd && hasNativeZstd(this._zlib)) {
+      try {
+        const compressed = readFileSync(path);
+        const raw = this._zlib.zstdDecompressSync(compressed, { maxOutputLength: this.maxOutputBytes });
+        const { lines, total, lastMarker } = scanDecodedBufferTail(raw, keepLines, markerRe);
+        return Promise.resolve({ lines, total, error: null, lastMarker });
+      } catch (e) {
+        return Promise.resolve({ lines: [], total: 0, error: e, lastMarker: null });
+      }
+    }
+
     return new Promise((resolve) => {
       let proc;
       try { proc = spawn(this.zstdBin, ["-q", "-d", "-c", path]); } catch (e) {
@@ -132,7 +186,7 @@ export class ZstdJsonlPollConnector extends Connector {
         buf += chunk;
         let idx;
         while ((idx = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, idx);
+          const line = buf.slice(0, idx).replace(/\r$/, "");
           buf = buf.slice(idx + 1);
           take(line);
         }
@@ -142,7 +196,7 @@ export class ZstdJsonlPollConnector extends Connector {
       proc.on("error", (e) => { failed = true; resolve({ lines: [], total: 0, error: e }); });
       proc.on("close", (code) => {
         if (failed) return;
-        if (buf.trim()) take(buf);
+        if (buf.trim()) take(buf.replace(/\r$/, ""));
         resolve({ lines: tail, total, error: code === 0 ? null : new Error(stderr.trim() || `exit ${code}`), lastMarker });
       });
     });
@@ -180,7 +234,10 @@ export class ZstdJsonlPollConnector extends Connector {
         if (error) {
           if (!this._warned) {
             this._warned = true;
-            console.warn(`[${this.source}] zstd 解码失败（${error.message}），检查 zstd 是否已安装`);
+            const hint = this.useNativeZstd
+              ? "检查会话文件是否完整"
+              : "请升级至 Node 22.15+（原生 zstd）或安装 zstd 命令";
+            console.warn(`[${this.source}] zstd 解码失败（${error.message}），${hint}`);
           }
           continue;
         }

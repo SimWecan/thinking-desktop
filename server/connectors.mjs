@@ -15,7 +15,7 @@ import { SqlitePollConnector } from "../connectors/sqlite-poll.mjs";
 import { JsonStorePollConnector } from "../connectors/json-store-poll.mjs";
 import { ProcessWatchConnector } from "../connectors/process-watch.mjs";
 import { ProcessActivityConnector } from "../connectors/process-activity.mjs";
-import { ZstdJsonlPollConnector } from "../connectors/zstd-jsonl-poll.mjs";
+import { ZstdJsonlPollConnector, hasNativeZstd } from "../connectors/zstd-jsonl-poll.mjs";
 import { FileTailConnector } from "../connectors/file-tail.mjs";
 import { KimiWireConnector } from "../connectors/kimi-wire.mjs";
 import { FolderProbeConnector } from "../connectors/folder-probe.mjs";
@@ -114,8 +114,10 @@ export function resolveKimiPaths({
   return { agentDir, wireDir };
 }
 
-// zstd 只在 DSH 会话截流用得到；依次探测 Homebrew 绝对路径与 PATH，避免受限终端误报缺失
-export function resolveZstdBin() {
+// 优先使用 Node 22.15+/24 原生 node:zlib zstdDecompressSync（Windows 免装 zstd.exe）；
+// 仅在旧版 Node 回退探测外部 zstd CLI（依次探测 Homebrew 绝对路径与 PATH）。
+export function resolveZstdBin({ preferNative = true, zlibMod } = {}) {
+  if (preferNative && hasNativeZstd(zlibMod)) return "node:zlib";
   const candidates = IS_WIN
     ? ["zstd"]
     : ["/opt/homebrew/bin/zstd", "/usr/local/bin/zstd", "zstd"];
@@ -128,8 +130,8 @@ export function resolveZstdBin() {
   return null;
 }
 
-export function detectZstd() {
-  return !!resolveZstdBin();
+export function detectZstd(opts) {
+  return !!resolveZstdBin(opts);
 }
 
 function newestCodexLog() {
@@ -234,16 +236,20 @@ function assembleDeepSeek(out, { zstdAvailable, bindings } = {}) {
   const custom = String(bindings?.["deepseek-harness"]?.path || "").trim();
   const dir = custom || join(HOME, ".dsh", "sessions");
   const captureText = bindings?.["deepseek-harness"]?.captureText === true;
+  const nativeZstd = hasNativeZstd();
+  const resolvedZstd = resolveZstdBin();
+  const zstdReady = zstdAvailable ?? !!resolvedZstd;
   // 无论是否开启正文采集都挂载结构化会话连接器：
   // captureText=false 时仅发射回合/工具/数值 token 与非正文 thought 信号，既守住隐私边界又确保壁纸实时响应。
-  if (!zstdAvailable) {
-    // 没装 zstd 时轮询会永远拿不到内容，要吵出来而不是静默空转
-    console.warn("[deepseek-harness] 未找到 zstd 命令，DSH 会话截流不可用（brew install zstd）");
+  if (!zstdReady && !nativeZstd) {
+    // 旧版 Node 且没装 zstd 时轮询会永远拿不到内容，要吵出来而不是静默空转
+    console.warn("[deepseek-harness] 当前 Node 不支持原生 zstd 且未找到 zstd 命令，DSH 会话截流不可用（升级至 Node 22.15+ 或安装 zstd）");
   }
   out.push(new ZstdJsonlPollConnector({
     source: "deepseek-harness",
     dir,
-    zstdBin: resolveZstdBin() || "zstd",
+    useNativeZstd: nativeZstd,
+    zstdBin: resolvedZstd || "zstd",
     summarize: (obj, raw, ctx) => summarizeDshLine(obj, raw, { ...ctx, captureText }),
     onEvict: clearDshContext,
     // 服务重启时若会话尾部是一个没有 turn/end 的回合，说明 agent 还在跑：

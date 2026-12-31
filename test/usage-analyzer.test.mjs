@@ -15,6 +15,7 @@ import fs, { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import zlib from "node:zlib";
 
 import {
   estimateTokensFromText,
@@ -25,6 +26,7 @@ import {
   parseGeminiChatStore,
   parseGeminiTasksDir,
   parseDshFile,
+  decompressZstdFile,
   parseKimiWireFile,
   parseKimiContextUsageFallback,
   parseCodexSessionFile,
@@ -885,6 +887,69 @@ test("当日账本写盘竞态回归：POST /stats/analyze(sync:true) 同步回�
     const diskAfterEmptyFlush = JSON.parse(fs.readFileSync(join(root, "data", `stats-${today}.json`), "utf8"));
     assert.equal(diskAfterEmptyFlush.usage["kimi-desktop"]?.input, 8000, "空内存 store 写盘时须非破坏性保留磁盘 usage");
     assert.equal(emptyStore.statsSnapshot().usage["kimi-desktop"]?.input, 8000, "非破坏性写盘同步补回内存");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("TD-WIN8：parseDshFile 与 createUsageAnalyzer 优先用 node:zlib 原生解压 .jsonl.zstd（免外部 zstd.exe）并支持旧版 CLI 回退", { skip: typeof zlib.zstdDecompressSync !== "function" }, () => {
+  const root = mkdtempSync(join(tmpdir(), "td-dsh-native-zstd-"));
+  const today = localDayKey();
+  const range = dayRange(today);
+  const ts = range.startMs + 3600_000;
+  try {
+    const sessDir = join(root, "dsh-sessions", "--win-proj--", "session-1");
+    mkdirSync(sessDir, { recursive: true });
+    const file = join(sessDir, "session.v4.jsonl.zstd");
+    // 模拟 DSH 多帧追加写入
+    const frames = [
+      { type: "request/context", time: ts, data: { model: "deepseek-reasoner" } },
+      { type: "user/message", time: ts + 100, data: { message: { content: "分析 Windows 打包方案" } } },
+      {
+        type: "assistant/message",
+        time: ts + 500,
+        data: {
+          message: { content: "已完成方案分析" },
+          usage: { input_tokens: 4000, cache_read_input_tokens: 6000, output_tokens: 800 },
+        },
+      },
+    ].map((o) => zlib.zstdCompressSync(Buffer.from(JSON.stringify(o) + "\n", "utf8")));
+    writeFileSync(file, Buffer.concat(frames));
+
+    // 传入不存在的 zstdBin，证明直接走 node:zlib 原生 zstdDecompressSync，零依赖外部 zstd.exe
+    const parsed = parseDshFile(file, range, "/nonexistent/zstd-must-not-be-called");
+    assert.equal(parsed.model, "deepseek-reasoner");
+    assert.equal(parsed.input, 4000);
+    assert.equal(parsed.cacheRead, 6000);
+    assert.equal(parsed.output, 800);
+    assert.equal(parsed.exactTurns, 1);
+
+    // 经 createUsageAnalyzer 端到端扫描 DSH 精确账本
+    const analyzer = createUsageAnalyzer({
+      root,
+      agents: { bindings: { "deepseek-harness": { enabled: true } } },
+      zstdBin: "/nonexistent/zstd-must-not-be-called",
+      paths: {
+        "deepseek-harness": join(root, "dsh-sessions"),
+        "kimi-wire": join(root, "none"),
+        "kimi-agent": join(root, "none"),
+        "gemini-desktop": join(root, "none"),
+        antigravity: join(root, "none"),
+        "codex-sessions": join(root, "none"),
+        anthropic: join(root, "none"),
+        cline: [],
+      },
+    });
+    const res = analyzer.analyze({ date: today, scope: "bound", refresh: true });
+    assert.equal(res.bySource["deepseek-harness"]?.input, 4000);
+    assert.equal(res.bySource["deepseek-harness"]?.cacheRead, 6000);
+    assert.equal(res.bySource["deepseek-harness"]?.output, 800);
+    assert.equal(res.bySource["deepseek-harness"]?.method, "exact");
+
+    // 模拟旧版 Node（无原生 zstdDecompressSync）且 CLI 缺失时，parseDshFile 优雅返回空桶而不抛未捕获异常
+    assert.throws(() => decompressZstdFile(file, "/nonexistent/zstd-cli", { zlibMod: {} }));
+    const fallbackEmpty = parseDshFile(file, range, "/nonexistent/zstd-cli", { zlibMod: {} });
+    assert.equal(fallbackEmpty.input + fallbackEmpty.cacheRead + fallbackEmpty.output, 0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
