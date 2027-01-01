@@ -1,0 +1,13 @@
+<Project>
+  <!--
+    同目录双项目（ThinkingDesktopWallpaper 与 ThinkingDesktopTray）共享源码目录时，
+    必须在 Microsoft.Common.props 导入之前（Directory.Build.props 阶段）隔离中间目录，
+    否则 BaseIntermediateOutputPath 在 csproj 内修改过晚（MSB3539），会导致 obj 下生成的
+    AssemblyInfo.cs / TargetFrameworkAttribute 被另一项目重复编译（CS0579）。
+  -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath Condition="'$(MSBuildProjectName)' == 'ThinkingDesktopTray'">obj\tray\</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath Condition="'$(MSBuildProjectName)' == 'ThinkingDesktopTray'">obj\tray\</MSBuildProjectExtensionsPath>
+    <BaseOutputPath Condition="'$(MSBuildProjectName)' == 'ThinkingDesktopTray'">bin\tray\</BaseOutputPath>
+  </PropertyGroup>
+</Project>

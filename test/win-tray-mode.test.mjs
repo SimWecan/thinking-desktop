@@ -75,6 +75,16 @@ test("ThinkingDesktopTray.csproj：独立编译 ThinkingDesktopTray.exe，隔离
   assert.equal(includeInWindowsPackage("win/ThinkingDesktopWallpaper/ThinkingDesktopTray.csproj"), true);
   assert.equal(includeInWindowsPackage("win/ThinkingDesktopWallpaper/bin/tray/Release/net8.0-windows/ThinkingDesktopTray.exe"), false);
   assert.equal(includeInWindowsPackage("win/ThinkingDesktopWallpaper/obj/tray/project.assets.json"), false);
+
+  // 防 CS0579 回归：同目录双项目必须在 props 早期隔离 obj 并在两个 csproj 排除 obj/bin 通配编译
+  assert.ok(xml.includes("obj\\**"), "Tray csproj 须排除 obj\\** 避免吃进 Wallpaper 的中间 AssemblyInfo.cs");
+  const wallXml = readFileSync(join(ROOT, "win/ThinkingDesktopWallpaper/ThinkingDesktopWallpaper.csproj"), "utf8");
+  assert.ok(wallXml.includes("obj\\**"), "Wallpaper csproj 须排除 obj\\** 避免反向吃进 Tray 的中间 AssemblyInfo.cs");
+  const propsPath = join(ROOT, "win/ThinkingDesktopWallpaper/Directory.Build.props");
+  assert.ok(existsSync(propsPath), "须提供 Directory.Build.props 在 Microsoft.Common.props 前隔离 obj\\tray");
+  const propsXml = readFileSync(propsPath, "utf8");
+  assert.ok(propsXml.includes("MSBuildProjectExtensionsPath") && propsXml.includes("ThinkingDesktopTray"), "Directory.Build.props 须隔离 Tray 的 NuGet/MSBuild 扩展目录");
+  assert.equal(includeInWindowsPackage("win/ThinkingDesktopWallpaper/Directory.Build.props"), true, "Directory.Build.props 须随 Windows 包分发供源码回退编译");
 });
 
 test("win/start-tray-hidden.ps1：纯 ASCII + CRLF、无窗 ProcessStartInfo 启动 --tray、无 cmd/vbs", () => {

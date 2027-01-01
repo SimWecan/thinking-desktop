@@ -11,6 +11,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <BaseIntermediateOutputPath>obj\tray\</BaseIntermediateOutputPath>
     <BaseOutputPath>bin\tray\</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
