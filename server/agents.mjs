@@ -4,14 +4,14 @@
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
-import { join, dirname, win32 as pathWin32 } from "node:path";
+import { join, dirname, posix as pathPosix, win32 as pathWin32 } from "node:path";
 import { homedir, platform } from "node:os";
 
 const HOME = homedir();
 
 /** 按平台解析应用数据目录（macOS: ~/Library/Application Support；Windows: %APPDATA% 或 ~/AppData/Roaming） */
 export function resolveAppSupportDir({ plat = platform(), home = HOME, env = process.env, pathApi } = {}) {
-  const joinPath = pathApi?.join || (plat === "win32" ? pathWin32.join : join);
+  const joinPath = pathApi?.join || (plat === "win32" ? pathWin32.join : pathPosix.join);
   if (plat === "win32") {
     const appData = String(env?.APPDATA || "").trim();
     return appData || joinPath(home, "AppData", "Roaming");
