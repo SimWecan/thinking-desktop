@@ -1048,6 +1048,19 @@ function setLedgerStatus(state, error = null) {
   if (retry) retry.hidden = state !== "error";
 }
 
+function ledgerTimeoutSignal(ms) {
+  try {
+    return (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") ? AbortSignal.timeout(ms) : undefined;
+  } catch { return undefined; }
+}
+
+function normalizeLedgerError(e) {
+  if (e && (e.name === "TimeoutError" || e.name === "AbortError")) {
+    return new Error("请求超时，服务端可能正忙，请点击重试 (request timed out, please retry)");
+  }
+  return e;
+}
+
 async function loadLedgerMonth(ym, force = false) {
   const targetYm = ym || currentLocalMonthKey();
   const request = ++ledgerRequest;
@@ -1061,6 +1074,7 @@ async function loadLedgerMonth(ym, force = false) {
       let r = await fetch("/stats/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: ledgerTimeoutSignal(90000),
         body: JSON.stringify({ scope: usageScope, days: 7, sync: true, includeMonth: true, month: targetYm }),
       });
       if (r.status === 403) {
@@ -1068,6 +1082,7 @@ async function loadLedgerMonth(ym, force = false) {
         r = await fetch("/stats/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: ledgerTimeoutSignal(90000),
           body: JSON.stringify({ scope: usageScope, days: 7, sync: true, includeMonth: true, month: targetYm }),
         });
       }
@@ -1075,7 +1090,7 @@ async function loadLedgerMonth(ym, force = false) {
     }
     if (!data) {
       const qs = new URLSearchParams({ days: "7", scope: usageScope, includeMonth: "1", month: targetYm });
-      const r = await fetch("/stats/history?" + qs.toString(), { cache: "no-store" });
+      const r = await fetch("/stats/history?" + qs.toString(), { cache: "no-store", signal: ledgerTimeoutSignal(60000) });
       if (!r.ok) throw new Error("HTTP " + r.status);
       data = await r.json();
     }
@@ -1091,7 +1106,7 @@ async function loadLedgerMonth(ym, force = false) {
     setLedgerStatus("ready");
     renderLedgerModal();
   } catch (e) {
-    if (request === ledgerRequest) setLedgerStatus("error", e);
+    if (request === ledgerRequest) setLedgerStatus("error", normalizeLedgerError(e));
   } finally {
     if (request === ledgerRequest && force && btn) { btn.disabled = false; btn.textContent = t("usageRescan"); }
   }

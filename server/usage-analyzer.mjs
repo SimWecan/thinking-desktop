@@ -19,7 +19,7 @@
  *      从输出文本、思考内容、工具调用及历史对话长度逆向还原每轮的 input / cacheRead / output 大致消耗。
  *
  * 性能与隔离：
- *   - 文件级 (mtimeMs, size, date) 缓存：未变化文件 0ms 命中缓存，不重复读盘或解压 zstd。
+ *   - 文件级跨天分桶 LRU 缓存（按文件路径缓存全时间分桶结果，mtimeMs/size 变化即失效，超容量逐条淘汰最旧项）。
  *   - 扫描结果短时缓存（15s），支持手动 refresh=true 立即重扫。
  *   - connectorsOff=true（演示/E2E 隔离模式）自动停用磁盘扫描，仅返回内存 liveUsage。
  */
@@ -366,6 +366,14 @@ function emptyBucket() {
   };
 }
 
+function bucketForDay(days, ts) {
+  if (!Number.isFinite(ts) || ts <= 0) return null;
+  const key = localDayKey(ts);
+  let b = days.get(key);
+  if (!b) { b = emptyBucket(); days.set(key, b); }
+  return b;
+}
+
 function addExact(b, u, model = null) {
   b.input += Math.max(0, Math.round(Number(u.input) || 0));
   b.cacheRead += Math.max(0, Math.round(Number(u.cacheRead) || 0));
@@ -439,24 +447,22 @@ function contentToText(content) {
 }
 
 // ==================== 1. Gemini Antigravity ====================
-export function parseAntigravityFile(filePath, range) {
-  const b = emptyBucket();
+function antigravityDays(filePath) {
+  const days = new Map();
   let raw = "";
   try {
     const st = statSync(filePath);
-    if (st.size > MAX_JSONL_BYTES) return b;
+    if (st.size > MAX_JSONL_BYTES) return days;
     raw = readFileSync(filePath, "utf8");
-  } catch { return b; }
+  } catch { return days; }
 
   const tracker = createContextTracker(3500);
-  let touched = false;
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
     const type = String(o.type || "").toUpperCase();
     const ts = parseTs(o.created_at, 0);
-    const inRange = ts >= range.startMs && ts < range.endMs;
 
     if (type === "USER_INPUT" || type === "SYSTEM_MESSAGE" || type === "GENERIC") {
       tracker.addInputText(o.content || "");
@@ -464,24 +470,28 @@ export function parseAntigravityFile(filePath, range) {
     }
     if (type !== "PLANNER_RESPONSE") continue;
 
+    const b = ts > 0 ? bucketForDay(days, ts) : null;
     const exact = extractExplicitUsage(o);
     if (exact) {
       tracker.syncFromExact(exact);
-      if (inRange) {
+      if (b) {
         addExact(b, exact, o.model || "gemini-antigravity");
-        touched = true;
+        b.filesScanned = 1;
       }
     } else {
       const outTxt = [o.thinking || "", o.content || "", o.tool_calls ? JSON.stringify(o.tool_calls) : ""].join("\n");
-      const est = tracker.recordAssistantTurn(outTxt, inRange);
-      if (est) {
+      const est = tracker.recordAssistantTurn(outTxt, !!b);
+      if (est && b) {
         addEstimated(b, est, o.model || "gemini-antigravity");
-        touched = true;
+        b.filesScanned = 1;
       }
     }
   }
-  if (touched) b.filesScanned = 1;
-  return b;
+  return days;
+}
+
+export function parseAntigravityFile(filePath, range) {
+  return antigravityDays(filePath).get(range.date) || emptyBucket();
 }
 
 function discoverAntigravityFiles(dir) {
@@ -528,15 +538,15 @@ export function estimateGeminiTurnTokens(byteSize, isUser = false, hasArtifacts 
  *   - 自动识别「点开旧会话触发的本地毫秒级批量同步缓存」（例如 ZCREATEDTIME 晚于 ZLASTUPDATEDTIME 或 <2s 内批量灌入多轮），
  *     将其归属回原会话的 ZLASTUPDATEDTIME 或仅作为上下文种子，杜绝历史聊天被误算进今日账本。
  */
-export function parseGeminiChatStore(dbPath, range) {
-  const b = emptyBucket();
-  if (!_DatabaseSync || !dbPath || !existsSync(dbPath)) return b;
+function geminiChatStoreDays(dbPath) {
+  const days = new Map();
+  if (!_DatabaseSync || !dbPath || !existsSync(dbPath)) return days;
 
   let db;
   try {
     db = new _DatabaseSync(dbPath, { open: true, readOnly: true });
   } catch {
-    return b;
+    return days;
   }
 
   let msgs = [];
@@ -567,12 +577,12 @@ export function parseGeminiChatStore(dbPath, range) {
       ORDER BY ZCHATUUID ASC, ZMESSAGEINDEX ASC, ZISUSERTURN DESC, ZCREATEDTIME ASC
     `).all();
   } catch {
-    return b;
+    return days;
   } finally {
     try { db.close(); } catch {}
   }
 
-  if (!msgs.length) return b;
+  if (!msgs.length) return days;
 
   // 按会话分组
   const byChat = new Map();
@@ -592,7 +602,6 @@ export function parseGeminiChatStore(dbPath, range) {
     });
   }
 
-  let touched = false;
   for (const [cid, list] of byChat.entries()) {
     const chatUpdatedMs = chatUpdatedMap.get(cid) || 0;
 
@@ -636,29 +645,27 @@ export function parseGeminiChatStore(dbPath, range) {
         }
       }
 
-      const inRange = !hydratedContextOnly && effTs >= range.startMs && effTs < range.endMs;
-      const est = tracker.recordAssistantTurnTokens(tok, inRange);
-      if (est) {
+      const b = (!hydratedContextOnly && effTs > 0) ? bucketForDay(days, effTs) : null;
+      const est = tracker.recordAssistantTurnTokens(tok, !!b);
+      if (est && b) {
         addEstimated(b, est, "gemini-chat");
-        touched = true;
+        b.filesScanned = 1;
       }
     }
   }
 
-  if (touched) b.filesScanned = 1;
-  return b;
+  return days;
 }
 
-/**
- * Gemini 普通聊天任务目录兜底估算（仅读取 ~/.gemini/tasks/c_* 目录的 mtime/birthtime，绝不读取任何文件内容）：
- * 当 Caches 下的 ChatInfo2.store 被 Gemini.app 清理或尚未落盘时，至少为当日发生过活跃任务的会话保留保守底线估算。
- */
-export function parseGeminiTasksDir(tasksDir, range) {
-  const b = emptyBucket();
-  if (!tasksDir || !existsSync(tasksDir)) return b;
+export function parseGeminiChatStore(dbPath, range) {
+  return geminiChatStoreDays(dbPath).get(range.date) || emptyBucket();
+}
+
+function geminiTaskDirTimes(tasksDir) {
+  const out = [];
+  if (!tasksDir || !existsSync(tasksDir)) return out;
   let entries = [];
-  try { entries = readdirSync(tasksDir); } catch { return b; }
-  let matchedDirs = 0;
+  try { entries = readdirSync(tasksDir); } catch { return out; }
   for (const name of entries) {
     if (!name.startsWith("c_")) continue;
     const p = join(tasksDir, name);
@@ -671,6 +678,19 @@ export function parseGeminiTasksDir(tasksDir, range) {
       if (ws.mtimeMs > latestMs) latestMs = ws.mtimeMs;
     } catch {}
     const birthMs = Number.isFinite(st.birthtimeMs) ? st.birthtimeMs : 0;
+    out.push({ latestMs, birthMs });
+  }
+  return out;
+}
+
+/**
+ * Gemini 普通聊天任务目录兜底估算（仅读取 ~/.gemini/tasks/c_* 目录的 mtime/birthtime，绝不读取任何文件内容）：
+ * 当 Caches 下的 ChatInfo2.store 被 Gemini.app 清理或尚未落盘时，至少为当日发生过活跃任务的会话保留保守底线估算。
+ */
+export function parseGeminiTasksDir(tasksDir, range) {
+  const b = emptyBucket();
+  let matchedDirs = 0;
+  for (const { latestMs, birthMs } of geminiTaskDirTimes(tasksDir)) {
     const inRange = (latestMs >= range.startMs && latestMs < range.endMs)
       || (birthMs >= range.startMs && birthMs < range.endMs);
     if (!inRange) continue;
@@ -723,21 +743,20 @@ export function decompressZstdFile(filePath, zstdBin = "zstd", { zlibMod = zlib,
 }
 
 // ==================== 2. DeepSeek Harness ====================
-export function parseDshFile(filePath, range, zstdBin = "zstd", opts = {}) {
-  const b = emptyBucket();
+function dshDays(filePath, zstdBin = "zstd", opts = {}) {
+  const days = new Map();
   let raw = "";
   try {
     if (/\.zstd?$/i.test(filePath)) {
       raw = decompressZstdFile(filePath, zstdBin, opts).toString("utf8");
     } else {
-      if (statSync(filePath).size > MAX_JSONL_BYTES) return b;
+      if (statSync(filePath).size > MAX_JSONL_BYTES) return days;
       raw = readFileSync(filePath, "utf8");
     }
-  } catch { return b; }
+  } catch { return days; }
 
   const tracker = createContextTracker(2400);
   let model = "deepseek";
-  let touched = false;
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     let o;
@@ -753,38 +772,42 @@ export function parseDshFile(filePath, range, zstdBin = "zstd", opts = {}) {
     }
     if (type !== "assistant/message") continue;
     const ts = parseTs(o.time ?? o.timestamp, 0);
-    const inRange = ts >= range.startMs && ts < range.endMs;
+    const b = ts > 0 ? bucketForDay(days, ts) : null;
 
     const exact = extractExplicitUsage(o);
     if (exact) {
       tracker.syncFromExact(exact);
-      if (inRange) {
+      if (b) {
         addExact(b, exact, exact.model || model);
-        touched = true;
+        b.filesScanned = 1;
       }
     } else {
       const blocks = o.data?.message?.content;
       const outTxt = contentToText(blocks);
-      const est = tracker.recordAssistantTurn(outTxt, inRange);
-      if (est) {
+      const est = tracker.recordAssistantTurn(outTxt, !!b);
+      if (est && b) {
         addEstimated(b, est, model);
-        touched = true;
+        b.filesScanned = 1;
       }
     }
   }
-  if (touched) b.filesScanned = 1;
-  return b;
+  return days;
+}
+
+export function parseDshFile(filePath, range, zstdBin = "zstd", opts = {}) {
+  return dshDays(filePath, zstdBin, opts).get(range.date) || emptyBucket();
 }
 
 // ==================== 3. Kimi Desktop ====================
-export function parseKimiWireFile(filePath, range) {
-  const b = emptyBucket();
+function kimiWireData(filePath) {
+  const days = new Map();
+  const tailEvents = [];
   let raw = "";
   let fileMtime = 0;
   let legacyTailStart = Infinity;
   try {
     const st = statSync(filePath);
-    if (st.size > MAX_JSONL_BYTES) return b;
+    if (st.size > MAX_JSONL_BYTES) return { days, tailEvents };
     fileMtime = st.mtimeMs;
     const bytes = readFileSync(filePath);
     // 旧连接器只过滤最初 2 MiB 的完整行，后续块可能把过去几天的 usage 当成今日新增。
@@ -794,10 +817,17 @@ export function parseKimiWireFile(filePath, range) {
       if (cut > 0) legacyTailStart = bytes.toString("utf8", 0, cut).length;
     }
     raw = bytes.toString("utf8");
-  } catch { return b; }
+  } catch { return { days, tailEvents }; }
 
-  const exactBucket = emptyBucket();
-  const estBucket = emptyBucket();
+  const states = new Map(); // dayKey -> { exact, est }
+  const stateAt = (ts) => {
+    if (!Number.isFinite(ts) || ts <= 0) return null;
+    const key = localDayKey(ts);
+    let st = states.get(key);
+    if (!st) { st = { exact: emptyBucket(), est: emptyBucket() }; states.set(key, st); }
+    return st;
+  };
+
   const tracker = createContextTracker(2400);
   let model = "kimi";
   let pendingAssistant = [];
@@ -807,13 +837,12 @@ export function parseKimiWireFile(filePath, range) {
     if (!pendingAssistant.length) return;
     const txt = pendingAssistant.join("\n");
     pendingAssistant = [];
-    const inRange = pendingTs >= range.startMs && pendingTs < range.endMs;
-    const est = tracker.recordAssistantTurn(txt, inRange);
-    if (est) addEstimated(estBucket, est, model);
+    const est = tracker.recordAssistantTurn(txt, true);
+    const st = stateAt(pendingTs);
+    if (est && st) addEstimated(st.est, est, model);
     pendingTs = 0;
   };
 
-  const legacyTail = emptyBucket();
   let offset = 0;
   for (const line of raw.split("\n")) {
     const inTail = offset >= legacyTailStart;
@@ -822,17 +851,18 @@ export function parseKimiWireFile(filePath, range) {
     let o;
     try { o = JSON.parse(line); } catch { continue; }
     const ts = parseTs(o.time ?? o.timestamp, fileMtime);
-    const inRange = ts >= range.startMs && ts < range.endMs;
     if (o.model) model = o.model;
 
     if (o.type === "usage.record") {
       const exact = extractExplicitUsage(o);
       if (exact) {
-        if (inTail && parseTs(o.time ?? o.timestamp, Infinity) < range.startMs) {
-          addExact(legacyTail, exact, exact.model || model);
+        const rawTs = parseTs(o.time ?? o.timestamp, Infinity);
+        if (inTail && Number.isFinite(rawTs)) {
+          tailEvents.push({ dayKey: localDayKey(rawTs), u: exact, model: exact.model || model });
         }
         tracker.syncFromExact(exact);
-        if (inRange) addExact(exactBucket, exact, exact.model || model);
+        const st = stateAt(ts);
+        if (st) addExact(st.exact, exact, exact.model || model);
       }
       pendingAssistant = [];
       pendingTs = 0;
@@ -846,8 +876,9 @@ export function parseKimiWireFile(filePath, range) {
         flushEstTurn();
         tracker.addInputText(txt);
       } else if (m?.role === "assistant" && txt) {
-        const est = tracker.recordAssistantTurn(txt, inRange);
-        if (est) addEstimated(estBucket, est, model);
+        const est = tracker.recordAssistantTurn(txt, true);
+        const st = stateAt(ts);
+        if (est && st) addEstimated(st.est, est, model);
       }
     } else if (o.type === "context.append_message") {
       const m = o.message;
@@ -856,14 +887,15 @@ export function parseKimiWireFile(filePath, range) {
         flushEstTurn();
         tracker.addInputText(txt);
       } else if (m?.role === "assistant" && txt) {
-        const est = tracker.recordAssistantTurn(txt, inRange);
-        if (est) addEstimated(estBucket, est, model);
+        const est = tracker.recordAssistantTurn(txt, true);
+        const st = stateAt(ts);
+        if (est && st) addEstimated(st.est, est, model);
       }
     } else if (o.type === "context.append_loop_event") {
       const ev = o.event;
       if (ev?.type === "content.part") {
-        const p = ev.part;
-        const t = p?.type === "think" ? p.think : p?.type === "text" ? p.text : "";
+        const pt = ev.part;
+        const t = pt?.type === "think" ? pt.think : pt?.type === "text" ? pt.text : "";
         if (t) { pendingAssistant.push(t); pendingTs = ts; }
       } else if (ev?.type === "tool.call") {
         pendingAssistant.push(JSON.stringify({ name: ev.name, args: ev.arguments || ev.input || "" }));
@@ -878,24 +910,50 @@ export function parseKimiWireFile(filePath, range) {
   }
   flushEstTurn();
 
-  // 同一文件若有精确 usage.record，则优先采用精确计量；否则采用文本逆向估算结果
-  const chosen = exactBucket.exactTurns > 0 ? exactBucket : estBucket;
-  if (chosen.turns > 0) chosen.filesScanned = 1;
-  else if (legacyTail.turns) chosen.legacyTail = legacyTail;
+  // 同一文件若有精确 usage.record，则按日优先采用精确计量；否则采用文本逆向估算结果
+  for (const [key, st] of states) {
+    const chosen = st.exact.exactTurns > 0 ? st.exact : st.est;
+    if (chosen.turns > 0) chosen.filesScanned = 1;
+    days.set(key, chosen);
+  }
+  return { days, tailEvents };
+}
+
+function kimiLegacyTailBefore(tailEvents, date) {
+  if (!Array.isArray(tailEvents) || !tailEvents.length) return null;
+  const legacyTail = emptyBucket();
+  let found = false;
+  for (const ev of tailEvents) {
+    if (ev.dayKey < date) {
+      addExact(legacyTail, ev.u, ev.model);
+      found = true;
+    }
+  }
+  return found ? legacyTail : null;
+}
+
+export function parseKimiWireFile(filePath, range) {
+  const { days, tailEvents } = kimiWireData(filePath);
+  const chosen = days.get(range.date) || emptyBucket();
+  if (chosen.turns === 0) {
+    const legacyTail = kimiLegacyTailBefore(tailEvents, range.date);
+    if (legacyTail) chosen.legacyTail = legacyTail;
+  }
   return chosen;
 }
 
-export function parseKimiContextUsageFallback(filePath, range) {
-  const b = emptyBucket();
-  if (!existsSync(filePath)) return b;
+function kimiContextFallbackDays(filePath) {
+  const days = new Map();
+  if (!existsSync(filePath)) return days;
   let data;
-  try { data = JSON.parse(readFileSync(filePath, "utf8")); } catch { return b; }
-  if (!data || typeof data !== "object") return b;
-  let touched = false;
+  try { data = JSON.parse(readFileSync(filePath, "utf8")); } catch { return days; }
+  if (!data || typeof data !== "object") return days;
   for (const v of Object.values(data)) {
     if (!v || typeof v !== "object") continue;
     const ts = parseTs(v.updatedAt, 0);
-    if (ts < range.startMs || ts >= range.endMs) continue;
+    if (ts <= 0) continue;
+    const b = bucketForDay(days, ts);
+    if (!b) continue;
     const ctxTok = Number(v.contextTokens) || Math.round((Number(v.contextUsage) || 0) * (Number(v.maxContextTokens) || 262144));
     if (ctxTok <= 0) continue;
     // 保守底线估算：活跃上下文快照按 25% 新输入 / 70% 缓存 / 5% 输出拆分
@@ -904,10 +962,13 @@ export function parseKimiContextUsageFallback(filePath, range) {
       cacheRead: Math.round(ctxTok * 0.70),
       output: Math.round(ctxTok * 0.05),
     }, v.model || "kimi");
-    touched = true;
+    b.filesScanned = 1;
   }
-  if (touched) b.filesScanned = 1;
-  return b;
+  return days;
+}
+
+export function parseKimiContextUsageFallback(filePath, range) {
+  return kimiContextFallbackDays(filePath).get(range.date) || emptyBucket();
 }
 
 // ==================== 4. Codex ====================
@@ -1052,26 +1113,31 @@ export function parseCodexSessionFile(filePath, range, zstdBin = "zstd") {
 }
 
 // ==================== 5. Claude Code ====================
-export function parseClaudeCodeFile(filePath, range) {
-  const b = emptyBucket();
+function claudeCodeDays(filePath) {
+  const days = new Map();
+  const states = new Map(); // dayKey -> { b, exactByReq }
+  const stateAt = (ts) => {
+    if (!Number.isFinite(ts) || ts <= 0) return null;
+    const key = localDayKey(ts);
+    let st = states.get(key);
+    if (!st) { st = { b: emptyBucket(), exactByReq: new Map() }; states.set(key, st); }
+    return st;
+  };
   let raw = "";
   let fileMtime = 0;
   try {
     const st = statSync(filePath);
-    if (st.size > MAX_JSONL_BYTES) return b;
+    if (st.size > MAX_JSONL_BYTES) return days;
     fileMtime = st.mtimeMs;
     raw = readFileSync(filePath, "utf8");
-  } catch { return b; }
+  } catch { return days; }
 
   const tracker = createContextTracker(2800);
-  const exactByReq = new Map(); // 按 requestId 去重流式分片 usage，保留同请求最终/最大计量
-  let touched = false;
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
     const ts = parseTs(o.timestamp ?? o.time, fileMtime);
-    const inRange = ts >= range.startMs && ts < range.endMs;
 
     if (o.type === "user") {
       tracker.addInputText(contentToText(o.message?.content));
@@ -1079,48 +1145,55 @@ export function parseClaudeCodeFile(filePath, range) {
     }
     if (o.type !== "assistant") continue;
 
+    const st = stateAt(ts);
     const exact = extractExplicitUsage(o);
     if (exact) {
       tracker.syncFromExact(exact);
-      if (inRange) {
+      if (st) {
         const rid = o.requestId ? String(o.requestId) : "";
         if (rid) {
-          const prev = exactByReq.get(rid);
+          const prev = st.exactByReq.get(rid);
           const tot = (exact.input || 0) + (exact.cacheRead || 0) + (exact.output || 0);
           const prevTot = prev ? ((prev.u.input || 0) + (prev.u.cacheRead || 0) + (prev.u.output || 0)) : -1;
-          if (tot >= prevTot) exactByReq.set(rid, { u: exact, model: exact.model || "claude" });
+          if (tot >= prevTot) st.exactByReq.set(rid, { u: exact, model: exact.model || "claude" });
         } else {
-          addExact(b, exact, exact.model || "claude");
+          addExact(st.b, exact, exact.model || "claude");
         }
-        touched = true;
+        st.b.filesScanned = 1;
       }
     } else {
       const txt = contentToText(o.message?.content);
-      const est = tracker.recordAssistantTurn(txt, inRange);
-      if (est) {
-        addEstimated(b, est, o.message?.model || "claude");
-        touched = true;
+      const est = tracker.recordAssistantTurn(txt, !!st);
+      if (est && st) {
+        addEstimated(st.b, est, o.message?.model || "claude");
+        st.b.filesScanned = 1;
       }
     }
   }
-  for (const item of exactByReq.values()) {
-    addExact(b, item.u, item.model);
+  for (const [key, st] of states) {
+    for (const item of st.exactByReq.values()) {
+      addExact(st.b, item.u, item.model);
+    }
+    days.set(key, st.b);
   }
-  if (touched) b.filesScanned = 1;
-  return b;
+  return days;
+}
+
+export function parseClaudeCodeFile(filePath, range) {
+  return claudeCodeDays(filePath).get(range.date) || emptyBucket();
 }
 
 // ==================== 5b. Grok Build (xAI CLI / Desktop) ====================
-export function parseGrokSessionFile(filePath, range) {
-  const b = emptyBucket();
+function grokSessionDays(filePath) {
+  const days = new Map();
   let raw = "";
   let fileMtime = 0;
   try {
     const st = statSync(filePath);
-    if (st.size > MAX_JSONL_BYTES) return b;
+    if (st.size > MAX_JSONL_BYTES) return days;
     fileMtime = st.mtimeMs;
     raw = readFileSync(filePath, "utf8");
-  } catch { return b; }
+  } catch { return days; }
 
   // 读取同目录 summary.json 获取模型名与会话更新时间兜底
   let model = "grok-build";
@@ -1137,7 +1210,6 @@ export function parseGrokSessionFile(filePath, range) {
 
   const tracker = createContextTracker(2400);
   let pendingReasoning = [];
-  let touched = false;
 
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
@@ -1145,7 +1217,6 @@ export function parseGrokSessionFile(filePath, range) {
     try { o = JSON.parse(line); } catch { continue; }
     const type = String(o.type || "").toLowerCase();
     const ts = parseTs(o.timestamp ?? o.created_at ?? o.time, fallbackTs);
-    const inRange = ts >= range.startMs && ts < range.endMs;
     if (o.model || o.model_fingerprint) model = String(o.model || o.model_fingerprint);
 
     if (type === "user" || type === "tool_result") {
@@ -1159,13 +1230,14 @@ export function parseGrokSessionFile(filePath, range) {
     }
     if (type !== "assistant") continue;
 
+    const b = ts > 0 ? bucketForDay(days, ts) : null;
     const exact = extractExplicitUsage(o);
     if (exact) {
       tracker.syncFromExact(exact);
       pendingReasoning = [];
-      if (inRange) {
+      if (b) {
         addExact(b, exact, exact.model || model);
-        touched = true;
+        b.filesScanned = 1;
       }
     } else {
       const outParts = [...pendingReasoning];
@@ -1175,39 +1247,48 @@ export function parseGrokSessionFile(filePath, range) {
       if (Array.isArray(o.tool_calls) && o.tool_calls.length > 0) outParts.push(JSON.stringify(o.tool_calls));
       const joined = outParts.join("\n");
       if (joined) {
-        const est = tracker.recordAssistantTurn(joined, inRange);
-        if (est) {
+        const est = tracker.recordAssistantTurn(joined, !!b);
+        if (est && b) {
           addEstimated(b, est, model);
-          touched = true;
+          b.filesScanned = 1;
         }
       }
     }
   }
-  if (touched) b.filesScanned = 1;
-  return b;
+  return days;
+}
+
+export function parseGrokSessionFile(filePath, range) {
+  return grokSessionDays(filePath).get(range.date) || emptyBucket();
 }
 
 // ==================== 6. Cline / Roo Code ====================
-export function parseClineTaskFile(filePath, range) {
-  const b = emptyBucket();
+function clineTaskDays(filePath) {
+  const days = new Map();
   let arr;
   let fileMtime = 0;
   try {
     const st = statSync(filePath);
-    if (st.size > MAX_JSONL_BYTES) return b;
+    if (st.size > MAX_JSONL_BYTES) return days;
     fileMtime = st.mtimeMs;
     arr = JSON.parse(readFileSync(filePath, "utf8"));
-  } catch { return b; }
-  if (!Array.isArray(arr)) return b;
+  } catch { return days; }
+  if (!Array.isArray(arr)) return days;
 
-  const exactBucket = emptyBucket();
-  const estBucket = emptyBucket();
+  const states = new Map(); // dayKey -> { exactBucket, estBucket }
+  const stateAt = (ts) => {
+    if (!Number.isFinite(ts) || ts <= 0) return null;
+    const key = localDayKey(ts);
+    let st = states.get(key);
+    if (!st) { st = { exactBucket: emptyBucket(), estBucket: emptyBucket() }; states.set(key, st); }
+    return st;
+  };
   const tracker = createContextTracker(2400);
 
   for (const msg of arr) {
     if (!msg || typeof msg !== "object") continue;
     const ts = parseTs(msg.ts, fileMtime);
-    const inRange = ts >= range.startMs && ts < range.endMs;
+    const st = stateAt(ts);
     const text = typeof msg.text === "string" ? msg.text : "";
 
     if (msg.type === "say" && msg.say === "api_req_started" && text.startsWith("{")) {
@@ -1216,47 +1297,52 @@ export function parseClineTaskFile(filePath, range) {
         const exact = extractExplicitUsage(info);
         if (exact) {
           tracker.syncFromExact(exact);
-          if (inRange) addExact(exactBucket, exact, exact.model || "cline");
+          if (st) addExact(st.exactBucket, exact, exact.model || "cline");
         }
       } catch {}
     } else if (msg.type === "say" && (msg.say === "text" || msg.say === "reasoning") && text) {
-      const est = tracker.recordAssistantTurn(text, inRange);
-      if (est) addEstimated(estBucket, est, "cline");
+      const est = tracker.recordAssistantTurn(text, !!st);
+      if (est && st) addEstimated(st.estBucket, est, "cline");
     } else if (msg.type === "say" && msg.say === "user_feedback" && text) {
       tracker.addInputText(text);
     }
   }
 
-  const chosen = exactBucket.exactTurns > 0 ? exactBucket : estBucket;
-  if (chosen.turns > 0) chosen.filesScanned = 1;
-  return chosen;
+  for (const [key, st] of states) {
+    const chosen = st.exactBucket.exactTurns > 0 ? st.exactBucket : st.estBucket;
+    if (chosen.turns > 0) chosen.filesScanned = 1;
+    days.set(key, chosen);
+  }
+  return days;
+}
+
+export function parseClineTaskFile(filePath, range) {
+  return clineTaskDays(filePath).get(range.date) || emptyBucket();
 }
 
 // ==================== 7. 通用自定义客户端文件夹逆向估算 ====================
-export function parseGenericOutputFile(filePath, range, defaultModel = "custom") {
-  const b = emptyBucket();
+function genericOutputDays(filePath, defaultModel = "custom") {
+  const days = new Map();
   let st;
-  try { st = statSync(filePath); } catch { return b; }
-  if (st.size === 0 || st.size > MAX_GENERIC_FILE_BYTES) return b;
-  if (st.mtimeMs < range.startMs) return b;
+  try { st = statSync(filePath); } catch { return days; }
+  if (st.size === 0 || st.size > MAX_GENERIC_FILE_BYTES) return days;
 
   let raw = "";
-  try { raw = readFileSync(filePath, "utf8"); } catch { return b; }
+  try { raw = readFileSync(filePath, "utf8"); } catch { return days; }
   const ext = extname(filePath).toLowerCase();
 
   if (ext === ".jsonl" || ext === ".ndjson") {
     const tracker = createContextTracker(1600);
-    let touched = false;
     for (const line of raw.split("\n")) {
       if (!line.trim()) continue;
       let o;
       try { o = JSON.parse(line); } catch { continue; }
       const ts = parseTs(o.timestamp ?? o.time ?? o.created_at ?? o.ts, st.mtimeMs);
-      const inRange = ts >= range.startMs && ts < range.endMs;
+      const b = ts > 0 ? bucketForDay(days, ts) : null;
       const exact = extractExplicitUsage(o);
       if (exact) {
         tracker.syncFromExact(exact);
-        if (inRange) { addExact(b, exact, exact.model || defaultModel); touched = true; }
+        if (b) { addExact(b, exact, exact.model || defaultModel); b.filesScanned = 1; }
         continue;
       }
       const role = String(o.role || o.message?.role || o.type || "").toLowerCase();
@@ -1265,18 +1351,18 @@ export function parseGenericOutputFile(filePath, range, defaultModel = "custom")
       if (role.includes("user") || role.includes("tool_result")) {
         tracker.addInputText(txt);
       } else if (role.includes("assistant") || role.includes("model") || role.includes("thought") || role.includes("output") || role.includes("response")) {
-        const est = tracker.recordAssistantTurn(txt, inRange);
-        if (est) { addEstimated(b, est, o.model || defaultModel); touched = true; }
+        const est = tracker.recordAssistantTurn(txt, !!b);
+        if (est && b) { addEstimated(b, est, o.model || defaultModel); b.filesScanned = 1; }
       }
     }
-    if (touched) b.filesScanned = 1;
-    return b;
+    return days;
   }
 
-  // 普通日志/Markdown/JSON 输出：仅在文件修改时间落于目标日期内时，按文本量逆向推算大致输出与上下文消耗
-  if (st.mtimeMs >= range.startMs && st.mtimeMs < range.endMs) {
+  // 普通日志/Markdown/JSON 输出：仅在文件修改时间落于对应日期内时，按文本量逆向推算大致输出与上下文消耗
+  if (st.mtimeMs > 0) {
+    const b = bucketForDay(days, st.mtimeMs);
     const outTok = estimateTokensFromText(raw);
-    if (outTok > 0) {
+    if (b && outTok > 0) {
       addEstimated(b, {
         input: Math.max(256, Math.round(outTok * 1.4)),
         cacheRead: Math.round(outTok * 0.8),
@@ -1285,15 +1371,29 @@ export function parseGenericOutputFile(filePath, range, defaultModel = "custom")
       b.filesScanned = 1;
     }
   }
-  return b;
+  return days;
 }
 
-// ==================== 组合分析器（带文件级缓存与融合去重） ====================
+export function parseGenericOutputFile(filePath, range, defaultModel = "custom") {
+  try {
+    if (statSync(filePath).mtimeMs < range.startMs) return emptyBucket();
+  } catch { return emptyBucket(); }
+  return genericOutputDays(filePath, defaultModel).get(range.date) || emptyBucket();
+}
+
+// ==================== 组合分析器（文件级跨天分桶 LRU 缓存 + 时间片异步扫描 + 融合去重） ====================
 
 export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectorsOff = false, paths = null } = {}) {
-  const fileCache = new Map(); // `${date}|${filePath}` -> { mtimeMs, size, bucket }
-  const scanCache = new Map(); // `${date}|${scope}` -> { at, bySource, durationMs }
-  const SCAN_TTL_MS = 15_000;
+  const FILE_DAYS_CACHE_MAX = 1500;  // 缓存文件个数上限：超限时仅淘汰最久未用的一项，绝不整表 clear
+  const SCAN_CACHE_MAX = 512;        // 单日扫描聚合缓存上限（仅缓存 scanned 结果，liveUsage 每次实时融合）
+  const SCAN_TTL_MS = 15_000;        // 单日 scanned 结果复用窗口（与历史行为一致）
+  const MAX_SLICE_MS = 20;           // 异步扫描主线程单次连续占用上限（ms），超出即 setImmediate 让出事件循环
+
+  const fileDaysCache = new Map();   // cacheKey -> { mtimeMs, size, data: Map<dayKey, bucket>|object }
+  const scanCache = new Map();       // `${date}|${scope}` -> { at, bySource, kimiLegacyTails, durationMs }
+  const inflightWindows = new Map(); // 相同窗口异步请求单飞去重
+  let scanQueue = Promise.resolve(); // 异步扫描串行队列，避免多个跨月请求并发抢占主线程
+  let fileParseCount = 0;            // 实际触发文件内容解析的次数（缓存命中不计数）
 
   function statWithWal(filePath) {
     const st = statSync(filePath);
@@ -1310,19 +1410,32 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
     return { mtimeMs, size };
   }
 
-  function cachedParse(date, filePath, parserFn) {
+  /** 按文件路径（而非日期）缓存跨天分桶结果：一个文件解析一次即可服务所有历史月份查询 */
+  function cachedDays(cacheKey, filePath, parserFn) {
     let st;
     try { st = statWithWal(filePath); } catch { return null; }
-    const key = `${date}|${filePath}`;
-    const hit = fileCache.get(key);
+    const hit = fileDaysCache.get(cacheKey);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
-      return hit.bucket;
+      // 触碰刷新 LRU 顺序
+      fileDaysCache.delete(cacheKey);
+      fileDaysCache.set(cacheKey, hit);
+      return hit.data;
     }
-    const bucket = parserFn(filePath);
-    // 控制缓存规模防止跨月长期堆积（支持月度热力图快速切换命中缓存）
-    if (fileCache.size > 2000) fileCache.clear();
-    fileCache.set(key, { mtimeMs: st.mtimeMs, size: st.size, bucket });
-    return bucket;
+    const data = parserFn(filePath);
+    fileParseCount++;
+    fileDaysCache.set(cacheKey, { mtimeMs: st.mtimeMs, size: st.size, data });
+    while (fileDaysCache.size > FILE_DAYS_CACHE_MAX) {
+      const oldestKey = fileDaysCache.keys().next().value;
+      fileDaysCache.delete(oldestKey);
+    }
+    return data;
+  }
+
+  function pruneScanCache() {
+    while (scanCache.size > SCAN_CACHE_MAX) {
+      const oldestKey = scanCache.keys().next().value;
+      scanCache.delete(oldestKey);
+    }
   }
 
   function resolveClientPaths(bindings = {}) {
@@ -1376,15 +1489,27 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
     };
   }
 
-  function scanSourceFiles(range, scope = "bound") {
+  /**
+   * 构建一次跨段扫描计划：所有目录 walk 只做一遍，每个文件只生成一个解析任务；
+   * tasks（读盘/解压/JSON.parse）与 flushers（纯内存分桶合并）分离，便于在 tasks 之间按时间片让出事件循环。
+   */
+  function buildScanPlan({ startMs, dateKeys, scope = "bound" }) {
     const t0 = Date.now();
+    const uniqueDates = [...new Set(dateKeys)].sort();
+    const dateSet = new Set(uniqueDates);
     const bindings = agents?.bindings || {};
     const want = (src) => scope === "all" || bindings?.[src]?.enabled === true;
     const p = resolveClientPaths(bindings);
-    const out = {};
+    const perDay = new Map();
+    for (const d of uniqueDates) perDay.set(d, { out: {}, kimiLegacyTails: [] });
 
-    const record = (source, bucket) => {
-      if (!bucket || (bucket.input + bucket.cacheRead + bucket.output) <= 0) return;
+    const tasks = [];
+    const flushers = [];
+
+    const recordForDay = (source, d, bucket) => {
+      const entry = perDay.get(d);
+      if (!entry || !bucket || (bucket.input + bucket.cacheRead + bucket.output) <= 0) return;
+      const out = entry.out;
       if (out[source]) {
         mergeBucket(out[source], bucket);
         out[source].method = deriveMethod(out[source]);
@@ -1394,94 +1519,167 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       }
     };
 
-    // 1a. Gemini Antigravity：若已独立启用 antigravity 通道（或显式提供 paths.antigravity），归入 antigravity；
-    //     若仍使用旧版单通道仅启用 gemini-desktop，则向后兼容归入 gemini-desktop，绝不双计。
+    // 每个来源独立维护「日期 -> 当日累加桶」，保证 mergeBucket / deriveMethod / model 覆盖顺序与单日扫描一致
+    const makeSourceAgg = () => {
+      const aggs = new Map();
+      return {
+        at(d) {
+          let b = aggs.get(d);
+          if (!b) { b = emptyBucket(); aggs.set(d, b); }
+          return b;
+        },
+        flush(source, filter = null) {
+          for (const [d, agg] of aggs) {
+            if (filter && !filter(d, agg)) continue;
+            recordForDay(source, d, agg);
+          }
+        },
+      };
+    };
+
+    // 1a. Gemini Antigravity
     const useDedicatedAg = bindings?.antigravity?.enabled === true
       || !!(paths && paths.antigravity)
       || (scope === "all" && !paths && bindings?.["gemini-desktop"]?.enabled !== true);
     const agSource = useDedicatedAg ? "antigravity" : "gemini-desktop";
     const agDir = (useDedicatedAg ? (p.antigravity || p["gemini-desktop"]) : p["gemini-desktop"]);
     if (want(agSource) && agDir && existsSync(agDir)) {
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
       for (const f of discoverAntigravityFiles(agDir)) {
         let st;
         try { st = statSync(f); } catch { continue; }
-        if (st.mtimeMs < range.startMs) continue;
-        mergeBucket(agg, cachedParse(range.date, f, (fp) => parseAntigravityFile(fp, range)));
+        if (st.mtimeMs < startMs) continue;
+        tasks.push(() => {
+          const days = cachedDays("ag|" + f, f, (fp) => antigravityDays(fp));
+          if (!days) return;
+          for (const [d, part] of days) if (dateSet.has(d)) mergeBucket(sa.at(d), part);
+        });
       }
-      record(agSource, agg);
+      flushers.push(() => sa.flush(agSource));
     }
 
-    // 1b. Gemini 普通聊天（macOS ChatInfo2.store 加密元信息逆向估算，归入 gemini-desktop，与 antigravity 独立）
+    // 1b. Gemini 普通聊天 ChatInfo2.store
     const chatStoreTarget = p["gemini-chat-store"]
       || (paths && p["gemini-desktop"] && discoverGeminiChatStores(p["gemini-desktop"]).length > 0 ? p["gemini-desktop"] : null);
-    let geminiChatFound = false;
+    const geminiChatTurns = new Map(); // d -> 1b 合并后的 turns（>0 则该日跳过 1c 目录兜底，与单日语义一致）
     if (want("gemini-desktop") && chatStoreTarget && existsSync(chatStoreTarget)) {
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
       for (const f of discoverGeminiChatStores(chatStoreTarget)) {
         let st;
         try { st = statWithWal(f); } catch { continue; }
-        if (st.mtimeMs < range.startMs) continue;
-        mergeBucket(agg, cachedParse(range.date, f, (fp) => parseGeminiChatStore(fp, range)));
+        if (st.mtimeMs < startMs) continue;
+        tasks.push(() => {
+          const days = cachedDays("gemini-store|" + f, f, (fp) => geminiChatStoreDays(fp));
+          if (!days) return;
+          for (const [d, part] of days) if (dateSet.has(d)) mergeBucket(sa.at(d), part);
+        });
       }
-      if (agg.turns > 0) geminiChatFound = true;
-      record("gemini-desktop", agg);
+      flushers.push(() => {
+        for (const d of uniqueDates) {
+          const b = sa.at(d);
+          if (b.turns > 0) geminiChatTurns.set(d, b.turns);
+          recordForDay("gemini-desktop", d, b);
+        }
+      });
     }
 
-    // 1c. Gemini 普通聊天兜底（~/.gemini/tasks/c_* 目录 mtime）：当 Caches 中 ChatInfo2.store 被清理或尚未落盘时保留保守底线估算
-    if (want("gemini-desktop") && !geminiChatFound && p["gemini-tasks"] && existsSync(p["gemini-tasks"])) {
-      const taskAgg = parseGeminiTasksDir(p["gemini-tasks"], range);
-      record("gemini-desktop", taskAgg);
+    // 1c. Gemini 普通聊天兜底（~/.gemini/tasks/c_* 目录 mtime/birthtime）
+    if (want("gemini-desktop") && p["gemini-tasks"] && existsSync(p["gemini-tasks"])) {
+      let times = [];
+      tasks.push(() => { times = geminiTaskDirTimes(p["gemini-tasks"]); });
+      flushers.push(() => {
+        for (const d of uniqueDates) {
+          if ((geminiChatTurns.get(d) || 0) > 0) continue;
+          const r = dayRange(d);
+          const taskAgg = emptyBucket();
+          let matchedDirs = 0;
+          for (const { latestMs, birthMs } of times) {
+            if ((latestMs >= r.startMs && latestMs < r.endMs) || (birthMs >= r.startMs && birthMs < r.endMs)) {
+              matchedDirs++;
+              addEstimated(taskAgg, { input: 4500, cacheRead: 9000, output: 1400 }, "gemini-chat-task");
+            }
+          }
+          if (matchedDirs > 0) taskAgg.filesScanned = matchedDirs;
+          recordForDay("gemini-desktop", d, taskAgg);
+        }
+      });
     }
 
     // 2. DeepSeek Harness
     if (want("deepseek-harness") && p["deepseek-harness"] && existsSync(p["deepseek-harness"])) {
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
       const files = walkFiles(p["deepseek-harness"], {
         maxDepth: 4,
         filter: (_fp, name, st) =>
-          st.mtimeMs >= range.startMs && (name.endsWith(".jsonl.zstd") || name.endsWith(".jsonl")),
+          st.mtimeMs >= startMs && (name.endsWith(".jsonl.zstd") || name.endsWith(".jsonl")),
       });
       for (const f of files) {
-        mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseDshFile(fp, range, zstdBin || "zstd")));
+        tasks.push(() => {
+          const days = cachedDays("dsh|" + f.path, f.path, (fp) => dshDays(fp, zstdBin || "zstd"));
+          if (!days) return;
+          for (const [d, part] of days) if (dateSet.has(d)) mergeBucket(sa.at(d), part);
+        });
       }
-      record("deepseek-harness", agg);
+      flushers.push(() => sa.flush("deepseek-harness"));
     }
 
-    const kimiLegacyTails = [];
-    // 3. Kimi Desktop
+    // 3. Kimi Desktop（wire.jsonl 按文件一次解析全部日期桶；fallback 仅在该日 wire turns===0 时合并）
     if (want("kimi-desktop")) {
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
+      const legacyByDate = new Map();
       if (p["kimi-wire"] && existsSync(p["kimi-wire"])) {
         const files = walkFiles(p["kimi-wire"], {
           maxDepth: 4,
-          filter: (_fp, name, st) => name === "wire.jsonl" && st.mtimeMs >= range.startMs,
+          filter: (_fp, name, st) => name === "wire.jsonl" && st.mtimeMs >= startMs,
         });
         for (const f of files) {
-          const part = cachedParse(range.date, f.path, (fp) => parseKimiWireFile(fp, range));
-          if (part?.legacyTail) kimiLegacyTails.push(part.legacyTail);
-          mergeBucket(agg, part);
+          tasks.push(() => {
+            const kd = cachedDays("kimi-wire|" + f.path, f.path, (fp) => kimiWireData(fp));
+            if (!kd) return;
+            for (const d of uniqueDates) {
+              const part = kd.days.get(d);
+              if (part) mergeBucket(sa.at(d), part);
+              if (!part || !part.turns) {
+                const tail = kimiLegacyTailBefore(kd.tailEvents, d);
+                if (tail) {
+                  if (!legacyByDate.has(d)) legacyByDate.set(d, []);
+                  legacyByDate.get(d).push(tail);
+                }
+              }
+            }
+          });
         }
       }
-      if (agg.turns === 0 && p["kimi-agent"]) {
+      let cuDays = null;
+      if (p["kimi-agent"]) {
         const cu = join(p["kimi-agent"], "conversation-context-usage.json");
         if (existsSync(cu)) {
-          mergeBucket(agg, cachedParse(range.date, cu, (fp) => parseKimiContextUsageFallback(fp, range)));
+          tasks.push(() => { cuDays = cachedDays("kimi-ctx|" + cu, cu, (fp) => kimiContextFallbackDays(fp)); });
         }
       }
-      record("kimi-desktop", agg);
+      flushers.push(() => {
+        for (const d of uniqueDates) {
+          const agg = sa.at(d);
+          if (agg.turns === 0 && cuDays) {
+            mergeBucket(agg, cuDays.get(d));
+          }
+          recordForDay("kimi-desktop", d, agg);
+        }
+        for (const [d, tails] of legacyByDate) {
+          if (perDay.has(d)) perDay.get(d).kimiLegacyTails = tails;
+        }
+      });
     }
 
-    // 4. Codex
+    // 4. Codex（按 rollout UUID 去重，活动目录优先于归档目录）
     if (want("codex") && (p["codex-sessions"] || p["codex-archive"])) {
-      const agg = emptyBucket();
-      // 归档移动、压缩期间，按 rollout UUID 去重，优先选择活动目录中的原件。
+      const sa = makeSourceAgg();
       const sessions = new Map();
       for (const archived of [false, true]) {
         const dir = p[archived ? "codex-archive" : "codex-sessions"];
         const files = walkFiles(dir, {
           maxDepth: 5,
-          filter: (_fp, name, st) => /\.jsonl(?:\.zstd?)?$/.test(name) && st.mtimeMs >= range.startMs,
+          filter: (_fp, name, st) => /\.jsonl(?:\.zstd?)?$/.test(name) && st.mtimeMs >= startMs,
         });
         for (const f of files) {
           const name = f.name.replace(/\.zstd?$/, "");
@@ -1491,85 +1689,117 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
         }
       }
       for (const f of sessions.values()) {
-        const part = cachedParse("codex-days", f.path, (fp) => codexDays(fp, zstdBin, f.archived))?.get(range.date);
-        if (!part?.turns) continue;
-        if (f.archived) agg.archivedTokens = (agg.archivedTokens || 0) + part.input + part.cacheRead + part.output;
-        if (part.reviewTokens) agg.reviewTokens = (agg.reviewTokens || 0) + part.reviewTokens;
-        const model = codexModel(agg.model, part?.model);
-        mergeBucket(agg, part);
-        agg.model = model;
+        tasks.push(() => {
+          const days = cachedDays("codex|" + (f.archived ? "1" : "0") + "|" + f.path, f.path, (fp) => codexDays(fp, zstdBin, f.archived));
+          if (!days) return;
+          for (const [d, part] of days) {
+            if (!dateSet.has(d) || !part?.turns) continue;
+            const agg = sa.at(d);
+            if (f.archived) agg.archivedTokens = (agg.archivedTokens || 0) + part.input + part.cacheRead + part.output;
+            if (part.reviewTokens) agg.reviewTokens = (agg.reviewTokens || 0) + part.reviewTokens;
+            const model = codexModel(agg.model, part.model);
+            mergeBucket(agg, part);
+            agg.model = model;
+          }
+        });
       }
-      record("codex", agg);
+      flushers.push(() => sa.flush("codex"));
     }
 
-    // 5. Claude Code（兼容 ~/.claude/projects 与 ~/.config/claude/projects，含子代理/工作流嵌套日志）
+    // 5. Claude Code
     const claudeDirs = Array.isArray(p.anthropic) ? p.anthropic : (p.anthropic ? [p.anthropic] : []);
     if (want("anthropic") && claudeDirs.length > 0) {
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
       for (const dir of claudeDirs) {
         if (!dir || !existsSync(dir)) continue;
         const files = walkFiles(dir, {
           maxDepth: 5,
-          filter: (_fp, name, st) => name.endsWith(".jsonl") && st.mtimeMs >= range.startMs,
+          filter: (_fp, name, st) => name.endsWith(".jsonl") && st.mtimeMs >= startMs,
         });
         for (const f of files) {
-          mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseClaudeCodeFile(fp, range)));
+          tasks.push(() => {
+            const days = cachedDays("claude|" + f.path, f.path, (fp) => claudeCodeDays(fp));
+            if (!days) return;
+            for (const [d, part] of days) if (dateSet.has(d)) mergeBucket(sa.at(d), part);
+          });
         }
       }
-      record("anthropic", agg);
+      flushers.push(() => sa.flush("anthropic"));
     }
 
-    // 5b. Grok Build (~/.grok/sessions/<cwd>/<uuid>/chat_history.jsonl)
+    // 5b. Grok Build
     if (want("grok-desktop") && p["grok-desktop"] && existsSync(p["grok-desktop"])) {
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
       const files = walkFiles(p["grok-desktop"], {
         maxDepth: 4,
-        filter: (_fp, name, st) => name === "chat_history.jsonl" && st.mtimeMs >= range.startMs,
+        filter: (_fp, name, st) => name === "chat_history.jsonl" && st.mtimeMs >= startMs,
       });
       for (const f of files) {
-        mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseGrokSessionFile(fp, range)));
+        tasks.push(() => {
+          const days = cachedDays("grok|" + f.path, f.path, (fp) => grokSessionDays(fp));
+          if (!days) return;
+          for (const [d, part] of days) if (dateSet.has(d)) mergeBucket(sa.at(d), part);
+        });
       }
-      record("grok-desktop", agg);
+      flushers.push(() => sa.flush("grok-desktop"));
     }
 
-    // 5c. Xiaomi MiMo Desktop / MiMo Code（XDG 数据目录结构化/估算回退）
+    // 5c. Xiaomi MiMo Desktop / MiMo Code（每个目录按各日 startMs 分别取 mtime 最新前 MAX_GENERIC_FILES 个文件）
     const mimoDirs = Array.isArray(p["mimo-desktop"]) ? p["mimo-desktop"] : (p["mimo-desktop"] ? [p["mimo-desktop"]] : []);
     if (want("mimo-desktop") && mimoDirs.length > 0) {
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
       for (const dir of mimoDirs) {
         if (!dir || !existsSync(dir)) continue;
         const files = walkFiles(dir, {
           maxDepth: 4,
           filter: (_fp, name, st) => {
-            if (st.mtimeMs < range.startMs) return false;
+            if (st.mtimeMs < startMs) return false;
             const ext = extname(name).toLowerCase();
             return ext === ".jsonl" || ext === ".ndjson" || ext === ".json";
           },
-        }).sort((a, c) => c.mtimeMs - a.mtimeMs).slice(0, MAX_GENERIC_FILES);
-        for (const f of files) {
-          mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseGenericOutputFile(fp, range, "mimo-v2.6")));
+        }).sort((a, c) => c.mtimeMs - a.mtimeMs);
+        const fileDates = new Map(); // path -> { f, dates: [] }
+        for (const d of uniqueDates) {
+          const ds = dayRange(d).startMs;
+          const dayFiles = files.filter((f) => f.mtimeMs >= ds).slice(0, MAX_GENERIC_FILES);
+          for (const f of dayFiles) {
+            let entry = fileDates.get(f.path);
+            if (!entry) { entry = { f, dates: [] }; fileDates.set(f.path, entry); }
+            entry.dates.push(d);
+          }
+        }
+        for (const { f, dates } of fileDates.values()) {
+          tasks.push(() => {
+            const days = cachedDays("mimo|" + f.path, f.path, (fp) => genericOutputDays(fp, "mimo-v2.6"));
+            if (!days) return;
+            for (const d of dates) mergeBucket(sa.at(d), days.get(d));
+          });
         }
       }
-      record("mimo-desktop", agg);
+      flushers.push(() => sa.flush("mimo-desktop"));
     }
 
     // 6. Cline / Roo Code
     if (want("cline") && Array.isArray(p.cline)) {
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
       for (const dir of p.cline) {
         if (!dir || !existsSync(dir)) continue;
         const files = walkFiles(dir, {
           maxDepth: 2,
-          filter: (_fp, name, st) => name === "ui_messages.json" && st.mtimeMs >= range.startMs,
+          filter: (_fp, name, st) => name === "ui_messages.json" && st.mtimeMs >= startMs,
         });
         for (const f of files) {
-          mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseClineTaskFile(fp, range)));
+          tasks.push(() => {
+            const days = cachedDays("cline|" + f.path, f.path, (fp) => clineTaskDays(fp));
+            if (!days) return;
+            for (const [d, part] of days) if (dateSet.has(d)) mergeBucket(sa.at(d), part);
+          });
         }
       }
-      record("cline", agg);
+      flushers.push(() => sa.flush("cline"));
     }
 
-    // 7. 自定义绑定客户端或用户手动指定了本地目录的其他预设客户端（通用输出文件逆向估算）
+    // 7. 自定义绑定客户端（同样按各日分别取前 MAX_GENERIC_FILES 个最新文件，每个文件跨日只解析一次）
     const dedicatedSources = new Set([
       "antigravity", "gemini-desktop", "deepseek-harness", "kimi-desktop",
       "codex", "anthropic", "grok-desktop", "mimo-desktop", "cline",
@@ -1578,47 +1808,110 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       if (!b || !b.path || !existsSync(b.path)) continue;
       if (!b.custom && dedicatedSources.has(source)) continue;
       if (scope !== "all" && b.enabled !== true) continue;
-      const agg = emptyBucket();
+      const sa = makeSourceAgg();
       const files = walkFiles(b.path, {
         maxDepth: 3,
         filter: (_fp, name, st) => {
-          if (st.mtimeMs < range.startMs) return false;
+          if (st.mtimeMs < startMs) return false;
           const ext = extname(name).toLowerCase();
           return ext === ".jsonl" || ext === ".ndjson" || ext === ".json" || ext === ".md" || ext === ".log" || ext === ".txt";
         },
-      })
-        .sort((a, c) => c.mtimeMs - a.mtimeMs)
-        .slice(0, MAX_GENERIC_FILES);
-      for (const f of files) {
-        mergeBucket(agg, cachedParse(range.date, f.path, (fp) => parseGenericOutputFile(fp, range, b.name || source)));
+      }).sort((a, c) => c.mtimeMs - a.mtimeMs);
+      const fileDates = new Map();
+      for (const d of uniqueDates) {
+        const ds = dayRange(d).startMs;
+        const dayFiles = files.filter((f) => f.mtimeMs >= ds).slice(0, MAX_GENERIC_FILES);
+        for (const f of dayFiles) {
+          let entry = fileDates.get(f.path);
+          if (!entry) { entry = { f, dates: [] }; fileDates.set(f.path, entry); }
+          entry.dates.push(d);
+        }
       }
-      record(source, agg);
+      for (const { f, dates } of fileDates.values()) {
+        tasks.push(() => {
+          const days = cachedDays("generic|" + source + "|" + f.path, f.path, (fp) => genericOutputDays(fp, b.name || source));
+          if (!days) return;
+          for (const d of dates) mergeBucket(sa.at(d), days.get(d));
+        });
+      }
+      flushers.push(() => sa.flush(source));
     }
 
-    return { bySource: out, kimiLegacyTails, durationMs: Date.now() - t0 };
+    return { tasks, flushers, perDay, t0, durationMs: 0 };
+  }
+
+  function runPlanSync(plan) {
+    for (const task of plan.tasks) task();
+    for (const flush of plan.flushers) flush();
+    plan.durationMs = Date.now() - plan.t0;
+  }
+
+  async function runPlanAsync(plan) {
+    let sliceStart = Date.now();
+    for (const task of plan.tasks) {
+      task();
+      if (Date.now() - sliceStart >= MAX_SLICE_MS) {
+        await new Promise((resolve) => setImmediate(resolve));
+        sliceStart = Date.now();
+      }
+    }
+    for (const flush of plan.flushers) flush();
+    plan.durationMs = Date.now() - plan.t0;
+  }
+
+  function storePlanIntoScanCache(plan, dates, scope) {
+    const stamp = Date.now();
+    for (const d of dates) {
+      const entry = plan.perDay.get(d);
+      if (!entry) continue;
+      const key = `${d}|${scope}`;
+      scanCache.delete(key);
+      scanCache.set(key, {
+        at: stamp,
+        bySource: entry.out,
+        kimiLegacyTails: entry.kimiLegacyTails,
+        durationMs: plan.durationMs,
+      });
+    }
+    pruneScanCache();
+  }
+
+  function missingDates(allDates, scope, refresh) {
+    if (refresh) return [...allDates];
+    const now = Date.now();
+    return allDates.filter((d) => {
+      const hit = scanCache.get(`${d}|${scope}`);
+      return !(hit && now - hit.at < SCAN_TTL_MS);
+    });
+  }
+
+  function ensureScannedSync(allDates, scope, refresh) {
+    const toScan = [...new Set(missingDates(allDates, scope, refresh))].sort();
+    if (!toScan.length) return;
+    const plan = buildScanPlan({ startMs: dayRange(toScan[0]).startMs, dateKeys: toScan, scope });
+    runPlanSync(plan);
+    storePlanIntoScanCache(plan, toScan, scope);
+  }
+
+  function ensureScannedAsync(allDates, scope, refresh) {
+    const run = async () => {
+      // 进入队列后重新检查缓存：排在前面的扫描若已覆盖这些日期则直接复用，避免重复扫描
+      const toScan = [...new Set(missingDates(allDates, scope, refresh))].sort();
+      if (!toScan.length) return;
+      const plan = buildScanPlan({ startMs: dayRange(toScan[0]).startMs, dateKeys: toScan, scope });
+      await runPlanAsync(plan);
+      storePlanIntoScanCache(plan, toScan, scope);
+    };
+    const next = scanQueue.then(run, run);
+    scanQueue = next.then(() => {}, () => {});
+    return next;
   }
 
   /**
    * 融合「客户端输出文件逆向分析」与「服务端实时采集 usage」，避免同一客户端重复累加。
-   * @param {{ date?: string, scope?: "bound"|"all", refresh?: boolean, liveUsage?: Record<string, any> }} [opts]
+   * 纯内存计算：scanned 可来自缓存，liveUsage 始终使用调用方最新快照。
    */
-  function analyze({ date = "", scope = "bound", refresh = false, liveUsage = {} } = {}) {
-    const range = dayRange(date);
-    const normScope = scope === "all" ? "all" : "bound";
-    const cacheKey = `${range.date}|${normScope}`;
-
-    let scanned = { bySource: {}, durationMs: 0 };
-    if (!connectorsOff) {
-      const hit = scanCache.get(cacheKey);
-      if (!refresh && hit && Date.now() - hit.at < SCAN_TTL_MS) {
-        scanned = hit;
-      } else {
-        const res = scanSourceFiles(range, normScope);
-        scanned = { at: Date.now(), ...res };
-        scanCache.set(cacheKey, scanned);
-      }
-    }
-
+  function summarizeScanned({ date, normScope, liveUsage = {}, scanned, customPricing = null }) {
     const merged = {};
     const hasDedicatedAg = !!scanned.bySource.antigravity;
     let kimiReplayExcluded = 0;
@@ -1647,10 +1940,6 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
         lTot > fTot || (f?.model === "gemini-chat-task" && lTot > 0)
       );
       if (f && fTot > 0 && !isEphemeralCacheShrunk) {
-        // 文件分析按目标日期 [00:00, 24:00) 精确切分每一条记录，作为有落盘文件客户端的权威口径，
-        // 避免历史跨天会话续聊误入实时 store 导致当日数据虚高；
-        // 但 Gemini 普通聊天 ChatInfo2.store 位于易被清理的 Caches 目录，若当日已持久化的实时账本大于重建后的缓存
-        // （或磁盘仅剩 tasks 目录底线兜底），保留实时采集的较大/更精细账本。
         merged[src] = { ...f, origin: lTot > 0 ? "merged" : "file" };
       } else if (l) {
         merged[src] = {
@@ -1668,12 +1957,12 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       }
     }
 
-    const customPricing = loadCustomPricing(root);
-    const summary = summarizeUsage(merged, customPricing, { date: range.date });
+    const pricing = customPricing || loadCustomPricing(root);
+    const summary = summarizeUsage(merged, pricing, { date });
     const totalFilesScanned = Object.values(summary.bySource).reduce((s, x) => s + (Number(x.filesScanned) || 0), 0);
 
     return {
-      date: range.date,
+      date,
       scope: normScope,
       analyzedAt: scanned.at || Date.now(),
       durationMs: scanned.durationMs || 0,
@@ -1688,11 +1977,26 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
     };
   }
 
+  const EMPTY_SCANNED = { bySource: {}, kimiLegacyTails: [], durationMs: 0 };
+
   /**
-   * 连续多日分析（默认近 7 日，自动汇总自然周 Mon→今日、近 N 日总量，并按需返回指定自然月汇总与逐日热力图数据）。
-   * 利用文件级 (date, filePath) 缓存：历史未变文件二次命中 0ms。
+   * 融合「客户端输出文件逆向分析」与「服务端实时采集 usage」，避免同一客户端重复累加。
+   * @param {{ date?: string, scope?: "bound"|"all", refresh?: boolean, liveUsage?: Record<string, any> }} [opts]
    */
-  function analyzeWindow({ days = 7, scope = "bound", refresh = false, liveUsageByDate = {}, now = Date.now(), includeMonth = false, month = "" } = {}) {
+  function analyze({ date = "", scope = "bound", refresh = false, liveUsage = {} } = {}) {
+    const range = dayRange(date);
+    const normScope = scope === "all" ? "all" : "bound";
+    const cacheKey = `${range.date}|${normScope}`;
+
+    let scanned = EMPTY_SCANNED;
+    if (!connectorsOff) {
+      ensureScannedSync([range.date], normScope, refresh);
+      scanned = scanCache.get(cacheKey) || EMPTY_SCANNED;
+    }
+    return summarizeScanned({ date: range.date, normScope, liveUsage, scanned });
+  }
+
+  function prepareWindow({ days = 7, scope = "bound", now = Date.now(), includeMonth = false, month = "" } = {}) {
     const normScope = scope === "all" ? "all" : "bound";
     const dates = recentDateKeys(days, now);
     const todayKey = localDayKey(now);
@@ -1707,18 +2011,27 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
       }
     }
     const allDates = [...neededSet].sort();
+    return { normScope, dates, todayKey, weekStart, monthInfo, allDates };
+  }
+
+  function assembleWindow(prep, liveUsageByDate, now) {
+    const { normScope, dates, todayKey, weekStart, monthInfo, allDates } = prep;
+    const customPricing = loadCustomPricing(root);
     const byDate = new Map();
     for (const date of allDates) {
-      byDate.set(date, analyze({
+      const scanned = connectorsOff
+        ? EMPTY_SCANNED
+        : (scanCache.get(`${date}|${normScope}`) || EMPTY_SCANNED);
+      byDate.set(date, summarizeScanned({
         date,
-        scope: normScope,
-        refresh,
+        normScope,
         liveUsage: liveUsageByDate[date] || {},
+        scanned,
+        customPricing,
       }));
     }
     const dayItems = dates.map((d) => byDate.get(d));
     const weekItems = allDates.filter((d) => d >= weekStart && d <= todayKey).map((d) => byDate.get(d));
-    const customPricing = loadCustomPricing(root);
 
     const out = {
       scope: normScope,
@@ -1757,13 +2070,47 @@ export function createUsageAnalyzer({ root, agents, zstdBin = "zstd", connectors
     return out;
   }
 
+  function analyzeWindow({ days = 7, scope = "bound", refresh = false, liveUsageByDate = {}, now = Date.now(), includeMonth = false, month = "" } = {}) {
+    const prep = prepareWindow({ days, scope, now, includeMonth, month });
+    if (!connectorsOff) ensureScannedSync(prep.allDates, prep.normScope, refresh);
+    return assembleWindow(prep, liveUsageByDate, now);
+  }
+
+  /**
+   * 异步窗口分析：多个月度请求串行执行、相同请求单飞去重、扫描每 20ms 让出一次事件循环，
+   * 确保跨月冷扫描期间 /health、SSE 心跳、/state 等接口照常毫秒级响应。
+   */
+  async function analyzeWindowAsync({ days = 7, scope = "bound", refresh = false, liveUsageByDate = {}, now = Date.now(), includeMonth = false, month = "" } = {}) {
+    const prep = prepareWindow({ days, scope, now, includeMonth, month });
+    if (!connectorsOff) {
+      const flightKey = `${prep.normScope}|${refresh ? 1 : 0}|${prep.allDates.join(",")}`;
+      let flight = inflightWindows.get(flightKey);
+      if (!flight) {
+        flight = ensureScannedAsync(prep.allDates, prep.normScope, refresh)
+          .finally(() => { inflightWindows.delete(flightKey); });
+        inflightWindows.set(flightKey, flight);
+      }
+      await flight;
+    }
+    return assembleWindow(prep, liveUsageByDate, now);
+  }
+
   return {
     analyze,
     analyzeWindow,
+    analyzeWindowAsync,
     get connectorsOff() { return !!connectorsOff; },
     clearCache() {
-      fileCache.clear();
+      fileDaysCache.clear();
       scanCache.clear();
+    },
+    cacheStats() {
+      return {
+        fileDaysSize: fileDaysCache.size,
+        fileDaysMax: FILE_DAYS_CACHE_MAX,
+        scanDaysSize: scanCache.size,
+        fileParseCount,
+      };
     },
   };
 }

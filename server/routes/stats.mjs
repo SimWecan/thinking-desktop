@@ -225,7 +225,7 @@ export function register(router, ctx) {
     };
   }
 
-  function computeWindow({ days = 7, scope = "bound", refresh = false, sync = false, includeMonth = false, month = "" } = {}) {
+  async function computeWindow({ days = 7, scope = "bound", refresh = false, sync = false, includeMonth = false, month = "" } = {}) {
     const { today, map } = loadAllStatsMap();
     const liveUsageByDate = {};
     for (const [d, doc] of map.entries()) liveUsageByDate[d] = doc?.usage || {};
@@ -233,7 +233,9 @@ export function register(router, ctx) {
     const wantMonth = !!includeMonth || /^\d{4}-\d{2}$/.test(String(month || "").trim());
 
     let result;
-    if (usageAnalyzer?.analyzeWindow) {
+    if (typeof usageAnalyzer?.analyzeWindowAsync === "function") {
+      result = await usageAnalyzer.analyzeWindowAsync({ days, scope: normScope, refresh, liveUsageByDate, includeMonth: wantMonth, month });
+    } else if (typeof usageAnalyzer?.analyzeWindow === "function") {
       result = usageAnalyzer.analyzeWindow({ days, scope: normScope, refresh, liveUsageByDate, includeMonth: wantMonth, month });
     } else {
       const custom = loadCustomPricing(root);
@@ -320,7 +322,7 @@ export function register(router, ctx) {
     const sync = body.sync !== false;
     const includeMonth = body.includeMonth === true || body.includeMonth === 1 || body.includeMonth === "1";
     const month = typeof body.month === "string" ? body.month.trim() : "";
-    const win = computeWindow({ days, scope, refresh: true, sync, includeMonth, month });
+    const win = await computeWindow({ days, scope, refresh: true, sync, includeMonth, month });
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify({ ok: true, ...win.today, ...win }));
   });
@@ -402,13 +404,13 @@ export function register(router, ctx) {
     res.end(JSON.stringify({ ok: true, effectiveFrom: appliedEffectiveFrom, saved, ...buildPricingPayload() }));
   });
 
-  router.add("GET", "/stats/history", ({ res, query }) => {
+  router.add("GET", "/stats/history", async ({ res, query }) => {
     const days = Math.min(31, Math.max(1, parseInt(query.get("days") || "7", 10) || 7));
     const scope = query.get("scope") === "all" ? "all" : "bound";
     const refresh = query.get("refresh") === "1" || query.get("refresh") === "true";
     const includeMonth = query.get("includeMonth") === "1" || query.get("includeMonth") === "true";
     const month = query.get("month") || "";
-    const win = computeWindow({ days, scope, refresh, sync: false, includeMonth, month });
+    const win = await computeWindow({ days, scope, refresh, sync: false, includeMonth, month });
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify(win));
   });
