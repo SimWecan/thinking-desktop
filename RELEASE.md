@@ -9,11 +9,14 @@
 - **Windows 双宿主源码编译冲突修复（CS0579）**：
   - 修复 `ThinkingDesktopTray.csproj` 在 `csproj` 内过晚设置 `BaseIntermediateOutputPath`（MSB3539）导致外层 `obj` 未被排除、把 Wallpaper 宿主的 `AssemblyInfo.cs` 重复编译进纯托盘宿主的问题；新增 `Directory.Build.props` 在 MSBuild 导入早期隔离 `obj/tray` 与 `MSBuildProjectExtensionsPath`，并在两个 `.csproj` 中显式排除 `obj\**` / `bin\**` 通配编译，保证任意编译顺序与源码回退安装均不冲突。
 
+- **Windows 一句话安装脚本纯 ASCII 编码收口**：
+  - 修复 `scripts/install-online.ps1` 为「UTF-8 无 BOM + 中文文案」导致 Windows PowerShell 5.1 的 `ParseFile` / `powershell -File` 按 ANSI（GBK）误读中文吞引号产生语法错误的问题；全部文案改为纯 ASCII（保留无 BOM 与 CRLF），同时兼容远端 `irm ... | iex` 无 BOM 首行要求与本地 `-File` 执行解析，并新增纯 ASCII 单测断言防回归。
+
 - **验证日志与签名状态（如实声明）**：
   - 日期：2027-01-01；版本号：`v270101`。
   - 单元测试：全量 `npm test` 全量通过（262 项，含 Windows 契约与跨月回归）（含新增跨月账本回归测试 `test/ledger-month-window.test.mjs` 4 项）。
   - 发布门禁：`npm run release:check -- --skip-e2e` 通过（`--skip-e2e` 为避免对本机正在运行的正式 LaunchAgent 执行停连/重启注入；打包布局隔离冒烟、Windows 确定性打包校验与 `doctor` 自检均已实跑通过）。
-  - 打包版回归：macOS `.pkg` 解包核对版本与热修复代码并做隔离端口启动冒烟；Windows 正式 `.zip` 使用 GitHub Actions `windows-ci.yml` 在真实 `windows-latest` 机器完成 .NET 8 双宿主编译、PowerShell 5.1/7 语法解析、全量 `npm test`、预编译双宿主入包及解压启动冒烟，仅使用 CI 全绿产出物发版。
+  - 打包版回归：macOS `.pkg` 解包核对版本与热修复代码并做隔离端口启动冒烟；Windows 正式 `.zip` 使用 GitHub Actions `windows-ci.yml` 在真实 `windows-latest` 机器完成 .NET 8 双宿主编译、PowerShell 5.1/7 语法解析、全量 `npm test`、预编译双宿主入包及解压启动冒烟，仅使用 CI 全绿产出物发版（macOS 安装包在本机 Apple Silicon 使用官方 `scripts/build-pkg.sh` / `build-macos-portable.sh` / `build-tools.sh` 构建；GitHub `release.yml` 的 `macos-14` 任务近期历次打标签均在排队阶段被平台取消）。
   - 签名状态：macOS `.pkg` / `.tar.gz` 未签名、未公证（未配置 Apple Developer ID 证书）；Windows `.zip` 内 `.exe` 未做 Authenticode 代码签名。
 
 ---

@@ -55,7 +55,7 @@ function assertPs51GbkQuoteSafe(buf, label) {
   }
 }
 
-test("PowerShell 脚本编码：win/install.ps1 带 BOM、install-online.ps1 去 BOM 防 irm|iex 首行报错，均 CRLF 且防 PS 5.1 吞引号", () => {
+test("PowerShell 脚本编码：win/install.ps1 带 BOM、install-online.ps1 纯 ASCII 无 BOM（兼容 irm|iex 与 PS 5.1 ParseFile），均 CRLF 且防 PS 5.1 吞引号", () => {
   const localBuf = readFileSync(join(ROOT, "win/install.ps1"));
   assert.ok(localBuf.length > 3, "win/install.ps1 非空");
   assert.deepEqual(Array.from(localBuf.subarray(0, 3)), [0xef, 0xbb, 0xbf], "win/install.ps1 为本地 -File 执行，必须带 UTF-8 BOM 防 PS 5.1 按 GBK 解码");
@@ -64,6 +64,7 @@ test("PowerShell 脚本编码：win/install.ps1 带 BOM、install-online.ps1 去
   assert.ok(onlineBuf.length > 3, "scripts/install-online.ps1 非空");
   assert.notDeepEqual(Array.from(onlineBuf.subarray(0, 3)), [0xef, 0xbb, 0xbf], "scripts/install-online.ps1 为远端 irm|iex 执行，必须去 BOM 防首行 ?# 告警");
   assert.equal(onlineBuf[0], 0x23, "scripts/install-online.ps1 首字节应直接以 # 注释开头");
+  assert.ok(Array.from(onlineBuf).every((b) => b <= 0x7f), "scripts/install-online.ps1 必须纯 ASCII：无 BOM UTF-8 中文在 PS 5.1 下会被 ParseFile/-File 按 GBK 误解码而吞引号");
 
   for (const [rel, buf] of [["win/install.ps1", localBuf], ["scripts/install-online.ps1", onlineBuf]]) {
     for (let i = 0; i < buf.length; i++) {

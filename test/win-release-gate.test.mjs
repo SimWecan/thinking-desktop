@@ -28,6 +28,7 @@ test("TD-WIN11 痛点闭环 #1～#8：安装脚本编码、RunLevel、免 winget
   const onlineBuf = readBuf("scripts/install-online.ps1");
   assert.ok(!(onlineBuf[0] === 0xef && onlineBuf[1] === 0xbb && onlineBuf[2] === 0xbf),
     "#1 scripts/install-online.ps1 不得含 UTF-8 BOM");
+  assert.ok(Array.from(onlineBuf).every((b) => b <= 0x7f), "#1 scripts/install-online.ps1 须为纯 ASCII，兼容 PS 5.1 irm|iex 与本地 -File/ParseFile");
 
   // #2 & #3: 无 winget 回退微软官方 dotnet-install.ps1，且显式传 -Architecture x64；命中预编译双宿主直接免 SDK 跳过
   const onlinePs1 = readUtf8("scripts/install-online.ps1");
