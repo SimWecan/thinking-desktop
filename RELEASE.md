@@ -1,4 +1,21 @@
-# Unreleased · Windows 工业级安装接入与运维增强（TD-WIN1 ～ TD-WIN11）
+# v270101 · 2027-01-01（跨月账本热修复 + Windows 安装运维全量收口）
+
+- **跨月账本热修复（跨年切回 2026-12 无法加载）**：
+  - 根因：进入新月份后加载上一自然月（如 `2026-12`）会按 32 个日期逐日串行同步扫描本地会话文件；缓存键按「日期 + 文件路径」隔离使同一文件被重复读取并 `JSON.parse` 最多 32 遍，且缓存条目超过 2,000 条直接整表清空引发反复重解析。实测单次跨月冷扫描同步阻塞主线程约 26.3 秒，超过 15 秒扫描缓存 TTL 导致前端轮询持续 miss 堆积，服务 `/health` 与健康状态接口超时无响应。
+  - 修复：解析器拆分为「文件级跨天分桶函数 + 原签名单日包装」，缓存改为按文件路径缓存全时间分桶结果（`mtimeMs/size` 变化精确失效），采用 LRU 逐条淘汰替代整表清空；新增 `analyzeWindowAsync`（每 20ms 时间片让出事件循环、扫描串行队列与相同窗口单飞去重），`GET /stats/history` 与 `POST /stats/analyze` 切换为异步窗口接口；前端账本跨月加载增加请求超时与可重试错误提示，不再无限转圈。
+  - 实测与口径验证：单进程 `2026-12` 冷扫描由 26,296 ms 降至约 2,503 ms，热切换约 1 ms、强制重扫约 14 ms；本机线上冷加载约 1.4 s、热切换约 3.5 ms、强制重扫约 15.6 ms，并发多月切换期间 `/health` 保持正常响应，空闲瞬时 CPU 由持续约 115% 降至 1% 以下。跨月窗口结果与 31 天逐日独立冷扫描逐项一致（12-27 本地 Codex `118,986,351` 与账号热力图对照 `80,316,000` 均正常显示）。新增 `test/ledger-month-window.test.mjs` 回归测试。
+- **Windows 工业级安装接入与运维增强正式随包发布**：
+  - 原未发布的 TD-WIN1 ～ TD-WIN11 共 14 项 Windows 运维痛点闭环一并纳入正式发版：安装脚本编码与 `RunLevel` 修正、非提权 `HKCU\Run` 降级与守护自愈、`--tray` 纯托盘模式与壁纸自启联动、预编译双宿主免 `.NET SDK` 入包、原生 `node:zlib` zstd 解压免装 `zstd.exe`、Kimi 跨平台路径探测、当日账本写盘竞态修复与分段单价 UI、`scripts/doctor.mjs` 一键自检与禁代理本机健康检查。
+- **验证日志与签名状态（如实声明）**：
+  - 日期：2027-01-01；版本号：`v270101`。
+  - 单元测试：全量 `npm test` 262 项全部通过（含新增跨月账本回归测试 `test/ledger-month-window.test.mjs` 4 项）。
+  - 发布门禁：`npm run release:check -- --skip-e2e` 通过（`--skip-e2e` 为避免对本机正在运行的正式 LaunchAgent 执行停连/重启注入；打包布局隔离冒烟、Windows 确定性打包校验与 `doctor` 自检均已实跑通过）。
+  - 打包版回归：macOS `.pkg` 解包核对版本与热修复代码并做隔离端口启动冒烟；Windows 正式 `.zip` 使用 GitHub Actions `windows-ci.yml` 在真实 `windows-latest` 机器完成 .NET 8 双宿主编译、PowerShell 5.1/7 语法解析、全量 `npm test`、预编译双宿主入包及解压启动冒烟，仅使用 CI 全绿产出物发版。
+  - 签名状态：macOS `.pkg` / `.tar.gz` 未签名、未公证（未配置 Apple Developer ID 证书）；Windows `.zip` 内 `.exe` 未做 Authenticode 代码签名。
+
+---
+
+## Windows 工业级安装接入与运维增强（TD-WIN1 ～ TD-WIN11，随 v270101 正式发布）
 
 - **安装脚本编码、RunLevel 与免提权/免 SDK 交付**：
   - 修复 `win/install.ps1` 的 `-RunLevel LeastPrivilege` → `Limited` 与 PowerShell 5.1 中文吞引号风险；`scripts/install-online.ps1` 去 BOM 消除 `irm | iex` 首行告警，无 `winget` 时自动回退微软官方 `dotnet-install.ps1 -Architecture x64` 用户级安装并补齐 `ProgramData`/`ALLUSERSPROFILE`/`ProgramFiles`；健康检查改读 `data/runtime.json` `activePort` 并禁用代理直连 `127.0.0.1`。

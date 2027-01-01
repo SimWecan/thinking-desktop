@@ -2,7 +2,7 @@
 
 把本机所有大模型桌面端软件的「思考过程」具像化为一张实时桌面壁纸。
 
-> **隐私优先（`v261228` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
+> **隐私优先（`v270101` 安全架构）**：安装探测只用于展示，首次启动不创建任何 AI 连接器、不读取日志或会话正文。必须在控制台逐项启用；正文采集（含 AX 读屏与浏览器扩展正文摘要）默认关闭，需显式设置 `captureText: true` 才会读取（DeepSeek Harness / Antigravity 未开正文时仅读取结构化状态与数值用量，绝不透出文本）。所有写接口强制本机令牌（`data/.token`），外部插件与 Hook 默认使用只写作用域令牌（`data/.ingest-token`，无权调用任何管理接口），且自动擦除文本中误入的 API Key / Bearer Token。建议先以 `THINKING_DESKTOP_CONNECTORS=off node server/index.mjs` 隔离预览效果。
 
 > 官网下载页：<https://software.terrafin.top/thinkingwallpaperdownload.html> · AI 一键安装配置指南：[AI_SETUP.md](./AI_SETUP.md) · 联系开发者：<https://space.bilibili.com/3747576937451015?spm_id_from=333.1007.0.0>
 
@@ -124,11 +124,11 @@ web/tray.html        ← 右上角托盘：综合/单一形态切换 + 厂商动
 Lively Wallpaper / Wallpaper Engine / 原生宿主（macOS .app、Windows win/）
 ```
 
-## 一句话安装（下载用户 · 最新 `v261228`）
+## 一句话安装（下载用户 · 最新 `v270101`）
 
 把下面这段直接交给任意 AI 桌面端或终端 Agent（DeepSeek / Kimi / ChatGPT / Claude / Gemini Antigravity / Xiaomi MiMo / 智谱 GLM / Grok Build / 豆包…）：
 
-> 帮我安装或升级 Thinking Desktop（最新版本 v261228）：把本机 AI 桌面端的思考过程变成实时桌面壁纸与 Token 账本。
+> 帮我安装或升级 Thinking Desktop（最新版本 v270101）：把本机 AI 桌面端的思考过程变成实时桌面壁纸与 Token 账本。
 > 先判断我的操作系统，然后只执行对应的一条命令：
 > **macOS**：`curl -fsSL https://software.terrafin.top/downloads/install-online.sh | bash`（覆盖升级加 `-s -- --force`）
 > **Windows**：`irm https://software.terrafin.top/downloads/install-online.ps1 | iex`
